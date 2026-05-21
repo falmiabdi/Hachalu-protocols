@@ -3,19 +3,38 @@ const Product = require("../../models/Product");
 
 const handleImageUpload = async (req, res) => {
   try {
+    if (!req.file) {
+      console.error("No file in request", { headers: req.headers, body: req.body });
+      return res.status(400).json({
+        success: false,
+        message:
+          "No file uploaded. Ensure the request is multipart/form-data and the field name is 'my_file'.",
+      });
+    }
+
     const b64 = Buffer.from(req.file.buffer).toString("base64");
     const url = "data:" + req.file.mimetype + ";base64," + b64;
-    const result = await imageUploadUtil(url);
+
+    let result;
+    try {
+      result = await imageUploadUtil(url);
+    } catch (uploadErr) {
+      console.error("Cloudinary upload failed:", uploadErr);
+      return res.status(502).json({
+        success: false,
+        message: "Image upload failed: " + (uploadErr.message || uploadErr.toString()),
+      });
+    }
 
     res.json({
       success: true,
       result,
     });
   } catch (error) {
-    console.log(error);
-    res.json({
+    console.error("handleImageUpload error:", error);
+    res.status(500).json({
       success: false,
-      message: "Error occured",
+      message: error.message || "Internal server error",
     });
   }
 };

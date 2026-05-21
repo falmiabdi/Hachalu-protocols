@@ -49,14 +49,22 @@ function ProductImageUpload({
     setImageLoadingState(true);
     const data = new FormData();
     data.append("my_file", imageFile);
-    const response = await axios.post(
-      "http://localhost:5000/api/admin/products/upload-image",
-      data
-    );
-    console.log(response, "response");
+    try {
+      const response = await axios.post(
+        "http://localhost:5000/api/admin/products/upload-image",
+        data,
+        { headers: { "Content-Type": "multipart/form-data" } }
+      );
+      console.log(response, "response");
 
-    if (response?.data?.success) {
-      setUploadedImageUrl(response.data.result.url);
+      if (response?.data?.success) {
+        setUploadedImageUrl(response.data.result.url);
+      } else {
+        console.error("Upload failed response:", response?.data);
+      }
+    } catch (err) {
+      console.error("Upload request error:", err.response || err.message || err);
+    } finally {
       setImageLoadingState(false);
     }
   }
