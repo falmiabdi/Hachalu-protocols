@@ -1,6 +1,7 @@
 const { imageUploadUtil } = require("../../helpers/cloudinary");
 const Product = require("../../models/Product");
 
+
 const handleImageUpload = async (req, res) => {
   try {
     if (!req.file) {
@@ -74,7 +75,7 @@ const addProduct = async (req, res) => {
       data: newlyCreatedProduct,
     });
   } catch (e) {
-    console.log(e);
+ 
     res.status(500).json({
       success: false,
       message: "Error occured",

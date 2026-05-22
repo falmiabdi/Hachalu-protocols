@@ -1,7 +1,5 @@
-const mongoose = require("mongoose");
-
-const ProductSchema = new mongoose.Schema(
-  {
+const mongoose=require('mongoose');
+const productSchema=new mongoose.Schema(  {
     image: String,
     title: String,
     description: String,
@@ -12,7 +10,5 @@ const ProductSchema = new mongoose.Schema(
     totalStock: Number,
     averageReview: Number,
   },
-  { timestamps: true }
-);
-
-module.exports = mongoose.model("Product", ProductSchema);
+  { timestamps: true });
+  module.exports=mongoose.model('Product',productSchema);
