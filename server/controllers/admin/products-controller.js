@@ -26,7 +26,6 @@ const handleImageUpload = async (req, res) => {
         message: "Image upload failed: " + (uploadErr.message || uploadErr.toString()),
       });
     }
-
     res.json({
       success: true,
       result,
@@ -39,7 +38,6 @@ const handleImageUpload = async (req, res) => {
     });
   }
 };
-
 //add a new product
 const addProduct = async (req, res) => {
   try {
@@ -54,9 +52,7 @@ const addProduct = async (req, res) => {
       totalStock,
       averageReview,
     } = req.body;
-
     console.log(averageReview, "averageReview");
-
     const newlyCreatedProduct = new Product({
       image,
       title,

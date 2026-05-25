@@ -85,6 +85,11 @@ function AdminProducts() {
     dispatch(deleteProduct(getCurrentProductId)).then((data) => {
       if (data?.payload?.success) {
         dispatch(fetchAllProducts());
+        setImageFile(null);
+        setFormData(initialFormData);
+        toast({
+          title: "Product delete successfully",
+        });
       }
     });
   }
