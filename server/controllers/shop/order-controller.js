@@ -64,11 +64,16 @@ const createOrder = async (req, res) => {
 
     paypal.payment.create(create_payment_json, async (error, paymentInfo) => {
       if (error) {
-        console.log(error);
+        console.log("PayPal create error:", error);
 
         return res.status(500).json({
           success: false,
-          message: "Error while creating paypal payment",
+          message:
+            error.response?.error_description ||
+            error.response?.error ||
+            error.message ||
+            "Error while creating paypal payment",
+          paypalError: error.response || error,
         });
       } else {
         const newlyCreatedOrder = new Order({
