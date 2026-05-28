@@ -51,7 +51,7 @@ function ProductImageUpload({
     data.append("my_file", imageFile);
     try {
       const response = await axios.post(
-        "http://localhost:5000/api/admin/products/upload-image",
+        "https://ecomerceapplication.onrender.com/api/admin/products/upload-image",
         data,
         { headers: { "Content-Type": "multipart/form-data" } }
       );
