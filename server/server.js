@@ -34,17 +34,19 @@ mongoose
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-const allowedOrigins = [
-  "https://ecomerce-application-ki2jte9wx-falmiabdis-projects.vercel.app",
-  "http://localhost:5173",
-  "http://localhost:3000",
-  process.env.FRONTEND_URL || "",
-].filter(Boolean);
-
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
+      const allowedPatterns = [
+        /^http:\/\/localhost/,
+        /^http:\/\/127\.0\.0\.1/,
+        /\.vercel\.app$/,
+      ];
+
+      if (
+        !origin ||
+        allowedPatterns.some((pattern) => pattern.test(origin))
+      ) {
         callback(null, true);
       } else {
         callback(new Error("Not allowed by CORS"));
