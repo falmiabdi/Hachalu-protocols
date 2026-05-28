@@ -38,6 +38,7 @@ const allowedOrigins = [
   "http://localhost:5173",
   "http://localhost:3000",
   "https://ecomerce-application-chi.vercel.app",
+   "https://ecomerce-application-bb9gdinlk-falmiabdis-projects.vercel.app",
   process.env.FRONTEND_URL || "",
 ].filter(Boolean);
 
