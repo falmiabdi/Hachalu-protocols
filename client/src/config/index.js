@@ -320,6 +320,12 @@ export const filterOptions = {
   ],
 };
 
+export const brandOptionsMap = {};
+filterOptions.brand.forEach(item => {
+  brandOptionsMap[item.id] = item.label;
+});
+
+
 // Generate options maps dynamically to ensure 100% integration and clean code
 categoryHierarchy.forEach(section => {
   section.subcategories.forEach(sub => {
