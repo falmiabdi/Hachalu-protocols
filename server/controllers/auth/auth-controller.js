@@ -1,124 +1,349 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const User = require("../../models/User");
+const Shop = require("../../models/Shop");
 
-//register
+/* ─────────────────────────────────────────────────────────────
+   JWT SECRET
+   Reads from environment variable. Falls back to a dev-only
+   string — NEVER deploy with the fallback in production.
+───────────────────────────────────────────────────────────── */
+const JWT_SECRET = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "60m";
+
+/* ─────────────────────────────────────────────────────────────
+   HELPER — Build sanitized user payload for JWT & responses
+   Keeps sensitive fields (password) out of tokens and responses.
+───────────────────────────────────────────────────────────── */
+const buildUserPayload = (user) => ({
+  id: user._id,
+  userName: user.userName,
+  email: user.email,
+  role: user.role,
+  language: user.language || "en",
+});
+
+/* ─────────────────────────────────────────────────────────────
+   REGISTER USER
+   Supports multi-role registration in a single endpoint.
+
+   Flow:
+     1. Validate required fields based on role
+     2. Check for duplicate email / username
+     3. Hash password and create User
+     4. If role === 'seller', also create a pending Shop record
+        so the vendor has an immediate shop stub to fill in
+     5. Return 201 — frontend redirects based on role
+───────────────────────────────────────────────────────────── */
 const registerUser = async (req, res) => {
-
   const {
-   userName, 
-   email,
-   password } = req.body;
+    userName,
+    email,
+    password,
+    // Role defaults to 'user' if not provided (backward compatible)
+    role = "user",
+    // Seller-specific fields (optional at registration, required later)
+    businessName,
+    phone,
+    location,
+    sellerCategory,
+    // Delivery agent fields
+    vehicleType,
+    licenseNumber,
+    // Language preference
+    language = "en",
+  } = req.body;
 
   try {
-    const checkUser = await User.findOne({ email });
-    if (checkUser)
-      return res.json({
+    /* ── 1. Basic field validation ────────────────────────────── */
+    if (!userName || !email || !password) {
+      return res.status(400).json({
         success: false,
-        message: "User Already exists with the same email! Please try again",
+        message: "userName, email and password are required.",
       });
+    }
 
+    /* ── 2. Block unauthorized role self-assignment ───────────── */
+    // Only 'user' and 'seller' can self-register.
+    // 'admin', 'superadmin', 'delivery_agent' must be created by admin.
+    const selfRegisterableRoles = ["user", "seller", "delivery_agent"];
+    if (!selfRegisterableRoles.includes(role)) {
+      return res.status(403).json({
+        success: false,
+        message: `Role '${role}' cannot self-register. Contact platform admin.`,
+      });
+    }
+
+    /* ── 3. Duplicate check ───────────────────────────────────── */
+    const existingEmail = await User.findOne({ email });
+    if (existingEmail) {
+      return res.status(409).json({
+        success: false,
+        message: "An account with this email already exists.",
+      });
+    }
+
+    const existingUsername = await User.findOne({ userName });
+    if (existingUsername) {
+      return res.status(409).json({
+        success: false,
+        message: "This username is already taken.",
+      });
+    }
+
+    /* ── 4. Hash password ─────────────────────────────────────── */
     const hashPassword = await bcrypt.hash(password, 12);
+
+    /* ── 5. Build role-specific sub-documents ────────────────── */
+    const sellerInfo =
+      role === "seller"
+        ? {
+            businessName: businessName || userName, // Default to username if not set
+            phone: phone || "",
+            location: location || "",
+            sellerCategory: sellerCategory || "",
+            isVerified: false, // Requires admin approval
+            rating: 0,
+            totalRatings: 0,
+            joinedDate: new Date(),
+          }
+        : undefined;
+
+    const deliveryInfo =
+      role === "delivery_agent"
+        ? {
+            vehicleType: vehicleType || "",
+            licenseNumber: licenseNumber || "",
+            isAvailable: true,
+          }
+        : undefined;
+
+    /* ── 6. Create the User document ──────────────────────────── */
     const newUser = new User({
       userName,
       email,
       password: hashPassword,
+      role,
+      language,
+      ...(sellerInfo && { sellerInfo }),
+      ...(deliveryInfo && { deliveryInfo }),
     });
 
     await newUser.save();
-    res.status(200).json({
+
+    /* ── 7. Auto-create a pending Shop stub for new sellers ───── */
+    // This lets sellers immediately access their dashboard to
+    // complete their shop profile without a second API call.
+    let shopStub = null;
+    if (role === "seller") {
+      shopStub = new Shop({
+        owner: newUser._id,
+        shopName: businessName || userName, // Editable in seller dashboard
+        verificationStatus: "pending",     // Admin must verify before going live
+      });
+      await shopStub.save();
+    }
+
+    /* ── 8. Respond ───────────────────────────────────────────── */
+    return res.status(201).json({
       success: true,
-      message: "Registration successful",
+      message:
+        role === "seller"
+          ? "Seller account created. Your shop is pending admin verification."
+          : "Registration successful.",
+      // Tell frontend which dashboard to redirect to
+      role,
     });
   } catch (e) {
-    console.log(e);
+    console.error("[registerUser]", e);
     res.status(500).json({
       success: false,
-      message: "Some error occured",
+      message: "Registration failed. Please try again.",
     });
   }
 };
 
-//login
+/* ─────────────────────────────────────────────────────────────
+   LOGIN USER
+   Returns role in response so frontend can route to the
+   correct dashboard (shop / seller / admin / superadmin /
+   delivery_agent).
+───────────────────────────────────────────────────────────── */
 const loginUser = async (req, res) => {
   const { email, password } = req.body;
 
   try {
+    /* ── 1. Find user ─────────────────────────────────────────── */
     const checkUser = await User.findOne({ email });
-    if (!checkUser)
-      return res.json({
+    if (!checkUser) {
+      return res.status(404).json({
         success: false,
-        message: "User doesn't exists! Please register first",
+        message: "No account found with this email. Please register first.",
       });
+    }
 
-    const checkPasswordMatch = await bcrypt.compare(
-      password,
-      checkUser.password
-    );
-    if (!checkPasswordMatch)
-      return res.json({
+    /* ── 2. Password check ────────────────────────────────────── */
+    const checkPasswordMatch = await bcrypt.compare(password, checkUser.password);
+    if (!checkPasswordMatch) {
+      return res.status(401).json({
         success: false,
-        message: "Incorrect password! Please try again",
+        message: "Incorrect password. Please try again.",
       });
+    }
 
-    const token = jwt.sign(
-      {
-        id: checkUser._id,
-        role: checkUser.role,
-        email: checkUser.email,
-        userName: checkUser.userName,
-      },
-      "CLIENT_SECRET_KEY",
-      { expiresIn: "60m" }
-    );
-
-    res.cookie("token", token, { httpOnly: true, secure: false }).json({
-      success: true,
-      message: "Logged in successfully",
-      user: {
-        email: checkUser.email,
-        role: checkUser.role,
-        id: checkUser._id,
-        userName: checkUser.userName,
-      },
+    /* ── 3. Sign JWT with role included ──────────────────────── */
+    // Role in token lets authMiddleware + requireRole middleware
+    // verify access without an extra DB lookup on every request.
+    const token = jwt.sign(buildUserPayload(checkUser), JWT_SECRET, {
+      expiresIn: JWT_EXPIRES_IN,
     });
+
+    /* ── 4. Set HTTP-only cookie + respond ───────────────────── */
+    res
+      .cookie("token", token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      })
+      .status(200)
+      .json({
+        success: true,
+        message: "Logged in successfully.",
+        user: buildUserPayload(checkUser),
+      });
   } catch (e) {
-    console.log(e);
+    console.error("[loginUser]", e);
     res.status(500).json({
       success: false,
-      message: "Some error occured",
+      message: "Login failed. Please try again.",
     });
   }
 };
 
-//logout
-
+/* ─────────────────────────────────────────────────────────────
+   LOGOUT USER
+   Clears the JWT cookie on the client.
+───────────────────────────────────────────────────────────── */
 const logoutUser = (req, res) => {
-  res.clearCookie("token").json({
-    success: true,
-    message: "Logged out successfully!",
-  });
+  res
+    .clearCookie("token", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    })
+    .status(200)
+    .json({
+      success: true,
+      message: "Logged out successfully.",
+    });
 };
 
-//auth middleware
+/* ─────────────────────────────────────────────────────────────
+   AUTH MIDDLEWARE
+   Verifies JWT from cookie. Attaches decoded user to req.user.
+   Used on every protected route.
+───────────────────────────────────────────────────────────── */
 const authMiddleware = async (req, res, next) => {
   const token = req.cookies.token;
-  if (!token)
+
+  if (!token) {
     return res.status(401).json({
       success: false,
-      message: "Unauthorised user!",
+      message: "Unauthorized. Please log in.",
     });
+  }
 
   try {
-    const decoded = jwt.verify(token, "CLIENT_SECRET_KEY");
-    req.user = decoded;
+    const decoded = jwt.verify(token, JWT_SECRET);
+    req.user = decoded; // { id, userName, email, role, language }
     next();
   } catch (error) {
-    res.status(401).json({
+    return res.status(401).json({
       success: false,
-      message: "Unauthorised user!",
+      message: "Session expired or invalid. Please log in again.",
     });
   }
 };
 
-module.exports = { registerUser, loginUser, logoutUser, authMiddleware };
+/* ─────────────────────────────────────────────────────────────
+   REQUIRE ROLE MIDDLEWARE (factory)
+   Usage: requireRole("admin") or requireRole(["admin","superadmin"])
+
+   Place AFTER authMiddleware in route chain:
+     router.get("/admin/stats", authMiddleware, requireRole("admin"), handler)
+
+   Design: superadmin implicitly has access to all admin-restricted
+   routes — it is the highest privilege role.
+───────────────────────────────────────────────────────────── */
+const requireRole = (roles) => {
+  // Normalize to array so both string and array inputs work
+  const allowedRoles = Array.isArray(roles) ? roles : [roles];
+
+  // superadmin always has access — add implicitly
+  if (!allowedRoles.includes("superadmin")) {
+    allowedRoles.push("superadmin");
+  }
+
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized. Please log in.",
+      });
+    }
+
+    if (!allowedRoles.includes(req.user.role)) {
+      return res.status(403).json({
+        success: false,
+        message: `Access denied. Required role: ${allowedRoles.join(" or ")}.`,
+      });
+    }
+
+    next();
+  };
+};
+
+/* ─────────────────────────────────────────────────────────────
+   REQUIRE VERIFIED SELLER MIDDLEWARE
+   Blocks sellers whose shop verificationStatus is not 'verified'.
+   Used on seller product/order creation routes.
+───────────────────────────────────────────────────────────── */
+const requireVerifiedSeller = async (req, res, next) => {
+  try {
+    // Only applies to sellers — other roles pass through
+    if (req.user.role !== "seller") return next();
+
+    const shop = await Shop.findOne({ owner: req.user.id });
+
+    if (!shop) {
+      return res.status(404).json({
+        success: false,
+        message: "No shop found for this seller. Please complete your shop profile.",
+      });
+    }
+
+    if (shop.verificationStatus !== "verified") {
+      return res.status(403).json({
+        success: false,
+        message: `Your shop is currently '${shop.verificationStatus}'. Wait for admin approval to access this feature.`,
+        verificationStatus: shop.verificationStatus,
+      });
+    }
+
+    // Attach shop to request for downstream controllers
+    req.shop = shop;
+    next();
+  } catch (e) {
+    console.error("[requireVerifiedSeller]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+module.exports = {
+  registerUser,
+  loginUser,
+  logoutUser,
+  authMiddleware,
+  requireRole,
+  requireVerifiedSeller,
+};

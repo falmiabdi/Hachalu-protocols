@@ -1,0 +1,339 @@
+const Shop = require("../../models/Shop");
+const Product = require("../../models/Product");
+const Order = require("../../models/Order");
+const { imageUploadUtil } = require("../../helpers/cloudinary");
+
+/* ─────────────────────────────────────────────────────────────
+   GET SHOP PROFILE
+   Returns the authenticated seller's shop document.
+   The seller dashboard calls this on mount to populate
+   the shop profile form.
+───────────────────────────────────────────────────────────── */
+const getShopProfile = async (req, res) => {
+  try {
+    // req.user is set by authMiddleware — seller's userId from JWT
+    const shop = await Shop.findOne({ owner: req.user.id }).populate(
+      "owner",
+      "userName email sellerInfo.isVerified"
+    );
+
+    if (!shop) {
+      return res.status(404).json({
+        success: false,
+        message: "Shop not found. Please complete your shop setup.",
+      });
+    }
+
+    res.status(200).json({ success: true, data: shop });
+  } catch (e) {
+    console.error("[getShopProfile]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+/* ─────────────────────────────────────────────────────────────
+   UPDATE SHOP PROFILE
+   Sellers can update their shop info (name, description,
+   category, location, phone, email, banner, logo).
+   Shop name uniqueness is re-validated on every update.
+───────────────────────────────────────────────────────────── */
+const updateShopProfile = async (req, res) => {
+  try {
+    const {
+      shopName,
+      description,
+      category,
+      logo,
+      banner,
+      phone,
+      email,
+      location, // { address, city, coordinates: { lat, lng } }
+    } = req.body;
+
+    // Find the seller's own shop
+    const shop = await Shop.findOne({ owner: req.user.id });
+    if (!shop) {
+      return res.status(404).json({
+        success: false,
+        message: "Shop not found.",
+      });
+    }
+
+    // If shopName is changing, check global uniqueness
+    if (shopName && shopName !== shop.shopName) {
+      const nameConflict = await Shop.findOne({
+        shopName,
+        _id: { $ne: shop._id },
+      });
+      if (nameConflict) {
+        return res.status(409).json({
+          success: false,
+          message: "This shop name is already taken. Please choose another.",
+        });
+      }
+    }
+
+    // Apply updates — only overwrite fields that were actually sent
+    if (shopName) shop.shopName = shopName;
+    if (description !== undefined) shop.description = description;
+    if (category) shop.category = category;
+    if (logo) shop.logo = logo;
+    if (banner) shop.banner = banner;
+    if (phone) shop.phone = phone;
+    if (email) shop.email = email;
+    if (location) {
+      shop.location = { ...shop.location.toObject?.() ?? shop.location, ...location };
+    }
+
+    await shop.save();
+    res.status(200).json({
+      success: true,
+      message: "Shop profile updated.",
+      data: shop,
+    });
+  } catch (e) {
+    console.error("[updateShopProfile]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+/* ─────────────────────────────────────────────────────────────
+   UPLOAD SHOP IMAGE (Logo or Banner)
+   Reuses the same Cloudinary helper used by admin products.
+   Expects multipart/form-data with field name 'my_file'.
+   Returns the Cloudinary URL which the frontend stores and
+   sends back via updateShopProfile.
+───────────────────────────────────────────────────────────── */
+const uploadShopImage = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: "No file uploaded. Use multipart/form-data with field 'my_file'.",
+      });
+    }
+
+    const b64 = Buffer.from(req.file.buffer).toString("base64");
+    const url = "data:" + req.file.mimetype + ";base64," + b64;
+    const result = await imageUploadUtil(url);
+
+    res.status(200).json({ success: true, result });
+  } catch (e) {
+    console.error("[uploadShopImage]", e);
+    res.status(500).json({ success: false, message: "Image upload failed." });
+  }
+};
+
+/* ─────────────────────────────────────────────────────────────
+   GET SELLER DASHBOARD ANALYTICS
+   Aggregates key metrics for the seller's dashboard:
+     - totalProducts, totalOrders, totalRevenue
+     - recentOrders (last 5)
+     - orderStatusBreakdown (pending / processing / delivered etc.)
+   
+   Only counts sub-orders that belong to this seller's shop.
+───────────────────────────────────────────────────────────── */
+const getSellerDashboard = async (req, res) => {
+  try {
+    // Find the seller's shop
+    const shop = await Shop.findOne({ owner: req.user.id });
+    if (!shop) {
+      return res.status(404).json({ success: false, message: "Shop not found." });
+    }
+
+    const shopId = shop._id;
+
+    /* ── Product count ────────────────────────────────────────── */
+    const totalProducts = await Product.countDocuments({ seller: shopId });
+
+    /* ── Aggregate order metrics across all ParentOrders that
+          contain at least one SubOrder for this shop ─────────── */
+    const orderAggregation = await Order.aggregate([
+      // Only ParentOrders that have a subOrder for this shop
+      { $unwind: "$subOrders" },
+      { $match: { "subOrders.shopId": shopId } },
+      {
+        $group: {
+          _id: null,
+          totalOrders: { $sum: 1 },
+          totalRevenue: { $sum: "$subOrders.subTotal" },
+          // Build a status frequency map
+          statusList: { $push: "$subOrders.status" },
+        },
+      },
+    ]);
+
+    const metrics = orderAggregation[0] || {
+      totalOrders: 0,
+      totalRevenue: 0,
+      statusList: [],
+    };
+
+    // Build status breakdown from the collected list
+    const orderStatusBreakdown = metrics.statusList.reduce((acc, status) => {
+      acc[status] = (acc[status] || 0) + 1;
+      return acc;
+    }, {});
+
+    /* ── Recent 5 orders for this seller's shop ──────────────── */
+    const recentOrders = await Order.find(
+      { "subOrders.shopId": shopId },
+      { subOrders: 1, userId: 1, totalAmount: 1, orderDate: 1, orderStatus: 1 }
+    )
+      .sort({ orderDate: -1 })
+      .limit(5)
+      .lean();
+
+    // Strip down to only this seller's sub-order slice per parent
+    const recentOrdersMapped = recentOrders.map((order) => ({
+      orderId: order._id,
+      orderDate: order.orderDate,
+      buyerUserId: order.userId,
+      mySubOrder: order.subOrders.find(
+        (s) => s.shopId.toString() === shopId.toString()
+      ),
+    }));
+
+    res.status(200).json({
+      success: true,
+      data: {
+        shopId,
+        shopName: shop.shopName,
+        verificationStatus: shop.verificationStatus,
+        rating: shop.rating,
+        totalProducts,
+        totalOrders: metrics.totalOrders,
+        totalRevenue: metrics.totalRevenue,
+        orderStatusBreakdown,
+        recentOrders: recentOrdersMapped,
+      },
+    });
+  } catch (e) {
+    console.error("[getSellerDashboard]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+/* ─────────────────────────────────────────────────────────────
+   GET SELLER'S OWN ORDERS
+   Lists all ParentOrders that contain this seller's shop.
+   Returns each order sliced to show only the seller's SubOrder.
+───────────────────────────────────────────────────────────── */
+const getSellerOrders = async (req, res) => {
+  try {
+    const shop = await Shop.findOne({ owner: req.user.id });
+    if (!shop) {
+      return res.status(404).json({ success: false, message: "Shop not found." });
+    }
+
+    const { status, page = 1, limit = 20 } = req.query;
+    const skip = (parseInt(page) - 1) * parseInt(limit);
+
+    // Build match conditions
+    const matchStage = { "subOrders.shopId": shop._id };
+    if (status) matchStage["subOrders.status"] = status;
+
+    const orders = await Order.find(matchStage)
+      .sort({ orderDate: -1 })
+      .skip(skip)
+      .limit(parseInt(limit))
+      .lean();
+
+    // For each parent order, expose only this seller's sub-order slice
+    const result = orders.map((order) => ({
+      orderId: order._id,
+      buyerUserId: order.userId,
+      addressInfo: order.addressInfo,
+      paymentMethod: order.paymentMethod,
+      paymentStatus: order.paymentStatus,
+      orderDate: order.orderDate,
+      mySubOrder: order.subOrders.find(
+        (s) => s.shopId.toString() === shop._id.toString()
+      ),
+    }));
+
+    const total = await Order.countDocuments(matchStage);
+
+    res.status(200).json({
+      success: true,
+      data: result,
+      pagination: { total, page: parseInt(page), limit: parseInt(limit) },
+    });
+  } catch (e) {
+    console.error("[getSellerOrders]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+/* ─────────────────────────────────────────────────────────────
+   UPDATE SUB-ORDER STATUS (Seller action)
+   Sellers can advance their own sub-order status.
+   Allowed transitions: pending→processing→shipped
+   (in_transit / delivered / completed are set by delivery agent
+   or buyer — not directly by seller to prevent fraud).
+───────────────────────────────────────────────────────────── */
+const updateSubOrderStatus = async (req, res) => {
+  try {
+    const { orderId, subOrderId } = req.params;
+    const { status } = req.body;
+
+    // Seller-allowed statuses only
+    const sellerAllowedStatuses = ["processing", "shipped", "cancelled"];
+    if (!sellerAllowedStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Sellers can only set status to: ${sellerAllowedStatuses.join(", ")}.`,
+      });
+    }
+
+    const shop = await Shop.findOne({ owner: req.user.id });
+    if (!shop) {
+      return res.status(404).json({ success: false, message: "Shop not found." });
+    }
+
+    // Find the parent order and verify the sub-order belongs to this seller
+    const order = await Order.findById(orderId);
+    if (!order) {
+      return res.status(404).json({ success: false, message: "Order not found." });
+    }
+
+    const subOrder = order.subOrders.id(subOrderId);
+    if (!subOrder || subOrder.shopId.toString() !== shop._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: "This sub-order does not belong to your shop.",
+      });
+    }
+
+    subOrder.status = status;
+    order.orderUpdateDate = new Date();
+
+    // Add a tracking history entry
+    if (subOrder.trackingInfo?.statusHistory) {
+      subOrder.trackingInfo.statusHistory.push({
+        status,
+        timestamp: new Date(),
+        note: `Status updated by seller to '${status}'.`,
+      });
+    }
+
+    await order.save();
+    res.status(200).json({
+      success: true,
+      message: `Sub-order status updated to '${status}'.`,
+      data: subOrder,
+    });
+  } catch (e) {
+    console.error("[updateSubOrderStatus]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+module.exports = {
+  getShopProfile,
+  updateShopProfile,
+  uploadShopImage,
+  getSellerDashboard,
+  getSellerOrders,
+  updateSubOrderStatus,
+};

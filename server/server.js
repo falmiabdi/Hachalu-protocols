@@ -4,23 +4,25 @@ const express = require("express");
 const mongoose = require("mongoose");
 const cookieParser = require("cookie-parser");
 const cors = require("cors");
-const authRouter = require("./routes/auth/auth-routes");
+
+/* ── Existing Routes (unchanged) ──────────────────────────── */
+const authRouter          = require("./routes/auth/auth-routes");
 const adminProductsRouter = require("./routes/admin/products-routes");
-const adminOrderRouter = require("./routes/admin/order-routes");
-
-
-const shopProductsRouter = require("./routes/shop/products-routes");
-const shopCartRouter = require("./routes/shop/cart-routes");
-const shopAddressRouter = require("./routes/shop/address-routes");
-const shopOrderRouter = require("./routes/shop/order-routes");
-const shopSearchRouter = require("./routes/shop/search-routes");
-const shopReviewRouter = require("./routes/shop/review-routes");
-
+const adminOrderRouter    = require("./routes/admin/order-routes");
+const shopProductsRouter  = require("./routes/shop/products-routes");
+const shopCartRouter      = require("./routes/shop/cart-routes");
+const shopAddressRouter   = require("./routes/shop/address-routes");
+const shopOrderRouter     = require("./routes/shop/order-routes");
+const shopSearchRouter    = require("./routes/shop/search-routes");
+const shopReviewRouter    = require("./routes/shop/review-routes");
 const commonFeatureRouter = require("./routes/common/feature-routes");
 
-//create a database connection -> u can also
-//create a separate file for this and then import/use that file here
+/* ── New Multi-Vendor Routes ──────────────────────────────── */
+const sellerRouter        = require("./routes/seller/seller-routes");
+const superadminRouter    = require("./routes/superadmin/superadmin-routes");
+const deliveryRouter      = require("./routes/delivery/delivery-routes");
 
+/* ── Database Connection ──────────────────────────────────── */
 const mongoUri = process.env.MONGO_URI;
 if (!mongoUri) {
   throw new Error("MONGO_URI must be set in the environment variables");
@@ -31,6 +33,7 @@ mongoose
   .then(() => console.log("MongoDB connected"))
   .catch((error) => console.log(error));
 
+/* ── Express App Setup ────────────────────────────────────── */
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -66,17 +69,38 @@ app.use(
 
 app.use(cookieParser());
 app.use(express.json());
+
+/* ── Auth ─────────────────────────────────────────────────── */
 app.use("/api/auth", authRouter);
+
+/* ── Admin (existing) ─────────────────────────────────────── */
 app.use("/api/admin/products", adminProductsRouter);
-app.use("/api/admin/orders", adminOrderRouter);
+app.use("/api/admin/orders",   adminOrderRouter);
 
+/* ── Buyer Shop (existing) ────────────────────────────────── */
 app.use("/api/shop/products", shopProductsRouter);
-app.use("/api/shop/cart", shopCartRouter);
-app.use("/api/shop/address", shopAddressRouter);
-app.use("/api/shop/order", shopOrderRouter);
-app.use("/api/shop/search", shopSearchRouter);
-app.use("/api/shop/review", shopReviewRouter);
+app.use("/api/shop/cart",     shopCartRouter);
+app.use("/api/shop/address",  shopAddressRouter);
+app.use("/api/shop/order",    shopOrderRouter);
+app.use("/api/shop/search",   shopSearchRouter);
+app.use("/api/shop/review",   shopReviewRouter);
 
+/* ── Common ───────────────────────────────────────────────── */
 app.use("/api/common/feature", commonFeatureRouter);
+
+/* ── Multi-Vendor: Seller ─────────────────────────────────── */
+// Protected by authMiddleware + requireRole('seller')
+// All seller endpoints live under /api/seller/*
+app.use("/api/seller", sellerRouter);
+
+/* ── Multi-Vendor: SuperAdmin ─────────────────────────────── */
+// Protected by authMiddleware + requireRole(['superadmin'])
+// All superadmin endpoints live under /api/superadmin/*
+app.use("/api/superadmin", superadminRouter);
+
+/* ── Multi-Vendor: Delivery Agent ─────────────────────────── */
+// Protected by authMiddleware + requireRole('delivery_agent')
+// All delivery endpoints live under /api/delivery/*
+app.use("/api/delivery", deliveryRouter);
 
 app.listen(PORT, () => console.log(`Server is now running on port ${PORT}`));
