@@ -2,28 +2,58 @@
 @tailwind components;
 @tailwind utilities;
 
+/* =============================================================
+   MULTI-VENDOR MARKETPLACE — GLOBAL COLOR SYSTEM
+   60/30/10 Rule:
+     60% Dominant  → White (#ffffff)       Page backgrounds, cards, forms
+     30% Secondary → Dark Navy (#171e2b)   Navbar, sidebar, footer, headers
+     10% Accent    → Warm Peach (#ddb3a3)  Buttons, badges, CTAs
+   ============================================================= */
+
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 222.2 47.4% 11.2%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
+    /* ── 60% Dominant: White backgrounds ────────────────────── */
+    --background:           0 0% 100%;          /* #ffffff */
+    --card:                 0 0% 100%;          /* #ffffff */
+    --card-foreground:      219 27% 13%;        /* #171e2b — text on white cards */
+    --foreground:           219 27% 13%;        /* #171e2b — base body text */
+    --popover:              0 0% 100%;
+    --popover-foreground:   219 27% 13%;
+
+    /* ── 10% Accent: Warm Peach (primary action color) ──────── */
+    /* NOTE: Shadcn maps --primary to buttons/rings.
+       We assign Warm Peach here so all CTA buttons get the
+       brand accent automatically. Foreground is Dark Navy
+       for WCAG AA contrast compliance. */
+    --primary:              13 42% 76%;         /* #ddb3a3 Warm Peach */
+    --primary-foreground:   219 27% 13%;        /* #171e2b — dark text on peach */
+
+    /* ── 30% Secondary: Dark Navy (sidebars, footers, nav) ──── */
+    /* Shadcn --secondary handles secondary buttons / muted zones */
+    --secondary:            219 27% 13%;        /* #171e2b Dark Navy */
+    --secondary-foreground: 0 0% 100%;          /* #ffffff — white text on navy */
+
+    /* ── Muted surfaces (light grey tones) ─────────────────── */
+    --muted:                210 20% 96%;        /* near-white for subtle zones */
+    --muted-foreground:     219 15% 45%;        /* medium-dark for helper text */
+
+    /* ── Accent (Shadcn hover states / badges) ──────────────── */
+    --accent:               13 42% 76%;         /* Warm Peach also for hovers */
+    --accent-foreground:    219 27% 13%;        /* Dark Navy text on peach */
+
+    /* ── Destructive (error/delete actions) ─────────────────── */
+    --destructive:          0 84.2% 60.2%;
     --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 222.2 84% 4.9%;
-    --radius: 0.5rem;
+
+    /* ── Borders, Inputs, Ring ───────────────────────────────── */
+    --border:               219 15% 88%;        /* subtle navy-tinted border */
+    --input:                219 15% 88%;
+    --ring:                 13 42% 76%;         /* Warm Peach focus ring */
+
+    /* ── Border Radius ───────────────────────────────────────── */
+    --radius:               0.5rem;
+
+    /* ── Chart Colors ────────────────────────────────────────── */
     --chart-1: 12 76% 61%;
     --chart-2: 173 58% 39%;
     --chart-3: 197 37% 24%;
@@ -31,26 +61,27 @@
     --chart-5: 27 87% 67%;
   }
 
+  /* Dark mode — kept for future toggle support */
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 210 40% 98%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
+    --background:           219 27% 8%;
+    --foreground:           210 40% 98%;
+    --card:                 219 27% 11%;
+    --card-foreground:      210 40% 98%;
+    --popover:              219 27% 11%;
+    --popover-foreground:   210 40% 98%;
+    --primary:              13 42% 76%;         /* Warm Peach stays consistent */
+    --primary-foreground:   219 27% 13%;
+    --secondary:            219 20% 18%;
     --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
+    --muted:                219 20% 18%;
+    --muted-foreground:     215 20.2% 65.1%;
+    --accent:               13 42% 76%;
+    --accent-foreground:    219 27% 13%;
+    --destructive:          0 62.8% 30.6%;
     --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 212.7 26.8% 83.9%;
+    --border:               219 20% 18%;
+    --input:                219 20% 18%;
+    --ring:                 13 42% 76%;
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
     --chart-3: 30 80% 55%;
@@ -65,5 +96,149 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* Smooth font rendering for premium feel */
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* =============================================================
+   UTILITY ZONE CLASSES
+   Use these on layout sections (navbar, sidebar, footer, etc.)
+   to apply the 60/30/10 color system semantically.
+   ============================================================= */
+@layer components {
+
+  /* 30% zone — Dark Navy sections (navbar, sidebar, footer) */
+  .dark-zone {
+    background-color: #171e2b;
+    color: #ffffff;
+  }
+
+  /* 60% zone — White/light sections (main content, cards) */
+  .light-zone {
+    background-color: #ffffff;
+    color: #171e2b;
+  }
+
+  /* 10% accent — Warm Peach CTA buttons */
+  .accent-button {
+    background-color: #ddb3a3;
+    color: #171e2b;             /* Dark Navy text for WCAG AA contrast */
+    font-weight: 600;
+    border-radius: var(--radius);
+    padding: 0.5rem 1.25rem;
+    transition: background-color 0.2s ease, transform 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    border: none;
+  }
+
+  .accent-button:hover {
+    background-color: #c9907a;  /* slightly darker peach on hover */
+    transform: translateY(-1px);
+  }
+
+  .accent-button:active {
+    transform: translateY(0);
+    background-color: #b87a64;
+  }
+
+  /* Peach badge — for status chips, tags */
+  .peach-badge {
+    background-color: #ddb3a3;
+    color: #171e2b;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.2rem 0.6rem;
+    border-radius: 9999px;
+    display: inline-block;
+  }
+
+  /* Navy badge — for admin / role indicators */
+  .navy-badge {
+    background-color: #171e2b;
+    color: #ffffff;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.2rem 0.6rem;
+    border-radius: 9999px;
+    display: inline-block;
+  }
+}
+
+/* =============================================================
+   ANIMATIONS
+   Referenced throughout the app for a premium, alive feel.
+   ============================================================= */
+@layer utilities {
+
+  /* ── Fade-in: page transitions, modals appearing ─────────── */
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+  .animate-fade-in {
+    animation: fadeIn 0.3s ease forwards;
+  }
+
+  /* ── Scale-up: product cards on hover ────────────────────── */
+  /* Usage: add class "animate-scale-hover" to product card wrapper */
+  .animate-scale-hover {
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+  .animate-scale-hover:hover {
+    transform: scale(1.03);
+    box-shadow: 0 8px 30px rgba(23, 30, 43, 0.12);
+  }
+
+  /* ── Slide-in from right: side panels, drawers ───────────── */
+  @keyframes slideInRight {
+    from { transform: translateX(100%); opacity: 0; }
+    to   { transform: translateX(0);    opacity: 1; }
+  }
+  .animate-slide-in-right {
+    animation: slideInRight 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  /* ── Slide-in from left: sidebar navigation ─────────────── */
+  @keyframes slideInLeft {
+    from { transform: translateX(-100%); opacity: 0; }
+    to   { transform: translateX(0);     opacity: 1; }
+  }
+  .animate-slide-in-left {
+    animation: slideInLeft 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  /* ── Pulse: "In Transit" delivery status indicator ───────── */
+  @keyframes pulseTransit {
+    0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(221,179,163,0.6); }
+    50%       { opacity: 0.8; box-shadow: 0 0 0 8px rgba(221,179,163,0); }
+  }
+  .animate-pulse-transit {
+    animation: pulseTransit 1.8s ease-in-out infinite;
+  }
+
+  /* ── Shimmer: loading skeleton effect ────────────────────── */
+  @keyframes shimmer {
+    0%   { background-position: -400px 0; }
+    100% { background-position:  400px 0; }
+  }
+  .animate-shimmer {
+    background: linear-gradient(90deg, #f0ece8 25%, #e8ddd8 50%, #f0ece8 75%);
+    background-size: 800px 100%;
+    animation: shimmer 1.5s infinite linear;
+  }
+
+  /* ── Bounce-in: success toasts / confirmations ───────────── */
+  @keyframes bounceIn {
+    0%   { transform: scale(0.8); opacity: 0; }
+    60%  { transform: scale(1.05); opacity: 1; }
+    100% { transform: scale(1); }
+  }
+  .animate-bounce-in {
+    animation: bounceIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
   }
 }

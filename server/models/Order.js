@@ -1,33 +1,181 @@
 const mongoose = require("mongoose");
 
-const OrderSchema = new mongoose.Schema({
-  userId: String,
-  cartId: String,
-  cartItems: [
-    {
-      productId: String,
-      title: String,
-      image: String,
-      price: String,
-      quantity: Number,
+/**
+ * ORDER MODEL — Multi-Vendor Marketplace (with Escrow Support)
+ *
+ * MULTI-VENDOR ORDER ARCHITECTURE:
+ *   A buyer's single checkout can span multiple sellers.
+ *   This is handled via a ParentOrder ↔ SubOrder pattern:
+ *
+ *   ParentOrder (this model):
+ *     - Holds the full transaction, total payment, and buyer address.
+ *     - escrowStatus tracks payment lifecycle:
+ *         held     → funds collected, not yet released to sellers
+ *         released → funds distributed to sellers after delivery confirmation
+ *         refunded → funds returned to buyer (cancellation / dispute)
+ *     - payoutDate: when funds become eligible to transfer to sellers
+ *
+ *   SubOrders (subOrders array):
+ *     - Each SubOrder is a slice of the cart belonging to one shopId.
+ *     - Sellers see only their SubOrder via /api/seller/orders.
+ *     - Delivery agents are assigned at the SubOrder level.
+ *
+ * ORDER STATUS FLOW:
+ *   pending → processing → shipped → in_transit → delivered → completed
+ *                        ↘ cancelled (any time before shipped)
+ */
+const SubOrderSchema = new mongoose.Schema(
+  {
+    /* ── Shop Reference ──────────────────────────────────────── */
+    shopId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Shop",
+      required: true,
     },
-  ],
-  addressInfo: {
-    addressId: String,
-    address: String,
-    city: String,
-    pincode: String,
-    phone: String,
-    notes: String,
+    shopName: { type: String }, // Snapshot at order time (shop may rename later)
+
+    /* ── Items for this seller's sub-order ───────────────────── */
+    items: [
+      {
+        productId: { type: String, required: true },
+        title: { type: String },
+        image: { type: String },
+        price: { type: Number },
+        quantity: { type: Number, default: 1 },
+        sellerId: { type: String }, // Denormalized for quick seller queries
+      },
+    ],
+
+    /* ── Sub-order financial totals ──────────────────────────── */
+    subTotal: { type: Number, default: 0 },
+    deliveryFee: { type: Number, default: 0 },
+
+    /* ── Sub-order status (tracks per-seller fulfillment) ────── */
+    status: {
+      type: String,
+      enum: [
+        "pending",      // Order placed, seller not yet confirmed
+        "processing",   // Seller confirmed and preparing
+        "shipped",      // Handed off to delivery
+        "in_transit",   // Active delivery (triggers pulse animation)
+        "delivered",    // Buyer confirmed receipt
+        "completed",    // Funds released from escrow to seller
+        "cancelled",    // Cancelled before shipping
+      ],
+      default: "pending",
+    },
+
+    /* ── Assigned Delivery Agent ─────────────────────────────── */
+    deliveryAgent: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    /* ── Tracking Information ────────────────────────────────── */
+    trackingInfo: {
+      trackingId: { type: String },
+      currentLocation: { type: String },
+      estimatedArrival: { type: Date },
+      /* History log for real-time tracking page */
+      statusHistory: [
+        {
+          status: { type: String },
+          location: { type: String },
+          timestamp: { type: Date, default: Date.now },
+          note: { type: String },
+        },
+      ],
+    },
   },
-  orderStatus: String,
-  paymentMethod: String,
-  paymentStatus: String,
-  totalAmount: Number,
-  orderDate: Date,
-  orderUpdateDate: Date,
-  paymentId: String,
-  payerId: String,
-});
+  { _id: true }
+);
+
+/* ── Parent Order Schema ──────────────────────────────────────── */
+const OrderSchema = new mongoose.Schema(
+  {
+    /* ── Buyer Reference ─────────────────────────────────────── */
+    userId: {
+      type: String,
+      required: true,
+    },
+    cartId: { type: String },
+
+    /* ── Legacy flat cart items (kept for backward compatibility) ── */
+    /* New orders should use subOrders instead.
+       This field is retained so existing orders don't break. */
+    cartItems: [
+      {
+        productId: { type: String },
+        title: { type: String },
+        image: { type: String },
+        price: { type: String },
+        quantity: { type: Number },
+      },
+    ],
+
+    /* ── Multi-vendor sub-orders ─────────────────────────────── */
+    /* Each entry = one seller's slice of the cart.
+       Populated during checkout when cart has multi-seller items. */
+    subOrders: [SubOrderSchema],
+
+    /* ── Delivery Address (snapshot at order time) ───────────── */
+    addressInfo: {
+      addressId: { type: String },
+      address: { type: String },
+      city: { type: String },
+      pincode: { type: String },
+      phone: { type: String },
+      notes: { type: String },
+    },
+
+    /* ── Top-level Order Status ──────────────────────────────── */
+    /* For single-seller orders (legacy), this tracks the overall state.
+       For multi-seller orders, use subOrders[*].status instead. */
+    orderStatus: {
+      type: String,
+      enum: [
+        "pending",
+        "processing",
+        "shipped",
+        "in_transit",
+        "delivered",
+        "completed",
+        "cancelled",
+      ],
+      default: "pending",
+    },
+
+    /* ── Payment ─────────────────────────────────────────────── */
+    paymentMethod: { type: String }, // 'paypal', 'chapa', 'telebirr', 'cod'
+    paymentStatus: { type: String, default: "pending" }, // 'pending', 'paid', 'failed'
+    paymentId: { type: String },   // Gateway transaction ID
+    payerId: { type: String },     // Gateway payer reference
+
+    /* ── Financial Totals ────────────────────────────────────── */
+    totalAmount: { type: Number, required: true },
+
+    /* ── Escrow System ───────────────────────────────────────── */
+    /* held     → money collected but not yet released to seller(s)
+       released → confirmed delivery; funds distributed to sellers
+       refunded → buyer received money back (cancel / dispute) */
+    escrowStatus: {
+      type: String,
+      enum: ["held", "released", "refunded"],
+      default: "held",
+    },
+    /* When funds become eligible for seller payout.
+       Typically: delivery confirmation date + platform hold period. */
+    payoutDate: { type: Date, default: null },
+
+    /* ── Timestamps ──────────────────────────────────────────── */
+    orderDate: { type: Date, default: Date.now },
+    orderUpdateDate: { type: Date, default: Date.now },
+  },
+  {
+    /* Automatically manages createdAt / updatedAt */
+    timestamps: true,
+  }
+);
 
 module.exports = mongoose.model("Order", OrderSchema);
