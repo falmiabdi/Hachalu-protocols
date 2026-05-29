@@ -23,6 +23,24 @@ import PaypalReturnPage from "./pages/shopping-view/paypal-return";
 import PaymentSuccessPage from "./pages/shopping-view/payment-success";
 import SearchProducts from "./pages/shopping-view/search";
 
+// Multi-Vendor Views & Layouts
+import SellerLayout from "./components/seller-view/layout";
+import SellerDashboard from "./pages/seller-view/dashboard";
+import SellerProducts from "./pages/seller-view/products";
+import SellerOrders from "./pages/seller-view/orders";
+import SellerShopProfile from "./pages/seller-view/shop";
+
+import SuperAdminLayout from "./components/superadmin-view/layout";
+import SuperAdminDashboard from "./pages/superadmin-view/dashboard";
+import SuperAdminShops from "./pages/superadmin-view/shops";
+import SuperAdminConfig from "./pages/superadmin-view/config";
+import SuperAdminAdmins from "./pages/superadmin-view/admins";
+
+import DeliveryLayout from "./components/delivery-view/layout";
+import DeliveryDashboard from "./pages/delivery-view/dashboard";
+import DeliveryMyActiveOrders from "./pages/delivery-view/my-orders";
+import DeliveryEarnings from "./pages/delivery-view/earnings";
+
 function App() {
   const { user, isAuthenticated, isLoading } = useSelector(
     (state) => state.auth
@@ -33,7 +51,7 @@ function App() {
     dispatch(checkAuth());
   }, [dispatch]);
 
-  if (isLoading) return <Skeleton className="w-[800] bg-black h-[600px]" />;
+  if (isLoading) return <Skeleton className="w-[800px] bg-black h-[600px]" />;
 
   console.log(isLoading, user);
 
@@ -73,6 +91,51 @@ function App() {
           <Route path="orders" element={<AdminOrders />} />
           <Route path="features" element={<AdminFeatures />} />
         </Route>
+
+        {/* Seller Route Group */}
+        <Route
+          path="/seller"
+          element={
+            <CheckAuth isAuthenticated={isAuthenticated} user={user}>
+              <SellerLayout />
+            </CheckAuth>
+          }
+        >
+          <Route path="dashboard" element={<SellerDashboard />} />
+          <Route path="products" element={<SellerProducts />} />
+          <Route path="orders" element={<SellerOrders />} />
+          <Route path="shop" element={<SellerShopProfile />} />
+        </Route>
+
+        {/* SuperAdmin Route Group */}
+        <Route
+          path="/superadmin"
+          element={
+            <CheckAuth isAuthenticated={isAuthenticated} user={user}>
+              <SuperAdminLayout />
+            </CheckAuth>
+          }
+        >
+          <Route path="dashboard" element={<SuperAdminDashboard />} />
+          <Route path="shops" element={<SuperAdminShops />} />
+          <Route path="config" element={<SuperAdminConfig />} />
+          <Route path="admins" element={<SuperAdminAdmins />} />
+        </Route>
+
+        {/* Delivery Agent Route Group */}
+        <Route
+          path="/delivery"
+          element={
+            <CheckAuth isAuthenticated={isAuthenticated} user={user}>
+              <DeliveryLayout />
+            </CheckAuth>
+          }
+        >
+          <Route path="dashboard" element={<DeliveryDashboard />} />
+          <Route path="my-orders" element={<DeliveryMyActiveOrders />} />
+          <Route path="earnings" element={<DeliveryEarnings />} />
+        </Route>
+
         <Route
           path="/shop"
           element={
