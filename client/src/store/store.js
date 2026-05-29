@@ -11,6 +11,12 @@ import shopSearchSlice from "./shop/search-slice";
 import shopReviewSlice from "./shop/review-slice";
 import commonFeatureSlice from "./common-slice";
 
+// Multi-Vendor Role Slices
+import sellerProductsSlice from "./seller/products-slice";
+import sellerShopSlice from "./seller/shop-slice";
+import superadminPlatformSlice from "./superadmin/platform-slice";
+import deliveryTrackingSlice from "./delivery/tracking-slice";
+
 const store = configureStore({
   reducer: {
     auth: authReducer,
@@ -26,6 +32,12 @@ const store = configureStore({
     shopReview: shopReviewSlice,
 
     commonFeature: commonFeatureSlice,
+
+    // Register Multi-Vendor Slices
+    sellerProducts: sellerProductsSlice,
+    sellerShop: sellerShopSlice,
+    superadminPlatform: superadminPlatformSlice,
+    deliveryTracking: deliveryTrackingSlice,
   },
 });
 

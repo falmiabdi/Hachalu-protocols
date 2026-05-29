@@ -5,18 +5,33 @@ function CheckAuth({ isAuthenticated, user, children }) {
 
   console.log(location.pathname, isAuthenticated);
 
+  // Helper function to get default dashboard path for a role
+  const getDashboardRedirectPath = (role) => {
+    switch (role) {
+      case "superadmin":
+        return "/superadmin/dashboard";
+      case "admin":
+        return "/admin/dashboard";
+      case "seller":
+        return "/seller/dashboard";
+      case "delivery_agent":
+        return "/delivery/dashboard";
+      case "user":
+      default:
+        return "/shop/home";
+    }
+  };
+
+  // 1. Root route "/" handling
   if (location.pathname === "/") {
     if (!isAuthenticated) {
       return <Navigate to="/auth/login" />;
     } else {
-      if (user?.role === "admin") {
-        return <Navigate to="/admin/dashboard" />;
-      } else {
-        return <Navigate to="/shop/home" />;
-      }
+      return <Navigate to={getDashboardRedirectPath(user?.role)} />;
     }
   }
 
+  // 2. Unauthenticated user trying to access private routes
   if (
     !isAuthenticated &&
     !(
@@ -27,32 +42,45 @@ function CheckAuth({ isAuthenticated, user, children }) {
     return <Navigate to="/auth/login" />;
   }
 
+  // 3. Authenticated user trying to access login/register routes
   if (
     isAuthenticated &&
     (location.pathname.includes("/login") ||
       location.pathname.includes("/register"))
   ) {
-    if (user?.role === "admin") {
-      return <Navigate to="/admin/dashboard" />;
-    } else {
-      return <Navigate to="/shop/home" />;
+    return <Navigate to={getDashboardRedirectPath(user?.role)} />;
+  }
+
+  // 4. Role-based route protection
+  if (isAuthenticated) {
+    const role = user?.role;
+
+    // Superadmin route protection
+    if (location.pathname.includes("/superadmin") && role !== "superadmin") {
+      return <Navigate to="/unauth-page" />;
     }
-  }
 
-  if (
-    isAuthenticated &&
-    user?.role !== "admin" &&
-    location.pathname.includes("admin")
-  ) {
-    return <Navigate to="/unauth-page" />;
-  }
+    // Admin route protection
+    if (location.pathname.includes("/admin") && role !== "admin") {
+      return <Navigate to="/unauth-page" />;
+    }
 
-  if (
-    isAuthenticated &&
-    user?.role === "admin" &&
-    location.pathname.includes("shop")
-  ) {
-    return <Navigate to="/admin/dashboard" />;
+    // Seller route protection
+    if (location.pathname.includes("/seller") && role !== "seller") {
+      return <Navigate to="/unauth-page" />;
+    }
+
+    // Delivery agent route protection
+    if (location.pathname.includes("/delivery") && role !== "delivery_agent") {
+      return <Navigate to="/unauth-page" />;
+    }
+
+    // Redirect administrative roles away from shopping views (consistent with legacy behavior)
+    if (location.pathname.includes("/shop")) {
+      if (role === "admin" || role === "superadmin") {
+        return <Navigate to={getDashboardRedirectPath(role)} />;
+      }
+    }
   }
 
   return <>{children}</>;
