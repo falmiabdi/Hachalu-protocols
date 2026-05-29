@@ -1,12 +1,17 @@
+import { useState, useEffect } from "react";
 import {
   LayoutDashboard,
   Store,
   ShoppingBag,
   ReceiptText,
   Menu,
+  ListFilter,
 } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { categoryHierarchy } from "@/config";
 
 const sellerSidebarMenuItems = [
   {
@@ -33,9 +38,14 @@ const sellerSidebarMenuItems = [
     path: "/seller/orders",
     icon: <ReceiptText className="w-5 h-5" />,
   },
+  {
+    id: "select-category",
+    label: "Select Category",
+    icon: <ListFilter className="w-5 h-5" />,
+  },
 ];
 
-function MenuItems({ setOpen }) {
+function MenuItems({ setOpen, onSelectCategoryClick }) {
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -47,7 +57,11 @@ function MenuItems({ setOpen }) {
           <div
             key={menuItem.id}
             onClick={() => {
-              navigate(menuItem.path);
+              if (menuItem.id === "select-category") {
+                onSelectCategoryClick?.();
+              } else {
+                navigate(menuItem.path);
+              }
               if (setOpen) setOpen(false);
             }}
             className={`flex items-center gap-3 px-4 py-3 rounded-lg cursor-pointer transition-all duration-300 transform hover:scale-102 hover:translate-x-1 ${
@@ -67,6 +81,27 @@ function MenuItems({ setOpen }) {
 
 function SellerSideBar({ open, setOpen }) {
   const navigate = useNavigate();
+  const [categorySheetOpen, setCategorySheetOpen] = useState(false);
+  const [selectedCategories, setSelectedCategories] = useState(() => {
+    try {
+      const saved = localStorage.getItem("sellerSelectedCategories");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const handleCategoryChange = (catId, checked) => {
+    let updated;
+    if (checked) {
+      updated = [...selectedCategories, catId];
+    } else {
+      updated = selectedCategories.filter((id) => id !== catId);
+    }
+    setSelectedCategories(updated);
+    localStorage.setItem("sellerSelectedCategories", JSON.stringify(updated));
+    window.dispatchEvent(new CustomEvent("sellerCategoriesChanged", { detail: updated }));
+  };
 
   return (
     <>
@@ -79,7 +114,7 @@ function SellerSideBar({ open, setOpen }) {
               <span>Seller Portal</span>
             </SheetTitle>
           </SheetHeader>
-          <MenuItems setOpen={setOpen} />
+          <MenuItems setOpen={setOpen} onSelectCategoryClick={() => setCategorySheetOpen(true)} />
         </SheetContent>
       </Sheet>
 
@@ -94,7 +129,7 @@ function SellerSideBar({ open, setOpen }) {
             Seller Portal
           </h1>
         </div>
-        <MenuItems />
+        <MenuItems onSelectCategoryClick={() => setCategorySheetOpen(true)} />
         <div className="mt-auto pt-6 border-t border-[#ddb3a3]/10 flex flex-col gap-2">
           <div className="text-xs text-gray-500 font-semibold uppercase tracking-wider px-2">
             Status
@@ -105,6 +140,38 @@ function SellerSideBar({ open, setOpen }) {
           </div>
         </div>
       </aside>
+
+      {/* Category Selection Sheet */}
+      <Sheet open={categorySheetOpen} onOpenChange={setCategorySheetOpen}>
+        <SheetContent side="left" className="w-80 bg-white p-6 overflow-y-auto">
+          <SheetHeader className="border-b pb-4 mb-4">
+            <SheetTitle className="text-lg font-bold text-slate-800">Select Categories</SheetTitle>
+          </SheetHeader>
+          <div className="space-y-6">
+            {categoryHierarchy.map((section) => (
+              <div key={section.id} className="space-y-3">
+                <h3 className="font-bold text-sm text-slate-900 border-b pb-1">
+                  {section.label.en}
+                </h3>
+                <div className="ml-2 space-y-2.5">
+                  {section.subcategories.map((sub) => (
+                    <div key={sub.id} className="flex items-center space-x-2.5">
+                      <Checkbox
+                        id={`sidebar-${sub.id}`}
+                        checked={selectedCategories.includes(sub.id)}
+                        onCheckedChange={(checked) => handleCategoryChange(sub.id, checked)}
+                      />
+                      <Label htmlFor={`sidebar-${sub.id}`} className="text-sm font-medium text-slate-700 cursor-pointer select-none">
+                        {sub.label.en}
+                      </Label>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </SheetContent>
+      </Sheet>
     </>
   );
 }

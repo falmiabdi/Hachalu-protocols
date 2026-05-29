@@ -4,6 +4,8 @@ import { useDispatch, useSelector } from "react-redux";
 import { logoutUser } from "@/store/auth-slice";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 
+import { LanguageSwitcher } from "../common/language-switcher";
+
 function DeliveryHeader({ setOpen }) {
   const dispatch = useDispatch();
   const { user } = useSelector((state) => state.auth);
@@ -30,6 +32,7 @@ function DeliveryHeader({ setOpen }) {
       </div>
 
       <div className="flex items-center gap-5">
+        <LanguageSwitcher />
         <div className="flex items-center gap-3 border-r border-gray-150 pr-5">
           <Avatar className="h-9 w-9 border-2 border-[#ddb3a3] hover:scale-105 transition-transform cursor-pointer">
             <AvatarFallback className="bg-[#171e2b] text-[#ddb3a3] font-bold text-sm">

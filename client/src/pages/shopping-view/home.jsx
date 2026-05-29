@@ -39,6 +39,9 @@ const categoriesWithIcon = [
   { id: "footwear", label: "Footwear", icon: UmbrellaIcon },
 ];
 
+import { categoryHierarchy } from "@/config";
+import { useLanguage } from "@/context/LanguageContext";
+
 const brandsWithIcon = [
   { id: "nike", label: "Nike", icon: Shirt },
   { id: "adidas", label: "Adidas", icon: WashingMachine },
@@ -49,6 +52,8 @@ const brandsWithIcon = [
 ];
 function ShoppingHome() {
   const [currentSlide, setCurrentSlide] = useState(0);
+  const { lang } = useLanguage();
+  const [activeParent, setActiveParent] = useState("fashion");
   const { productList, productDetails } = useSelector(
     (state) => state.shopProducts
   );
@@ -120,8 +125,11 @@ function ShoppingHome() {
     dispatch(getFeatureImages());
   }, [dispatch]);
 
+  // Find active parent category object
+  const activeParentCategoryObj = categoryHierarchy.find(cat => cat.id === activeParent) || categoryHierarchy[0];
+
   return (
-    <div className="flex flex-col min-h-screen">
+    <div className="flex flex-col min-h-screen bg-slate-50/50">
       <div className="relative w-full h-[600px] overflow-hidden">
         {featureImageList && featureImageList.length > 0
           ? featureImageList.map((slide, index) => (
@@ -161,26 +169,75 @@ function ShoppingHome() {
           <ChevronRightIcon className="w-4 h-4" />
         </Button>
       </div>
-      <section className="py-12 bg-gray-50">
+
+      {/* Alibaba Style Categories Section */}
+      <section className="py-12 bg-white border-y border-slate-100">
         <div className="container mx-auto px-4">
-          <h2 className="text-3xl font-bold text-center mb-8">
-            Shop by category
+          <h2 className="text-2xl md:text-3xl font-extrabold text-slate-800 mb-8 tracking-tight">
+            Categories for you
           </h2>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-            {categoriesWithIcon.map((categoryItem) => (
-              <Card
-                key={categoryItem.id}
-                onClick={() =>
-                  handleNavigateToListingPage(categoryItem, "category")
-                }
-                className="cursor-pointer hover:shadow-lg transition-shadow"
-              >
-                <CardContent className="flex flex-col items-center justify-center p-6">
-                  <categoryItem.icon className="w-12 h-12 mb-4 text-primary" />
-                  <span className="font-bold">{categoryItem.label}</span>
-                </CardContent>
-              </Card>
-            ))}
+          <div className="flex flex-col lg:flex-row border border-slate-100 rounded-3xl overflow-hidden shadow-sm bg-white min-h-[480px]">
+            {/* Left sidebar: Main categories */}
+            <div className="w-full lg:w-72 bg-slate-50 p-4 lg:border-r border-slate-100">
+              <div className="flex flex-row lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible pb-2 lg:pb-0 scrollbar-none">
+                {categoryHierarchy.map((parentCat) => {
+                  const isActive = activeParent === parentCat.id;
+                  const labelText = parentCat.label[lang] || parentCat.label.en;
+                  return (
+                    <button
+                      key={parentCat.id}
+                      onClick={() => setActiveParent(parentCat.id)}
+                      className={`whitespace-nowrap text-left px-4 py-3.5 rounded-2xl text-sm font-semibold transition-all duration-300 flex items-center justify-between group ${
+                        isActive
+                          ? "bg-white text-orange-600 shadow-sm border border-slate-100 font-bold"
+                          : "text-slate-600 hover:bg-slate-100/70 hover:text-slate-900"
+                      }`}
+                    >
+                      <span>{labelText}</span>
+                      <span className={`w-1.5 h-1.5 rounded-full bg-orange-500 transition-opacity ${isActive ? "opacity-100" : "opacity-0 group-hover:opacity-40"}`} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Right content: Horizontal/Grid of Circular Subcategories */}
+            <div className="flex-1 p-6 md:p-8 bg-white">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6 md:gap-8">
+                {activeParentCategoryObj?.subcategories.map((subCat) => {
+                  const subLabelText = subCat.label[lang] || subCat.label.en;
+                  // Generate an elegant, vibrant colored gradient background circle as fallback image / brand placeholder
+                  const initials = subLabelText.substring(0, 2).toUpperCase();
+                  const gradientSeeds = [
+                    "from-orange-400 to-amber-500",
+                    "from-blue-400 to-indigo-500",
+                    "from-emerald-400 to-teal-500",
+                    "from-rose-400 to-pink-500",
+                    "from-purple-400 to-violet-500",
+                  ];
+                  const seedIndex = subCat.id.charCodeAt(0) % gradientSeeds.length;
+                  const gradient = gradientSeeds[seedIndex];
+
+                  return (
+                    <div
+                      key={subCat.id}
+                      onClick={() => handleNavigateToListingPage(subCat, "category")}
+                      className="flex flex-col items-center cursor-pointer group text-center"
+                    >
+                      <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden shadow-sm border border-slate-100 transition-transform duration-500 group-hover:scale-108 group-hover:shadow-md flex items-center justify-center bg-slate-50 mb-3.5">
+                        {/* Fallback elegant circular placeholder */}
+                        <div className={`w-full h-full bg-gradient-to-tr ${gradient} flex items-center justify-center text-white font-extrabold text-lg sm:text-xl tracking-wider opacity-90 group-hover:opacity-100 transition-opacity`}>
+                          {initials}
+                        </div>
+                      </div>
+                      <span className="text-xs sm:text-sm font-bold text-slate-700 group-hover:text-orange-600 transition-colors leading-tight px-1 max-w-[120px]">
+                        {subLabelText}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
       </section>
