@@ -115,17 +115,16 @@ function AdminSellers() {
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className={`px-3 py-1 rounded-full text-xxs font-black uppercase ${
-                    seller.status === "active" ? "bg-green-50 text-green-600 border border-green-100" :
-                    seller.status === "pending" ? "bg-amber-50 text-amber-600 border border-amber-100" :
-                    "bg-red-50 text-red-600 border border-red-100"
-                  }`}>
+                  <span className={`px-3 py-1 rounded-full text-xxs font-black uppercase ${seller.status === "active" ? "bg-green-50 text-green-600 border border-green-100" :
+                      seller.status === "pending" ? "bg-amber-50 text-amber-600 border border-amber-100" :
+                        "bg-red-50 text-red-600 border border-red-100"
+                    }`}>
                     {seller.status}
                   </span>
                   {seller.status === "pending" && (
-                    <Button 
-                      size="sm" 
-                      variant="outline" 
+                    <Button
+                      size="sm"
+                      variant="outline"
                       className="text-green-600 border-green-200 hover:bg-green-50"
                       onClick={() => handleUpdateStatus(seller._id, "active")}
                     >
@@ -133,9 +132,9 @@ function AdminSellers() {
                     </Button>
                   )}
                   {seller.status === "active" && (
-                    <Button 
-                      size="sm" 
-                      variant="outline" 
+                    <Button
+                      size="sm"
+                      variant="outline"
                       className="text-red-600 border-red-200 hover:bg-red-50"
                       onClick={() => handleUpdateStatus(seller._id, "inactive")}
                     >
@@ -143,9 +142,9 @@ function AdminSellers() {
                     </Button>
                   )}
                   {seller.status === "inactive" && (
-                    <Button 
-                      size="sm" 
-                      variant="outline" 
+                    <Button
+                      size="sm"
+                      variant="outline"
                       className="text-green-600 border-green-200 hover:bg-green-50"
                       onClick={() => handleUpdateStatus(seller._id, "active")}
                     >
@@ -177,7 +176,7 @@ function AdminSellers() {
               <Label>Initial Password</Label>
               <Input type="password" placeholder="Create temporary password" value={sellerPassword} onChange={(e) => setSellerPassword(e.target.value)} />
             </div>
-            <Button 
+            <Button
               className="w-full bg-[#171e2b] text-white"
               onClick={handleCreateSeller}
               disabled={isCreating}

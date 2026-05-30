@@ -6,21 +6,21 @@ const cookieParser = require("cookie-parser");
 const cors = require("cors");
 
 /* ── Existing Routes (unchanged) ──────────────────────────── */
-const authRouter          = require("./routes/auth/auth-routes");
+const authRouter = require("./routes/auth/auth-routes");
 const adminProductsRouter = require("./routes/admin/products-routes");
-const adminOrderRouter    = require("./routes/admin/order-routes");
-const shopProductsRouter  = require("./routes/shop/products-routes");
-const shopCartRouter      = require("./routes/shop/cart-routes");
-const shopAddressRouter   = require("./routes/shop/address-routes");
-const shopOrderRouter     = require("./routes/shop/order-routes");
-const shopSearchRouter    = require("./routes/shop/search-routes");
-const shopReviewRouter    = require("./routes/shop/review-routes");
+const adminOrderRouter = require("./routes/admin/order-routes");
+const shopProductsRouter = require("./routes/shop/products-routes");
+const shopCartRouter = require("./routes/shop/cart-routes");
+const shopAddressRouter = require("./routes/shop/address-routes");
+const shopOrderRouter = require("./routes/shop/order-routes");
+const shopSearchRouter = require("./routes/shop/search-routes");
+const shopReviewRouter = require("./routes/shop/review-routes");
 const commonFeatureRouter = require("./routes/common/feature-routes");
 
 /* ── New Multi-Vendor Routes ──────────────────────────────── */
-const sellerRouter        = require("./routes/seller/seller-routes");
-const superadminRouter    = require("./routes/superadmin/superadmin-routes");
-const deliveryRouter      = require("./routes/delivery/delivery-routes");
+const sellerRouter = require("./routes/seller/seller-routes");
+const superadminRouter = require("./routes/superadmin/superadmin-routes");
+const deliveryRouter = require("./routes/delivery/delivery-routes");
 
 /* ── Database Connection ──────────────────────────────────── */
 const mongoUri = process.env.MONGO_URI;
@@ -75,16 +75,16 @@ app.use("/api/auth", authRouter);
 
 /* ── Admin (existing) ─────────────────────────────────────── */
 app.use("/api/admin/products", adminProductsRouter);
-app.use("/api/admin/orders",   adminOrderRouter);
-app.use("/api/admin",          require("./routes/admin/admin-shop-routes"));
+app.use("/api/admin/orders", adminOrderRouter);
+app.use("/api/admin", require("./routes/admin/admin-shop-routes"));
 
 /* ── Buyer Shop (existing) ────────────────────────────────── */
 app.use("/api/shop/products", shopProductsRouter);
-app.use("/api/shop/cart",     shopCartRouter);
-app.use("/api/shop/address",  shopAddressRouter);
-app.use("/api/shop/order",    shopOrderRouter);
-app.use("/api/shop/search",   shopSearchRouter);
-app.use("/api/shop/review",   shopReviewRouter);
+app.use("/api/shop/cart", shopCartRouter);
+app.use("/api/shop/address", shopAddressRouter);
+app.use("/api/shop/order", shopOrderRouter);
+app.use("/api/shop/search", shopSearchRouter);
+app.use("/api/shop/review", shopReviewRouter);
 
 /* ── Common ───────────────────────────────────────────────── */
 app.use("/api/common/feature", commonFeatureRouter);

@@ -104,9 +104,8 @@ function ShoppingHome() {
             <img
               src={slide?.image}
               key={index}
-              className={`${
-                index === currentSlide ? "opacity-100" : "opacity-0"
-              } absolute top-0 left-0 w-full h-full object-cover transition-opacity duration-1000`}
+              className={`${index === currentSlide ? "opacity-100" : "opacity-0"
+                } absolute top-0 left-0 w-full h-full object-cover transition-opacity duration-1000`}
             />
           ))
         ) : (
@@ -115,7 +114,7 @@ function ShoppingHome() {
             <p className="text-lg md:text-2xl font-light">Premium Graduation & Formal Wear</p>
           </div>
         )}
-        
+
         {featureImageList && featureImageList.length > 1 && (
           <>
             <Button
@@ -143,17 +142,17 @@ function ShoppingHome() {
         <div className="w-full">
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-1 px-1">
             {categoryBanners.map((banner, idx) => (
-              <div 
-                key={idx} 
+              <div
+                key={idx}
                 onClick={() => handleNavigateToListingPage(banner.id)}
                 className={`relative h-48 md:h-64 cursor-pointer overflow-hidden group ${banner.bg}`}
               >
                 {/* Fallback pattern/gradient if no image */}
                 <div className="absolute inset-0 opacity-50 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-white/10 to-transparent mix-blend-overlay"></div>
-                
+
                 {/* Dark gradient at bottom for text readability */}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent transition-opacity duration-300 group-hover:from-black/90"></div>
-                
+
                 {/* Content */}
                 <div className="absolute bottom-0 w-full p-4 flex justify-center pb-6">
                   <h3 className="text-white font-extrabold text-xl tracking-widest uppercase text-center transform transition-transform duration-300 group-hover:-translate-y-2">
@@ -167,18 +166,18 @@ function ShoppingHome() {
       </section>
 
       {/* 3. The Smartest Suits (Horizontal Row) */}
-      <ProductRowSection 
-        title="The Smartest Suits" 
-        products={smartestSuits} 
+      <ProductRowSection
+        title="The Smartest Suits"
+        products={smartestSuits}
         handleGetProductDetails={handleGetProductDetails}
         handleAddtoCart={handleAddtoCart}
         onViewAll={() => handleNavigateToListingPage("mens_suits")}
       />
 
       {/* 4. Luxury Formal Wear (Horizontal Row) */}
-      <ProductRowSection 
-        title="Luxury Formal Wear" 
-        products={luxuryFormal} 
+      <ProductRowSection
+        title="Luxury Formal Wear"
+        products={luxuryFormal}
         handleGetProductDetails={handleGetProductDetails}
         handleAddtoCart={handleAddtoCart}
         onViewAll={() => handleNavigateToListingPage("womens_suits")}
@@ -186,9 +185,9 @@ function ShoppingHome() {
       />
 
       {/* 5. Stunning Accessories (Horizontal Row) */}
-      <ProductRowSection 
-        title="Stunning Accessories" 
-        products={stunningAccessories} 
+      <ProductRowSection
+        title="Stunning Accessories"
+        products={stunningAccessories}
         handleGetProductDetails={handleGetProductDetails}
         handleAddtoCart={handleAddtoCart}
         onViewAll={() => handleNavigateToListingPage("suit_accessories")}
@@ -211,7 +210,7 @@ function ShoppingHome() {
 // Reusable Horizontal Product Row Component
 function ProductRowSection({ title, products, handleGetProductDetails, handleAddtoCart, onViewAll, bg = "bg-white" }) {
   if (!products || products.length === 0) return null;
-  
+
   return (
     <section className={`py-16 ${bg} border-t border-slate-100`}>
       <div className="container mx-auto px-4 md:px-8">
@@ -223,7 +222,7 @@ function ProductRowSection({ title, products, handleGetProductDetails, handleAdd
             View All <ArrowRight className="w-4 h-4 ml-2" />
           </Button>
         </div>
-        
+
         {/* Horizontal Scroll Container */}
         <div className="flex overflow-x-auto gap-6 pb-8 pt-2 scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-transparent snap-x">
           {products.map((productItem) => (
@@ -236,7 +235,7 @@ function ProductRowSection({ title, products, handleGetProductDetails, handleAdd
             </div>
           ))}
         </div>
-        
+
         {/* Mobile View All Button */}
         <div className="mt-2 text-center sm:hidden">
           <Button onClick={onViewAll} variant="outline" className="w-full text-[#0a1128] border-slate-300">
