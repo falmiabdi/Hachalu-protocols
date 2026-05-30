@@ -66,7 +66,7 @@ function CheckAuth({ isAuthenticated, user, children }) {
     }
 
     // Seller route protection
-    if (location.pathname.includes("/seller") && role !== "seller") {
+    if (location.pathname.includes("/seller") && role !== "seller" && role !== "admin" && role !== "superadmin") {
       return <Navigate to="/unauth-page" />;
     }
 

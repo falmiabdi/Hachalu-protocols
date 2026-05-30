@@ -40,17 +40,16 @@ const registerUser = async (req, res) => {
     userName,
     email,
     password,
-    // Role defaults to 'user' if not provided (backward compatible)
     role = "user",
-    // Seller-specific fields (optional at registration, required later)
     businessName,
     phone,
-    location,
+    region,
+    city,
+    subCity,
+    kebele,
     sellerCategory,
-    // Delivery agent fields
     vehicleType,
     licenseNumber,
-    // Language preference
     language = "en",
   } = req.body;
 
@@ -64,8 +63,6 @@ const registerUser = async (req, res) => {
     }
 
     /* ── 2. Block unauthorized role self-assignment ───────────── */
-    // Only 'user' and 'seller' can self-register.
-    // 'admin', 'superadmin', 'delivery_agent' must be created by admin.
     const selfRegisterableRoles = ["user", "seller", "delivery_agent"];
     if (!selfRegisterableRoles.includes(role)) {
       return res.status(403).json({
@@ -98,11 +95,17 @@ const registerUser = async (req, res) => {
     const sellerInfo =
       role === "seller"
         ? {
-            businessName: businessName || userName, // Default to username if not set
+            businessName: businessName || userName,
             phone: phone || "",
-            location: location || "",
+            location: {
+              country: "Ethiopia",
+              region: region || "",
+              city: city || "",
+              subCity: subCity || "",
+              kebele: kebele || "",
+            },
             sellerCategory: sellerCategory || "",
-            isVerified: false, // Requires admin approval
+            isVerified: false,
             rating: 0,
             totalRatings: 0,
             joinedDate: new Date(),
@@ -132,14 +135,20 @@ const registerUser = async (req, res) => {
     await newUser.save();
 
     /* ── 7. Auto-create a pending Shop stub for new sellers ───── */
-    // This lets sellers immediately access their dashboard to
-    // complete their shop profile without a second API call.
     let shopStub = null;
     if (role === "seller") {
       shopStub = new Shop({
-        owner: newUser._id,
-        shopName: businessName || userName, // Editable in seller dashboard
-        verificationStatus: "pending",     // Admin must verify before going live
+        sellerId: newUser._id,
+        shopName: businessName || userName,
+        phone: phone || "",
+        location: {
+          country: "Ethiopia",
+          region: region || "",
+          city: city || "",
+          subCity: subCity || "",
+          kebele: kebele || "",
+        },
+        status: "pending",
       });
       await shopStub.save();
     }

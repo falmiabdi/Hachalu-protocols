@@ -3,6 +3,7 @@ const express = require("express");
 const {
   addFeatureImage,
   getFeatureImages,
+  deleteFeatureImage,
 } = require("../../controllers/common/feature-controller");
 
 const router = express.Router();

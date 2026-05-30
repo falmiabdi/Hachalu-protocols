@@ -46,7 +46,15 @@ const UserSchema = new mongoose.Schema(
     sellerInfo: {
       businessName: { type: String, trim: true },
       phone: { type: String, trim: true },
-      location: { type: String, trim: true },
+      location: {
+        country: { type: String, default: "Ethiopia" },
+        region: { type: String, trim: true },
+        city: { type: String, trim: true },
+        subCity: { type: String, trim: true },
+        kebele: { type: String, trim: true },
+        latitude: { type: Number },
+        longitude: { type: Number }
+      },
       /* Category key from the platform's 100 categories list */
       sellerCategory: { type: String },
       /* Approved by admin/superadmin */

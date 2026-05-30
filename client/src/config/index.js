@@ -22,6 +22,57 @@ export const registerFormControls = [
   },
 ];
 
+export const sellerFormElements = [
+  {
+    label: "Full Name",
+    name: "fullName",
+    componentType: "input",
+    type: "text",
+  },
+  {
+    label: "Shop Name",
+    name: "businessName",
+    componentType: "input",
+    type: "text",
+  },
+  {
+    label: "Phone",
+    name: "phone",
+    componentType: "input",
+    type: "text",
+  },
+  {
+    label: "Email",
+    name: "email",
+    componentType: "input",
+    type: "email",
+  },
+  {
+    label: "Region",
+    name: "region",
+    componentType: "input",
+    type: "text",
+  },
+  {
+    label: "City",
+    name: "city",
+    componentType: "input",
+    type: "text",
+  },
+  {
+    label: "Sub City / Woreda",
+    name: "subCity",
+    componentType: "input",
+    type: "text",
+  },
+  {
+    label: "Password",
+    name: "password",
+    componentType: "input",
+    type: "password",
+  },
+];
+
 export const loginFormControls = [
   {
     name: "email",

@@ -9,7 +9,7 @@ const initialState = {
   config: null,
 };
 
-const BASE_URL = "https://ecomerceapplication.onrender.com/api/superadmin";
+const BASE_URL = "${import.meta.env.VITE_API_URL}/api/superadmin";
 
 export const fetchPlatformStats = createAsyncThunk(
   "/superadmin/fetchPlatformStats",

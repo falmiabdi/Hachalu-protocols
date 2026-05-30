@@ -8,7 +8,7 @@ const initialState = {
   earningsStats: null,
 };
 
-const BASE_URL = "https://ecomerceapplication.onrender.com/api/delivery";
+const BASE_URL = "${import.meta.env.VITE_API_URL}/api/delivery";
 
 export const fetchAvailableOrders = createAsyncThunk(
   "/delivery/fetchAvailableOrders",
