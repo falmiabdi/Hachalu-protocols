@@ -67,7 +67,7 @@ function MenuItems() {
 import { LanguageSwitcher } from "../common/language-switcher";
 
 function HeaderRightContent() {
-  const { user } = useSelector((state) => state.auth);
+  const { user, isAuthenticated } = useSelector((state) => state.auth);
   const { cartItems } = useSelector((state) => state.shopCart);
   const [openCartSheet, setOpenCartSheet] = useState(false);
   const navigate = useNavigate();
@@ -78,10 +78,33 @@ function HeaderRightContent() {
   }
 
   useEffect(() => {
-    dispatch(fetchCartItems(user?.id));
-  }, [dispatch]);
+    if (user?.id) {
+      dispatch(fetchCartItems(user?.id));
+    }
+  }, [dispatch, user]);
 
   console.log(cartItems, "sangam");
+
+  if (!isAuthenticated) {
+    return (
+      <div className="flex lg:items-center lg:flex-row flex-col gap-4">
+        <LanguageSwitcher />
+        <Button
+          onClick={() => navigate("/auth/login")}
+          className="bg-orange-500 hover:bg-orange-600 text-white font-semibold rounded-lg px-6 py-2 shadow-md transition-all duration-200"
+        >
+          Log In
+        </Button>
+        <Button
+          onClick={() => navigate("/auth/register")}
+          variant="outline"
+          className="border-gray-600 hover:bg-gray-800 text-white bg-transparent font-semibold rounded-lg px-6 py-2 shadow-md transition-all duration-200"
+        >
+          Sign Up
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex lg:items-center lg:flex-row flex-col gap-4">
@@ -113,7 +136,7 @@ function HeaderRightContent() {
         <DropdownMenuTrigger asChild>
           <Avatar className="bg-black">
             <AvatarFallback className="bg-black text-white font-extrabold">
-              {user?.userName[0].toUpperCase()}
+              {user?.userName ? user.userName[0].toUpperCase() : "U"}
             </AvatarFallback>
           </Avatar>
         </DropdownMenuTrigger>

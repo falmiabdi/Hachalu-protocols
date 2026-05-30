@@ -2,6 +2,7 @@ import ProductFilter from "@/components/shopping-view/filter";
 import ProductDetailsDialog from "@/components/shopping-view/product-details";
 import ShoppingProductTile from "@/components/shopping-view/product-tile";
 import { Button } from "@/components/ui/button";
+import AuthPromptDialog from "@/components/common/auth-prompt-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -48,6 +49,8 @@ function ShoppingListing() {
   const [sort, setSort] = useState(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const [openDetailsDialog, setOpenDetailsDialog] = useState(false);
+  const [openAuthPrompt, setOpenAuthPrompt] = useState(false);
+  const [authPromptMessage, setAuthPromptMessage] = useState("");
   const { toast } = useToast();
 
   const categorySearchParam = searchParams.get("category");
@@ -79,11 +82,21 @@ function ShoppingListing() {
   }
 
   function handleGetProductDetails(getCurrentProductId) {
+    if (!user) {
+      setAuthPromptMessage("Please log in or register to view full suit specifications, sizing guides, vendor details, and reviews.");
+      setOpenAuthPrompt(true);
+      return;
+    }
     console.log(getCurrentProductId);
     dispatch(fetchProductDetails(getCurrentProductId));
   }
 
   function handleAddtoCart(getCurrentProductId, getTotalStock) {
+    if (!user) {
+      setAuthPromptMessage("Please log in or register to customize your size, color, add items to your cart, and place your graduation suit order.");
+      setOpenAuthPrompt(true);
+      return;
+    }
     console.log(cartItems);
     let getCartItems = cartItems.items || [];
 
@@ -197,6 +210,11 @@ function ShoppingListing() {
         open={openDetailsDialog}
         setOpen={setOpenDetailsDialog}
         productDetails={productDetails}
+      />
+      <AuthPromptDialog
+        open={openAuthPrompt}
+        setOpen={setOpenAuthPrompt}
+        message={authPromptMessage}
       />
     </div>
   );

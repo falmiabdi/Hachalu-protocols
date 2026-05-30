@@ -25,7 +25,7 @@ function CheckAuth({ isAuthenticated, user, children }) {
   // 1. Root route "/" handling
   if (location.pathname === "/") {
     if (!isAuthenticated) {
-      return <Navigate to="/auth/login" />;
+      return <Navigate to="/shop/home" />;
     } else {
       return <Navigate to={getDashboardRedirectPath(user?.role)} />;
     }
@@ -36,7 +36,10 @@ function CheckAuth({ isAuthenticated, user, children }) {
     !isAuthenticated &&
     !(
       location.pathname.includes("/login") ||
-      location.pathname.includes("/register")
+      location.pathname.includes("/register") ||
+      location.pathname.includes("/shop/home") ||
+      location.pathname.includes("/shop/listing") ||
+      location.pathname.includes("/shop/search")
     )
   ) {
     return <Navigate to="/auth/login" />;
@@ -54,6 +57,13 @@ function CheckAuth({ isAuthenticated, user, children }) {
   // 4. Role-based route protection
   if (isAuthenticated) {
     const role = user?.role;
+
+    // Redirect seller with pending shop to complete profile at /seller/shop
+    if (role === "seller" && user?.shopStatus === "pending") {
+      if (location.pathname !== "/seller/shop") {
+        return <Navigate to="/seller/shop" />;
+      }
+    }
 
     // Superadmin route protection
     if (location.pathname.includes("/superadmin") && role !== "superadmin") {

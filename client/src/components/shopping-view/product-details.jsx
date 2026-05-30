@@ -145,6 +145,104 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
               ({averageReview.toFixed(2)})
             </span>
           </div>
+
+          {/* Seller / Store Branding Info */}
+          {productDetails?.seller && (
+            <div className="mt-4 p-4 border border-orange-100 rounded-xl bg-orange-50/30 space-y-2.5">
+              <h3 className="font-extrabold text-sm text-orange-800 uppercase tracking-wider flex items-center gap-1.5">
+                🏪 Tailoring Vendor Information
+              </h3>
+              <div className="text-xs text-slate-700 space-y-1.5">
+                <p className="font-semibold text-sm text-slate-900">
+                  {productDetails.seller.shopName}
+                </p>
+                {productDetails.seller.description && (
+                  <p className="text-slate-500 italic mb-2">
+                    "{productDetails.seller.description}"
+                  </p>
+                )}
+                {productDetails.seller.location && (
+                  <p className="flex items-center gap-1">
+                    <span className="font-bold">📍 Fitting Location:</span>{" "}
+                    {productDetails.seller.location.city}, {productDetails.seller.location.address}
+                  </p>
+                )}
+                {productDetails.seller.phone && (
+                  <p className="flex items-center gap-1">
+                    <span className="font-bold">📞 Phone:</span>{" "}
+                    {productDetails.seller.phone}
+                  </p>
+                )}
+                
+                {/* Social media contact links */}
+                {(productDetails.seller.socialLinks?.telegram || 
+                  productDetails.seller.socialLinks?.whatsapp || 
+                  productDetails.seller.socialLinks?.facebook) && (
+                  <div className="flex items-center gap-3 pt-1">
+                    <span className="font-bold">💬 Connect:</span>
+                    {productDetails.seller.socialLinks?.telegram && (
+                      <a 
+                        href={`https://t.me/${productDetails.seller.socialLinks.telegram}`} 
+                        target="_blank" 
+                        rel="noreferrer"
+                        className="text-sky-600 hover:underline font-semibold"
+                      >
+                        Telegram
+                      </a>
+                    )}
+                    {productDetails.seller.socialLinks?.whatsapp && (
+                      <a 
+                        href={`https://wa.me/${productDetails.seller.socialLinks.whatsapp}`} 
+                        target="_blank" 
+                        rel="noreferrer"
+                        className="text-emerald-600 hover:underline font-semibold"
+                      >
+                        WhatsApp
+                      </a>
+                    )}
+                    {productDetails.seller.socialLinks?.facebook && (
+                      <a 
+                        href={`https://${productDetails.seller.socialLinks.facebook}`} 
+                        target="_blank" 
+                        rel="noreferrer"
+                        className="text-blue-600 hover:underline font-semibold"
+                      >
+                        Facebook
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Delivery & Logistics Details */}
+          {productDetails?.deliveryOptions && (
+            <div className="mt-4 p-4 border border-slate-100 rounded-xl bg-slate-50/50 space-y-2">
+              <h3 className="font-bold text-xs text-slate-500 uppercase tracking-wider">
+                📦 Shipping & Fitting Logistics
+              </h3>
+              <div className="text-xs text-slate-700 space-y-1">
+                <p>
+                  <span className="font-bold">Estimated Delivery:</span>{" "}
+                  {productDetails.deliveryOptions.estimatedDays || 3} business days
+                </p>
+                <p>
+                  <span className="font-bold">Delivery Cost:</span>{" "}
+                  {productDetails.deliveryOptions.deliveryFee > 0 
+                    ? `$${productDetails.deliveryOptions.deliveryFee}` 
+                    : "Free Fitting Room Delivery"}
+                </p>
+                <p>
+                  <span className="font-bold">Local Pickup:</span>{" "}
+                  {productDetails.deliveryOptions.pickupAvailable 
+                    ? "Available at tailors showroom" 
+                    : "Not available for direct pickup"}
+                </p>
+              </div>
+            </div>
+          )}
+
           <div className="mt-5 mb-5">
             {productDetails?.totalStock === 0 ? (
               <Button className="w-full opacity-60 cursor-not-allowed">

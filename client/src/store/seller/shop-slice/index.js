@@ -9,7 +9,7 @@ const initialState = {
   currentOrderDetails: null,
 };
 
-const BASE_URL = "${import.meta.env.VITE_API_URL}/api/seller";
+const BASE_URL = `${import.meta.env.VITE_API_URL}/api/seller`;
 
 export const fetchShopProfile = createAsyncThunk(
   "/seller/fetchShopProfile",

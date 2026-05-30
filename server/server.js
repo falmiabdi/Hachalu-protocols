@@ -76,6 +76,7 @@ app.use("/api/auth", authRouter);
 /* ── Admin (existing) ─────────────────────────────────────── */
 app.use("/api/admin/products", adminProductsRouter);
 app.use("/api/admin/orders",   adminOrderRouter);
+app.use("/api/admin",          require("./routes/admin/admin-shop-routes"));
 
 /* ── Buyer Shop (existing) ────────────────────────────────── */
 app.use("/api/shop/products", shopProductsRouter);

@@ -9,12 +9,15 @@ import { addToCart, fetchCartItems } from "@/store/shop/cart-slice";
 import { useToast } from "@/components/ui/use-toast";
 import ProductDetailsDialog from "@/components/shopping-view/product-details";
 import { getFeatureImages } from "@/store/common-slice";
+import AuthPromptDialog from "@/components/common/auth-prompt-dialog";
 
 function ShoppingHome() {
   const [currentSlide, setCurrentSlide] = useState(0);
   const { productList, productDetails } = useSelector((state) => state.shopProducts);
   const { featureImageList } = useSelector((state) => state.commonFeature);
   const [openDetailsDialog, setOpenDetailsDialog] = useState(false);
+  const [openAuthPrompt, setOpenAuthPrompt] = useState(false);
+  const [authPromptMessage, setAuthPromptMessage] = useState("");
   const { user } = useSelector((state) => state.auth);
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -28,10 +31,20 @@ function ShoppingHome() {
   }
 
   function handleGetProductDetails(getCurrentProductId) {
+    if (!user) {
+      setAuthPromptMessage("Please log in or register to view full suit specifications, sizing guides, vendor details, and reviews.");
+      setOpenAuthPrompt(true);
+      return;
+    }
     dispatch(fetchProductDetails(getCurrentProductId));
   }
 
   function handleAddtoCart(getCurrentProductId) {
+    if (!user) {
+      setAuthPromptMessage("Please log in or register to customize your size, color, add items to your cart, and place your graduation suit order.");
+      setOpenAuthPrompt(true);
+      return;
+    }
     dispatch(
       addToCart({
         userId: user?.id,
@@ -185,6 +198,11 @@ function ShoppingHome() {
         open={openDetailsDialog}
         setOpen={setOpenDetailsDialog}
         productDetails={productDetails}
+      />
+      <AuthPromptDialog
+        open={openAuthPrompt}
+        setOpen={setOpenAuthPrompt}
+        message={authPromptMessage}
       />
     </div>
   );

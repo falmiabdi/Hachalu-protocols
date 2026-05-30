@@ -14,7 +14,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { useToast } from "@/components/ui/use-toast";
 import CommonForm from "@/components/common/form";
 import { addProductFormElements } from "@/config";
-import AssetImageSelector from "@/components/seller-view/asset-image-selector";
+import ProductImageUpload from "@/components/admin-view/image-upload";
 
 const initialFormData = {
   image: "",
@@ -35,6 +35,10 @@ function SellerProducts() {
   const [openCreateProductsDialog, setOpenCreateProductsDialog] = useState(false);
   const [formData, setFormData] = useState(initialFormData);
   const [currentEditedId, setCurrentEditedId] = useState(null);
+  
+  const [imageFile, setImageFile] = useState(null);
+  const [uploadedImageUrl, setUploadedImageUrl] = useState("");
+  const [imageLoadingState, setImageLoadingState] = useState(false);
 
   const [selectedFilters, setSelectedFilters] = useState(() => {
     try {
@@ -63,6 +67,7 @@ function SellerProducts() {
     event.preventDefault();
     const submitData = {
       ...formData,
+      image: uploadedImageUrl,
       price: parseFloat(formData.price),
       salePrice: formData.salePrice ? parseFloat(formData.salePrice) : 0,
       totalStock: parseInt(formData.totalStock, 10),
@@ -80,6 +85,8 @@ function SellerProducts() {
           setFormData(initialFormData);
           setOpenCreateProductsDialog(false);
           setCurrentEditedId(null);
+          setUploadedImageUrl("");
+          setImageFile(null);
           toast({
             title: "Product updated successfully",
           });
@@ -90,6 +97,8 @@ function SellerProducts() {
         if (data?.payload?.success) {
           dispatch(fetchSellerProducts());
           setOpenCreateProductsDialog(false);
+          setImageFile(null);
+          setUploadedImageUrl("");
           setFormData(initialFormData);
           toast({
             title: "Product added successfully",
@@ -118,7 +127,7 @@ function SellerProducts() {
       formData.brand !== "" &&
       formData.price !== "" &&
       formData.totalStock !== "" &&
-      formData.image !== ""
+      uploadedImageUrl !== ""
     );
   }
 
@@ -141,6 +150,8 @@ function SellerProducts() {
             onClick={() => {
               setFormData(initialFormData);
               setCurrentEditedId(null);
+              setUploadedImageUrl("");
+              setImageFile(null);
               setOpenCreateProductsDialog(true);
             }}
             className="bg-[#171e2b] text-[#ddb3a3] hover:bg-[#171e2b]/90 font-bold flex gap-2 items-center rounded-lg shadow-md accent-button"
@@ -216,7 +227,6 @@ function SellerProducts() {
                     className="flex-1 flex gap-1.5 items-center text-slate-700 hover:text-slate-900 border-slate-200"
                     onClick={() => {
                       setFormData({
-                        image: product.image || "",
                         title: product.title || "",
                         description: product.description || "",
                         category: product.category || "",
@@ -225,6 +235,7 @@ function SellerProducts() {
                         salePrice: product.salePrice ? product.salePrice.toString() : "",
                         totalStock: product.totalStock ? product.totalStock.toString() : "",
                       });
+                      setUploadedImageUrl(product.image || "");
                       setCurrentEditedId(product._id);
                       setOpenCreateProductsDialog(true);
                     }}
@@ -254,6 +265,7 @@ function SellerProducts() {
           setOpenCreateProductsDialog(false);
           setCurrentEditedId(null);
           setFormData(initialFormData);
+          setUploadedImageUrl("");
         }}
       >
         <SheetContent side="right" className="overflow-auto bg-white p-6">
@@ -264,11 +276,15 @@ function SellerProducts() {
           </SheetHeader>
           <div className="space-y-6">
             <div>
-              <label className="text-sm font-bold text-slate-700 block mb-2">Product Image</label>
-              <AssetImageSelector
-                currentImage={formData.image}
-                onSelect={(imgUrl) => setFormData({ ...formData, image: imgUrl })}
-                onDelete={() => setFormData({ ...formData, image: "" })}
+              <ProductImageUpload
+                imageFile={imageFile}
+                setImageFile={setImageFile}
+                uploadedImageUrl={uploadedImageUrl}
+                setUploadedImageUrl={setUploadedImageUrl}
+                setImageLoadingState={setImageLoadingState}
+                imageLoadingState={imageLoadingState}
+                isEditMode={currentEditedId !== null}
+                isCustomStyling={true}
               />
             </div>
             <CommonForm

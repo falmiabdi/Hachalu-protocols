@@ -32,7 +32,20 @@ function ShoppingProductTile({
           ) : null}
         </div>
         <CardContent className="p-4">
-          <h2 className="text-xl font-bold mb-2">{product?.title}</h2>
+          <h2 className="text-xl font-bold mb-1.5">{product?.title}</h2>
+          {product?.seller?.shopName ? (
+            <div className="flex items-center gap-1 mb-2.5 text-xs text-orange-600 font-extrabold uppercase tracking-wide">
+              <span className="bg-orange-50 px-2 py-0.5 rounded border border-orange-100">
+                🏪 {product.seller.shopName}
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1 mb-2.5 text-xs text-gray-500 font-bold uppercase tracking-wide">
+              <span className="bg-gray-100 px-2 py-0.5 rounded border border-gray-200">
+                🏪 SuitGebeya Bespoke
+              </span>
+            </div>
+          )}
           <div className="flex justify-between items-center mb-2">
             <span className="text-[16px] text-muted-foreground">
               {categoryOptionsMap[product?.category]}

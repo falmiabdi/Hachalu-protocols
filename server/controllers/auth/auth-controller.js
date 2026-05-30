@@ -63,8 +63,30 @@ const registerUser = async (req, res) => {
     }
 
     /* ── 2. Block unauthorized role self-assignment ───────────── */
-    const selfRegisterableRoles = ["user", "seller", "delivery_agent"];
-    if (!selfRegisterableRoles.includes(role)) {
+    const selfRegisterableRoles = ["user", "delivery_agent"];
+    if (role === "seller") {
+      const token = req.cookies.token;
+      if (!token) {
+        return res.status(403).json({
+          success: false,
+          message: "Seller accounts can only be created by a platform administrator.",
+        });
+      }
+      try {
+        const decoded = jwt.verify(token, JWT_SECRET);
+        if (decoded.role !== "admin" && decoded.role !== "superadmin") {
+          return res.status(403).json({
+            success: false,
+            message: "Access denied. Only administrators can onboard sellers.",
+          });
+        }
+      } catch (err) {
+        return res.status(401).json({
+          success: false,
+          message: "Session expired or invalid. Please log in as admin again.",
+        });
+      }
+    } else if (!selfRegisterableRoles.includes(role)) {
       return res.status(403).json({
         success: false,
         message: `Role '${role}' cannot self-register. Contact platform admin.`,
@@ -203,7 +225,13 @@ const loginUser = async (req, res) => {
     /* ── 3. Sign JWT with role included ──────────────────────── */
     // Role in token lets authMiddleware + requireRole middleware
     // verify access without an extra DB lookup on every request.
-    const token = jwt.sign(buildUserPayload(checkUser), JWT_SECRET, {
+    const userPayload = buildUserPayload(checkUser);
+    if (checkUser.role === "seller") {
+      const shop = await Shop.findOne({ sellerId: checkUser._id });
+      userPayload.shopStatus = shop ? shop.status : "pending";
+    }
+
+    const token = jwt.sign(userPayload, JWT_SECRET, {
       expiresIn: JWT_EXPIRES_IN,
     });
 
@@ -218,7 +246,7 @@ const loginUser = async (req, res) => {
       .json({
         success: true,
         message: "Logged in successfully.",
-        user: buildUserPayload(checkUser),
+        user: userPayload,
       });
   } catch (e) {
     console.error("[loginUser]", e);
@@ -322,7 +350,7 @@ const requireVerifiedSeller = async (req, res, next) => {
     // Only applies to sellers — other roles pass through
     if (req.user.role !== "seller") return next();
 
-    const shop = await Shop.findOne({ owner: req.user.id });
+    const shop = await Shop.findOne({ sellerId: req.user.id });
 
     if (!shop) {
       return res.status(404).json({

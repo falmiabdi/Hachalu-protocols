@@ -50,10 +50,17 @@ function ProductImageUpload({
     const data = new FormData();
     data.append("my_file", imageFile);
     try {
+      const uploadUrl = isCustomStyling 
+        ? `${import.meta.env.VITE_API_URL}/api/seller/products/upload-image` 
+        : `${import.meta.env.VITE_API_URL}/api/admin/products/upload-image`;
+        
       const response = await axios.post(
-        "${import.meta.env.VITE_API_URL}/api/admin/products/upload-image",
+        uploadUrl,
         data,
-        { headers: { "Content-Type": "multipart/form-data" } }
+        { 
+          headers: { "Content-Type": "multipart/form-data" },
+          withCredentials: true 
+        }
       );
       console.log(response, "response");
 

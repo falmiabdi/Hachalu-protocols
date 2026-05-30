@@ -31,16 +31,23 @@ router.post("/login", loginUser);
  */
 router.post("/logout", logoutUser);
 
+const Shop = require("../../models/Shop");
+
 /*
  * GET /api/auth/check-auth
  * Validates the JWT cookie. Used by frontend on app load
  * to restore session and determine authenticated role.
  */
-router.get("/check-auth", authMiddleware, (req, res) => {
+router.get("/check-auth", authMiddleware, async (req, res) => {
+  let userPayload = { ...req.user };
+  if (req.user.role === "seller") {
+    const shop = await Shop.findOne({ sellerId: req.user.id });
+    userPayload.shopStatus = shop ? shop.status : "pending";
+  }
   res.status(200).json({
     success: true,
     message: "Authenticated user!",
-    user: req.user, // { id, userName, email, role, language }
+    user: userPayload,
   });
 });
 

@@ -12,8 +12,8 @@ const { imageUploadUtil } = require("../../helpers/cloudinary");
 const getShopProfile = async (req, res) => {
   try {
     // req.user is set by authMiddleware — seller's userId from JWT
-    const shop = await Shop.findOne({ owner: req.user.id }).populate(
-      "owner",
+    const shop = await Shop.findOne({ sellerId: req.user.id }).populate(
+      "sellerId",
       "userName email sellerInfo.isVerified"
     );
 
@@ -47,11 +47,12 @@ const updateShopProfile = async (req, res) => {
       banner,
       phone,
       email,
-      location, // { address, city, coordinates: { lat, lng } }
+      location, // { country, region, city, subCity, kebele, address }
+      socialLinks, // { telegram, whatsapp, facebook }
     } = req.body;
 
     // Find the seller's own shop
-    const shop = await Shop.findOne({ owner: req.user.id });
+    const shop = await Shop.findOne({ sellerId: req.user.id });
     if (!shop) {
       return res.status(404).json({
         success: false,
@@ -83,6 +84,24 @@ const updateShopProfile = async (req, res) => {
     if (email) shop.email = email;
     if (location) {
       shop.location = { ...shop.location.toObject?.() ?? shop.location, ...location };
+    }
+    if (socialLinks) {
+      shop.socialLinks = { ...shop.socialLinks.toObject?.() ?? shop.socialLinks, ...socialLinks };
+    }
+
+    // Auto-activate shop status once essential profile info is completely populated
+    if (
+      shop.shopName &&
+      shop.logo &&
+      shop.banner &&
+      shop.phone &&
+      shop.description &&
+      shop.location &&
+      shop.location.region &&
+      shop.location.city &&
+      shop.location.address
+    ) {
+      shop.status = "active";
     }
 
     await shop.save();
@@ -136,7 +155,7 @@ const uploadShopImage = async (req, res) => {
 const getSellerDashboard = async (req, res) => {
   try {
     // Find the seller's shop
-    const shop = await Shop.findOne({ owner: req.user.id });
+    const shop = await Shop.findOne({ sellerId: req.user.id });
     if (!shop) {
       return res.status(404).json({ success: false, message: "Shop not found." });
     }
@@ -221,7 +240,7 @@ const getSellerDashboard = async (req, res) => {
 ───────────────────────────────────────────────────────────── */
 const getSellerOrders = async (req, res) => {
   try {
-    const shop = await Shop.findOne({ owner: req.user.id });
+    const shop = await Shop.findOne({ sellerId: req.user.id });
     if (!shop) {
       return res.status(404).json({ success: false, message: "Shop not found." });
     }
@@ -286,7 +305,7 @@ const updateSubOrderStatus = async (req, res) => {
       });
     }
 
-    const shop = await Shop.findOne({ owner: req.user.id });
+    const shop = await Shop.findOne({ sellerId: req.user.id });
     if (!shop) {
       return res.status(404).json({ success: false, message: "Shop not found." });
     }

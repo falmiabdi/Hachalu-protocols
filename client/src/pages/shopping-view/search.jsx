@@ -2,6 +2,7 @@ import ProductDetailsDialog from "@/components/shopping-view/product-details";
 import ShoppingProductTile from "@/components/shopping-view/product-tile";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/use-toast";
+import AuthPromptDialog from "@/components/common/auth-prompt-dialog";
 import { addToCart, fetchCartItems } from "@/store/shop/cart-slice";
 import { fetchProductDetails } from "@/store/shop/products-slice";
 import {
@@ -15,6 +16,8 @@ import { useSearchParams } from "react-router-dom";
 function SearchProducts() {
   const [keyword, setKeyword] = useState("");
   const [openDetailsDialog, setOpenDetailsDialog] = useState(false);
+  const [openAuthPrompt, setOpenAuthPrompt] = useState(false);
+  const [authPromptMessage, setAuthPromptMessage] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
   const dispatch = useDispatch();
   const { searchResults } = useSelector((state) => state.shopSearch);
@@ -37,6 +40,11 @@ function SearchProducts() {
   }, [keyword]);
 
   function handleAddtoCart(getCurrentProductId, getTotalStock) {
+    if (!user) {
+      setAuthPromptMessage("Please log in or register to customize your size, color, add items to your cart, and place your graduation suit order.");
+      setOpenAuthPrompt(true);
+      return;
+    }
     console.log(cartItems);
     let getCartItems = cartItems.items || [];
 
@@ -74,6 +82,11 @@ function SearchProducts() {
   }
 
   function handleGetProductDetails(getCurrentProductId) {
+    if (!user) {
+      setAuthPromptMessage("Please log in or register to view full suit specifications, sizing guides, vendor details, and reviews.");
+      setOpenAuthPrompt(true);
+      return;
+    }
     console.log(getCurrentProductId);
     dispatch(fetchProductDetails(getCurrentProductId));
   }
@@ -113,6 +126,11 @@ function SearchProducts() {
         open={openDetailsDialog}
         setOpen={setOpenDetailsDialog}
         productDetails={productDetails}
+      />
+      <AuthPromptDialog
+        open={openAuthPrompt}
+        setOpen={setOpenAuthPrompt}
+        message={authPromptMessage}
       />
     </div>
   );
