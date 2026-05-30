@@ -7,6 +7,8 @@ import AdminDashboard from "./pages/admin-view/dashboard";
 import AdminProducts from "./pages/admin-view/products";
 import AdminOrders from "./pages/admin-view/orders";
 import AdminFeatures from "./pages/admin-view/features";
+import AdminSellers from "./pages/admin-view/sellers";
+import AdminUsers from "./pages/admin-view/users";
 import ShoppingLayout from "./components/shopping-view/layout";
 import NotFound from "./pages/not-found";
 import ShoppingHome from "./pages/shopping-view/home";
@@ -90,6 +92,8 @@ function App() {
           <Route path="products" element={<AdminProducts />} />
           <Route path="orders" element={<AdminOrders />} />
           <Route path="features" element={<AdminFeatures />} />
+          <Route path="sellers" element={<AdminSellers />} />
+          <Route path="users" element={<AdminUsers />} />
         </Route>
 
         {/* Seller Route Group */}

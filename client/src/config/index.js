@@ -57,36 +57,34 @@ export const addProductFormElements = [
     label: "Category",
     name: "category",
     componentType: "select",
-    options: [
-      { id: "men", label: "Men" },
-      { id: "women", label: "Women" },
-      { id: "kids", label: "Kids" },
-      { id: "accessories", label: "Accessories" },
-      { id: "footwear", label: "Footwear" },
-    ],
+    options: [], // populated dynamically from categoryHierarchy below
   },
   {
-    label: "Brand",
+    label: "Brand / Tailor",
     name: "brand",
     componentType: "select",
     options: [
-      { id: "nike", label: "Nike" },
-      { id: "adidas", label: "Adidas" },
-      { id: "puma", label: "Puma" },
-      { id: "levi", label: "Levi's" },
-      { id: "zara", label: "Zara" },
-      { id: "h&m", label: "H&M" },
+      { id: "etsuit", label: "EtSuit (Local)" },
+      { id: "addis_tailors", label: "Addis Tailors" },
+      { id: "habesha_fashion", label: "Habesha Fashion" },
+      { id: "yared_suits", label: "Yared Suits" },
+      { id: "abyssinia_style", label: "Abyssinia Style" },
+      { id: "lagos_imports", label: "Lagos Imports" },
+      { id: "turkish_fabric", label: "Turkish Fabric Co." },
+      { id: "italian_classics", label: "Italian Classics" },
+      { id: "chinese_export", label: "China Export Suits" },
+      { id: "other", label: "Other / Custom Tailor" },
     ],
   },
   {
-    label: "Price",
+    label: "Price (ETB)",
     name: "price",
     componentType: "input",
     type: "number",
-    placeholder: "Enter product price",
+    placeholder: "Enter price in Ethiopian Birr",
   },
   {
-    label: "Sale Price",
+    label: "Sale Price (ETB)",
     name: "salePrice",
     componentType: "input",
     type: "number",
@@ -97,7 +95,7 @@ export const addProductFormElements = [
     name: "totalStock",
     componentType: "input",
     type: "number",
-    placeholder: "Enter total stock",
+    placeholder: "Enter total stock quantity",
   },
 ];
 
@@ -109,31 +107,31 @@ export const shoppingViewHeaderMenuItems = [
   },
   {
     id: "products",
-    label: "Products",
+    label: "All Suits",
     path: "/shop/listing",
   },
   {
-    id: "men",
-    label: "Men",
+    id: "graduation_suits",
+    label: "Graduation Suits",
     path: "/shop/listing",
   },
   {
-    id: "women",
-    label: "Women",
+    id: "mens_suits",
+    label: "Men's Suits",
     path: "/shop/listing",
   },
   {
-    id: "kids",
-    label: "Kids",
+    id: "womens_suits",
+    label: "Women's Suits",
     path: "/shop/listing",
   },
   {
-    id: "footwear",
-    label: "Footwear",
+    id: "traditional_formal",
+    label: "Traditional",
     path: "/shop/listing",
   },
   {
-    id: "accessories",
+    id: "suit_accessories",
     label: "Accessories",
     path: "/shop/listing",
   },
@@ -144,18 +142,12 @@ export const shoppingViewHeaderMenuItems = [
   },
 ];
 
+// ─────────────────────────────────────────────────────────────────────────────
+// SuitGebeya Category Hierarchy — Graduation Suit Marketplace (Ethiopia)
+// Supports English (en), Amharic (am), Afaan Oromo (om)
+// ─────────────────────────────────────────────────────────────────────────────
 export const categoryHierarchy = [
   {
-    id: "fashion",
-    label: { en: "Fashion & Apparel", am: "ፋሽን እና አልባሳት", om: "Faashinii fi Uffata" },
-    subcategories: [
-      { id: "men", label: { en: "Men's Clothing", am: "የወንዶች ልብስ", om: "Uffata Dhiiraa" } },
-      { id: "women", label: { en: "Women's Clothing", am: "የሴቶች ልብስ", om: "Uffata Dubartii" } },
-      { id: "kids", label: { en: "Kids' Clothing", am: "የልጆች ልብስ", om: "Uffata Daaimmanii" } },
-      { id: "accessories", label: { en: "Fashion Accessories", am: "የፋሽን ጌጣጌጥ", om: "Meeshaalee Faashinii" } },
-      { id: "footwear", label: { en: "Footwear & Shoes", am: "ጫማዎች", om: "Kophee" } },
-      { id: "watches", label: { en: "Watches", am: "ሰዓቶች", om: "Sa'aatii" } },
-      { id: "jewelry", label: { en: "Jewelry", am: "ጌጣጌጥ", om: "Nikaa" } },
       { id: "handbags", label: { en: "Handbags & Bags", am: "የሴቶች ቦርሳ", om: "Shantii Dubartii" } },
       { id: "activewear", label: { en: "Activewear", am: "የስፖርት አልባሳት", om: "Uffata Ispoortii" } },
       { id: "traditional", label: { en: "Traditional Wear", am: "ባህላዊ አልባሳት", om: "Uffata Aadaa" } },

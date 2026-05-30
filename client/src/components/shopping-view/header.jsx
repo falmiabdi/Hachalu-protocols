@@ -142,8 +142,8 @@ function ShoppingHeader() {
     <header className="sticky top-0 z-40 w-full border-b bg-background">
       <div className="flex h-16 items-center justify-between px-4 md:px-6">
         <Link to="/shop/home" className="flex items-center gap-2">
-          <HousePlug className="h-6 w-6" />
-          <span className="font-bold">Ecommerce</span>
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-graduation-cap h-6 w-6 text-orange-600"><path d="M21.42 10.922a2 2 0 0 1-.019 3.838L12 18.25l-9.4-3.49a2 2 0 0 1-.019-3.838L12 7.25l9.42 3.672z"/><path d="M12 22.25v-4"/><path d="M12 18.25l7-2.6v4.35a2 2 0 0 1-1.02 1.75l-5.98 3.45-5.98-3.45A2 2 0 0 1 5 19.99v-4.34l7 2.6z"/><path d="M22 10v6"/></svg>
+          <span className="font-extrabold text-lg text-slate-800 tracking-tight">SuitGebeya</span>
         </Link>
         <Sheet>
           <SheetTrigger asChild>

@@ -174,7 +174,7 @@ function ShoppingHome() {
       <section className="py-12 bg-white border-y border-slate-100">
         <div className="container mx-auto px-4">
           <h2 className="text-2xl md:text-3xl font-extrabold text-slate-800 mb-8 tracking-tight">
-            Categories for you
+            Ethiopia's Suit & Tailoring Categories
           </h2>
           <div className="flex flex-col lg:flex-row border border-slate-100 rounded-3xl overflow-hidden shadow-sm bg-white min-h-[480px]">
             {/* Left sidebar: Main categories */}
@@ -244,17 +244,17 @@ function ShoppingHome() {
 
       <section className="py-12 bg-gray-50">
         <div className="container mx-auto px-4">
-          <h2 className="text-3xl font-bold text-center mb-8">Shop by Brand</h2>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-            {brandsWithIcon.map((brandItem) => (
+          <h2 className="text-3xl font-extrabold text-slate-800 tracking-tight text-center mb-8">Top Local & International Suit Tailors</h2>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+            {filterOptions.brand.slice(0, 5).map((brandItem) => (
               <Card
                 key={brandItem.id}
                 onClick={() => handleNavigateToListingPage(brandItem, "brand")}
-                className="cursor-pointer hover:shadow-lg transition-shadow"
+                className="cursor-pointer hover:shadow-lg transition-shadow border-slate-200 bg-white"
               >
-                <CardContent className="flex flex-col items-center justify-center p-6">
-                  <brandItem.icon className="w-12 h-12 mb-4 text-primary" />
-                  <span className="font-bold">{brandItem.label}</span>
+                <CardContent className="flex flex-col items-center justify-center p-6 h-full">
+                  <ShirtIcon className="w-10 h-10 mb-3 text-orange-500" />
+                  <span className="font-extrabold text-sm text-slate-700 text-center">{brandItem.label}</span>
                 </CardContent>
               </Card>
             ))}
@@ -264,8 +264,8 @@ function ShoppingHome() {
 
       <section className="py-12">
         <div className="container mx-auto px-4">
-          <h2 className="text-3xl font-bold text-center mb-8">
-            Feature Products
+          <h2 className="text-3xl font-extrabold text-slate-800 tracking-tight text-center mb-8">
+            Featured Graduation Suits
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
             {productList && productList.length > 0
