@@ -1,5 +1,9 @@
 {
   "dependencies": {
-    "mongoose": "^9.6.2"
+    "add": "^2.0.6",
+    "mongoose": "^9.6.2",
+    "npx": "^10.2.2",
+    "shadcn": "^4.8.3",
+    "switch": "^0.0.0"
   }
 }
