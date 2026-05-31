@@ -22,6 +22,124 @@ export const registerFormControls = [
   },
 ];
 
+export const sellerRegistrationFormControls = [
+  {
+    name: "userName",
+    label: "User Name",
+    placeholder: "Enter your user name",
+    componentType: "input",
+    type: "text",
+  },
+  {
+    name: "email",
+    label: "Email",
+    placeholder: "Enter your email",
+    componentType: "input",
+    type: "email",
+  },
+  {
+    name: "password",
+    label: "Password",
+    placeholder: "Enter your password",
+    componentType: "input",
+    type: "password",
+  },
+  {
+    name: "businessName",
+    label: "Business Name",
+    placeholder: "Enter your business/shop name",
+    componentType: "input",
+    type: "text",
+  },
+  {
+    name: "phone",
+    label: "Phone Number",
+    placeholder: "Enter your phone number",
+    componentType: "input",
+    type: "tel",
+  },
+  {
+    name: "sellerCategory",
+    label: "Category",
+    placeholder: "Select your business category",
+    componentType: "select",
+    options: [
+      { id: "fashion", label: "Fashion & Clothing" },
+      { id: "electronics", label: "Electronics" },
+      { id: "food", label: "Food & Beverages" },
+      { id: "beauty", label: "Beauty & Personal Care" },
+      { id: "home", label: "Home & Garden" },
+      { id: "books", label: "Books & Media" },
+      { id: "sports", label: "Sports & Outdoors" },
+      { id: "other", label: "Other" },
+    ],
+  },
+  {
+    name: "region",
+    label: "Region",
+    placeholder: "Enter your region",
+    componentType: "input",
+    type: "text",
+  },
+  {
+    name: "city",
+    label: "City",
+    placeholder: "Enter your city",
+    componentType: "input",
+    type: "text",
+  },
+];
+
+export const deliveryAgentRegistrationFormControls = [
+  {
+    name: "userName",
+    label: "User Name",
+    placeholder: "Enter your user name",
+    componentType: "input",
+    type: "text",
+  },
+  {
+    name: "email",
+    label: "Email",
+    placeholder: "Enter your email",
+    componentType: "input",
+    type: "email",
+  },
+  {
+    name: "password",
+    label: "Password",
+    placeholder: "Enter your password",
+    componentType: "input",
+    type: "password",
+  },
+  {
+    name: "vehicleType",
+    label: "Vehicle Type",
+    placeholder: "Select vehicle type",
+    componentType: "select",
+    options: [
+      { id: "bicycle", label: "Bicycle" },
+      { id: "motorcycle", label: "Motorcycle" },
+      { id: "car", label: "Car" },
+      { id: "truck", label: "Truck" },
+    ],
+  },
+  {
+    name: "licenseNumber",
+    label: "License/Registration Number",
+    placeholder: "Enter your vehicle license number",
+    componentType: "input",
+    type: "text",
+  },
+  {
+    name: "phone",
+    label: "Phone Number",
+    placeholder: "Enter your phone number",
+    componentType: "input",
+    type: "tel",
+  },
+];
+
 export const sellerFormElements = [
   {
     label: "Full Name",

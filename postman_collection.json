@@ -1,0 +1,412 @@
+{
+  "info": {
+    "name": "MERN E-Commerce API",
+    "description": "Complete API testing collection for multi-vendor e-commerce platform",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "AUTH",
+      "item": [
+        {
+          "name": "Register - Buyer",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userName\": \"buyer_user\",\n  \"email\": \"buyer@example.com\",\n  \"password\": \"Password123!\",\n  \"role\": \"user\"\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/auth/register", "host": ["{{base_url}}"], "path": ["api", "auth", "register"]}
+          }
+        },
+        {
+          "name": "Register - Seller",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userName\": \"seller_user\",\n  \"email\": \"seller@example.com\",\n  \"password\": \"Password123!\",\n  \"role\": \"seller\",\n  \"businessName\": \"Tech Store\",\n  \"phone\": \"1234567890\",\n  \"location\": \"New York\",\n  \"sellerCategory\": \"electronics\"\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/auth/register", "host": ["{{base_url}}"], "path": ["api", "auth", "register"]}
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"buyer@example.com\",\n  \"password\": \"Password123!\"\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/auth/login", "host": ["{{base_url}}"], "path": ["api", "auth", "login"]}
+          }
+        },
+        {
+          "name": "Check Auth",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/auth/check-auth", "host": ["{{base_url}}"], "path": ["api", "auth", "check-auth"]}
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/auth/logout", "host": ["{{base_url}}"], "path": ["api", "auth", "logout"]}
+          }
+        }
+      ]
+    },
+    {
+      "name": "SHOP - PRODUCTS",
+      "item": [
+        {
+          "name": "Get All Products",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/shop/products/get", "host": ["{{base_url}}"], "path": ["api", "shop", "products", "get"]}
+          }
+        },
+        {
+          "name": "Get Product Details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/shop/products/get/{{productId}}", "host": ["{{base_url}}"], "path": ["api", "shop", "products", "get", "{{productId}}"]}
+          }
+        },
+        {
+          "name": "Search Products",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/shop/search/laptop", "host": ["{{base_url}}"], "path": ["api", "shop", "search", "laptop"]}
+          }
+        }
+      ]
+    },
+    {
+      "name": "SHOP - CART",
+      "item": [
+        {
+          "name": "Add to Cart",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"productId\": \"{{productId}}\",\n  \"quantity\": 1\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/shop/cart/add", "host": ["{{base_url}}"], "path": ["api", "shop", "cart", "add"]}
+          }
+        },
+        {
+          "name": "Get Cart Items",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/shop/cart/get/{{userId}}", "host": ["{{base_url}}"], "path": ["api", "shop", "cart", "get", "{{userId}}"]}
+          }
+        },
+        {
+          "name": "Update Cart Item",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cartItemId\": \"{{cartItemId}}\",\n  \"quantity\": 2\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/shop/cart/update-cart", "host": ["{{base_url}}"], "path": ["api", "shop", "cart", "update-cart"]}
+          }
+        },
+        {
+          "name": "Delete from Cart",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/shop/cart/{{userId}}/{{productId}}", "host": ["{{base_url}}"], "path": ["api", "shop", "cart", "{{userId}}", "{{productId}}"]}
+          }
+        }
+      ]
+    },
+    {
+      "name": "SHOP - ADDRESS",
+      "item": [
+        {
+          "name": "Add Address",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"addressLabel\": \"Home\",\n  \"address\": \"123 Main St\",\n  \"city\": \"New York\",\n  \"postalCode\": \"10001\",\n  \"phone\": \"2125551234\"\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/shop/address/add", "host": ["{{base_url}}"], "path": ["api", "shop", "address", "add"]}
+          }
+        },
+        {
+          "name": "Get All Addresses",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/shop/address/get/{{userId}}", "host": ["{{base_url}}"], "path": ["api", "shop", "address", "get", "{{userId}}"]}
+          }
+        },
+        {
+          "name": "Update Address",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"addressLabel\": \"Home\",\n  \"address\": \"456 Oak Ave\",\n  \"city\": \"New York\",\n  \"postalCode\": \"10002\",\n  \"phone\": \"2125552345\"\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/shop/address/update/{{userId}}/{{addressId}}", "host": ["{{base_url}}"], "path": ["api", "shop", "address", "update", "{{userId}}", "{{addressId}}"]}
+          }
+        },
+        {
+          "name": "Delete Address",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/shop/address/delete/{{userId}}/{{addressId}}", "host": ["{{base_url}}"], "path": ["api", "shop", "address", "delete", "{{userId}}", "{{addressId}}"]}
+          }
+        }
+      ]
+    },
+    {
+      "name": "SHOP - ORDERS",
+      "item": [
+        {
+          "name": "Create Order",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"cartItems\": [{\"productId\": \"{{productId}}\", \"quantity\": 1}],\n  \"addressInfo\": {\"userId\": \"{{userId}}\", \"name\": \"John\", \"address\": \"123 Main\", \"city\": \"NY\", \"postalCode\": \"10001\", \"phone\": \"2125551234\"},\n  \"totalAmount\": 99.99\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/shop/order/create", "host": ["{{base_url}}"], "path": ["api", "shop", "order", "create"]}
+          }
+        },
+        {
+          "name": "Capture Payment",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{orderId}}\",\n  \"paymentId\": \"{{paymentId}}\",\n  \"payerId\": \"{{payerId}}\"\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/shop/order/capture", "host": ["{{base_url}}"], "path": ["api", "shop", "order", "capture"]}
+          }
+        },
+        {
+          "name": "Get My Orders",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/shop/order/list/{{userId}}", "host": ["{{base_url}}"], "path": ["api", "shop", "order", "list", "{{userId}}"]}
+          }
+        },
+        {
+          "name": "Get Order Details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/shop/order/details/{{orderId}}", "host": ["{{base_url}}"], "path": ["api", "shop", "order", "details", "{{orderId}}"]}
+          }
+        }
+      ]
+    },
+    {
+      "name": "SHOP - REVIEWS",
+      "item": [
+        {
+          "name": "Add Review",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"userId\": \"{{userId}}\",\n  \"reviewValue\": 5,\n  \"reviewTitle\": \"Excellent Product!\",\n  \"reviewMessage\": \"Great quality and fast delivery\"\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/shop/review/add", "host": ["{{base_url}}"], "path": ["api", "shop", "review", "add"]}
+          }
+        },
+        {
+          "name": "Get Product Reviews",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/shop/review/{{productId}}", "host": ["{{base_url}}"], "path": ["api", "shop", "review", "{{productId}}"]}
+          }
+        }
+      ]
+    },
+    {
+      "name": "SELLER",
+      "item": [
+        {
+          "name": "Get Shop Profile",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/seller/shop", "host": ["{{base_url}}"], "path": ["api", "seller", "shop"]}
+          }
+        },
+        {
+          "name": "Update Shop Profile",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"businessName\": \"Tech Store\",\n  \"description\": \"Best tech products\",\n  \"phone\": \"1234567890\",\n  \"location\": \"New York\"\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/seller/shop", "host": ["{{base_url}}"], "path": ["api", "seller", "shop"]}
+          }
+        },
+        {
+          "name": "Get Seller Dashboard",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/seller/dashboard", "host": ["{{base_url}}"], "path": ["api", "seller", "dashboard"]}
+          }
+        },
+        {
+          "name": "Get Seller Orders",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/seller/orders", "host": ["{{base_url}}"], "path": ["api", "seller", "orders"]}
+          }
+        },
+        {
+          "name": "Add Seller Product",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Wireless Mouse\",\n  \"description\": \"High quality wireless mouse\",\n  \"category\": \"electronics\",\n  \"price\": 29.99,\n  \"salePrice\": 24.99,\n  \"totalStock\": 100,\n  \"images\": [\"https://example.com/mouse.jpg\"]\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/seller/products", "host": ["{{base_url}}"], "path": ["api", "seller", "products"]}
+          }
+        },
+        {
+          "name": "Get Seller Products",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/seller/products", "host": ["{{base_url}}"], "path": ["api", "seller", "products"]}
+          }
+        },
+        {
+          "name": "Edit Seller Product",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Wireless Mouse v2\",\n  \"description\": \"Updated description\",\n  \"price\": 34.99,\n  \"totalStock\": 150\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/seller/products/{{productId}}", "host": ["{{base_url}}"], "path": ["api", "seller", "products", "{{productId}}"]}
+          }
+        },
+        {
+          "name": "Delete Seller Product",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/seller/products/{{productId}}", "host": ["{{base_url}}"], "path": ["api", "seller", "products", "{{productId}}"]}
+          }
+        },
+        {
+          "name": "Update Sub-Order Status",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"processing\"\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/seller/orders/{{orderId}}/sub/{{subOrderId}}/status", "host": ["{{base_url}}"], "path": ["api", "seller", "orders", "{{orderId}}", "sub", "{{subOrderId}}", "status"]}
+          }
+        }
+      ]
+    },
+    {
+      "name": "DELIVERY AGENT",
+      "item": [
+        {
+          "name": "Get Available Orders",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/delivery/available", "host": ["{{base_url}}"], "path": ["api", "delivery", "available"]}
+          }
+        },
+        {
+          "name": "Assign Order",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{orderId}}\",\n  \"subOrderId\": \"{{subOrderId}}\"\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/delivery/assign", "host": ["{{base_url}}"], "path": ["api", "delivery", "assign"]}
+          }
+        },
+        {
+          "name": "Get My Active Orders",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/delivery/my-orders", "host": ["{{base_url}}"], "path": ["api", "delivery", "my-orders"]}
+          }
+        },
+        {
+          "name": "Update Tracking",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{orderId}}\",\n  \"subOrderId\": \"{{subOrderId}}\",\n  \"status\": \"in_transit\",\n  \"currentLocation\": \"40.7128,-74.0060\",\n  \"note\": \"Out for delivery\"\n}"
+            },
+            "url": {"raw": "{{base_url}}/api/delivery/tracking", "host": ["{{base_url}}"], "path": ["api", "delivery", "tracking"]}
+          }
+        },
+        {
+          "name": "Get Earnings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/delivery/earnings", "host": ["{{base_url}}"], "path": ["api", "delivery", "earnings"]}
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {"key": "base_url", "value": "http://localhost:5000"},
+    {"key": "userId", "value": ""},
+    {"key": "productId", "value": ""},
+    {"key": "orderId", "value": ""},
+    {"key": "addressId", "value": ""},
+    {"key": "cartItemId", "value": ""},
+    {"key": "subOrderId", "value": ""},
+    {"key": "paymentId", "value": ""},
+    {"key": "payerId", "value": ""}
+  ]
+}

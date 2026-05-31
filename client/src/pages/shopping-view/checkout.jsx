@@ -1,11 +1,11 @@
 import Address from "@/components/shopping-view/address";
-import img from "../../assets/account.jpg";
+import img from "@/assets/suit (2).png";
 import { useDispatch, useSelector } from "react-redux";
 import UserCartItemsContent from "@/components/shopping-view/cart-items-content";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { createNewOrder } from "@/store/shop/order-slice";
-import { Navigate } from "react-router-dom";
+import { Navigate } from "react-router-dom";    
 import { useToast } from "@/components/ui/use-toast";
 
 function ShoppingCheckout() {
@@ -14,6 +14,7 @@ function ShoppingCheckout() {
   const { approvalURL } = useSelector((state) => state.shopOrder);
   const [currentSelectedAddress, setCurrentSelectedAddress] = useState(null);
   const [isPaymentStart, setIsPaymemntStart] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState("paypal"); // paypal | chapa | telebirr | cod
   const dispatch = useDispatch();
   const { toast } = useToast();
 
@@ -71,9 +72,9 @@ function ShoppingCheckout() {
         phone: currentSelectedAddress?.phone,
         notes: currentSelectedAddress?.notes,
       },
-      orderStatus: "pending",
-      paymentMethod: "paypal",
-      paymentStatus: "pending",
+      orderStatus: paymentMethod === "cod" ? "confirmed" : "pending",
+      paymentMethod: paymentMethod,
+      paymentStatus: paymentMethod === "cod" ? "pending" : "pending",
       totalAmount: totalCartAmount,
       orderDate: new Date(),
       orderUpdateDate: new Date(),
@@ -82,11 +83,25 @@ function ShoppingCheckout() {
     };
 
     dispatch(createNewOrder(orderData)).then((data) => {
-      console.log(data, "sangam");
+      console.log(data, "order_response");
       if (data?.payload?.success) {
-        setIsPaymemntStart(true);
+        if (paymentMethod === "cod") {
+          toast({
+            title: "Order placed successfully! Awaiting seller confirmation.",
+          });
+          // Redirect to orders page for COD
+          setTimeout(() => {
+            window.location.href = "/shop/orders";
+          }, 1500);
+        } else {
+          setIsPaymemntStart(true);
+        }
       } else {
         setIsPaymemntStart(false);
+        toast({
+          title: data?.payload?.message || "Failed to create order",
+          variant: "destructive",
+        });
       }
     });
   }
@@ -114,14 +129,65 @@ function ShoppingCheckout() {
           <div className="mt-8 space-y-4">
             <div className="flex justify-between">
               <span className="font-bold">Total</span>
-              <span className="font-bold">${totalCartAmount}</span>
+              <span className="font-bold">${totalCartAmount.toFixed(2)}</span>
+            </div>
+
+            {/* Payment Method Selection */}
+            <div className="border-t pt-4">
+              <label className="block text-sm font-semibold mb-3">Payment Method:</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => setPaymentMethod("paypal")}
+                  className={`py-2 px-3 rounded border text-sm ${
+                    paymentMethod === "paypal"
+                      ? "border-orange-600 bg-orange-50"
+                      : "border-gray-300"
+                  }`}
+                >
+                  PayPal
+                </button>
+                <button
+                  onClick={() => setPaymentMethod("chapa")}
+                  className={`py-2 px-3 rounded border text-sm ${
+                    paymentMethod === "chapa"
+                      ? "border-orange-600 bg-orange-50"
+                      : "border-gray-300"
+                  }`}
+                >
+                  Chapa (ETB)
+                </button>
+                <button
+                  onClick={() => setPaymentMethod("telebirr")}
+                  className={`py-2 px-3 rounded border text-sm ${
+                    paymentMethod === "telebirr"
+                      ? "border-orange-600 bg-orange-50"
+                      : "border-gray-300"
+                  }`}
+                >
+                  Telebirr (ETB)
+                </button>
+                <button
+                  onClick={() => setPaymentMethod("cod")}
+                  className={`py-2 px-3 rounded border text-sm ${
+                    paymentMethod === "cod"
+                      ? "border-orange-600 bg-orange-50"
+                      : "border-gray-300"
+                  }`}
+                >
+                  Cash on Delivery
+                </button>
+              </div>
             </div>
           </div>
           <div className="mt-4 w-full">
-            <Button onClick={handleInitiatePaypalPayment} className="w-full">
+            <Button
+              onClick={handleInitiatePaypalPayment}
+              className="w-full"
+              disabled={isPaymentStart}
+            >
               {isPaymentStart
-                ? "Processing Paypal Payment..."
-                : "Checkout with Paypal"}
+                ? "Processing Payment..."
+                : `Checkout with ${paymentMethod === "paypal" ? "PayPal" : paymentMethod === "chapa" ? "Chapa" : paymentMethod === "telebirr" ? "Telebirr" : "Cash on Delivery"}`}
             </Button>
           </div>
         </div>

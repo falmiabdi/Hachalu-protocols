@@ -3,10 +3,10 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Image as ImageIcon, X } from "lucide-react";
 
-import banner1 from "../../assets/banner-1.webp";
-import banner2 from "../../assets/banner-2.webp";
-import banner3 from "../../assets/banner-3.webp";
-import account from "../../assets/account.jpg";
+import banner1 from "@/assets/suit (1).png";
+import banner2 from "@/assets/suit (2).png";
+import banner3 from "@/assets/suit (3).png";
+import account from "@/assets/suit (4).png";
 
 const assetImages = [
   { id: "banner-1", src: banner1, name: "Banner 1" },

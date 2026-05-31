@@ -79,7 +79,7 @@ const getPendingShops = async (req, res) => {
 
     const [shops, total] = await Promise.all([
       Shop.find({ verificationStatus: status })
-        .populate("owner", "userName email sellerInfo createdAt")
+        .populate("sellerId", "userName email sellerInfo createdAt")
         .sort({ createdAt: 1 }) // oldest first — FIFO queue
         .skip(skip)
         .limit(parseInt(limit)),
@@ -123,10 +123,13 @@ const reviewShop = async (req, res) => {
     }
 
     shop.verificationStatus = status;
+    if (status === "rejected") {
+      shop.rejectionReason = rejectionReason || "";
+    }
     await shop.save();
 
     // Sync the isVerified flag on the seller's User document
-    await User.findByIdAndUpdate(shop.owner, {
+    await User.findByIdAndUpdate(shop.sellerId, {
       "sellerInfo.isVerified": status === "verified",
     });
 

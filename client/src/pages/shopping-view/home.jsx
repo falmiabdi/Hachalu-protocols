@@ -1,6 +1,5 @@
-import { Button } from "@/components/ui/button";
-import { ChevronLeftIcon, ChevronRightIcon, ArrowRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import { ArrowRight, MessageCircle, RotateCcw, ShieldCheck, Truck } from "lucide-react";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchAllFilteredProducts, fetchProductDetails } from "@/store/shop/products-slice";
 import ShoppingProductTile from "@/components/shopping-view/product-tile";
@@ -10,11 +9,59 @@ import { useToast } from "@/components/ui/use-toast";
 import ProductDetailsDialog from "@/components/shopping-view/product-details";
 import { getFeatureImages } from "@/store/common-slice";
 import AuthPromptDialog from "@/components/common/auth-prompt-dialog";
+import { Button } from "@/components/ui/button";
+
+import suit2 from "@/assets/suit (2).png";
+import suit3 from "@/assets/suit (3).png";
+import suit4 from "@/assets/suit (4).png";
+import suit5 from "@/assets/suit (5).png";
+import suit6 from "@/assets/suit (6).png";
+
+// ─── Static Data ───────────────────────────────────────────────────────────────
+
+const HERO_SLIDES = [
+  { img: suit3, label: "White Prestige Tuxedo", tag: "Featured",    price: "from ETB 14,500", accent: "#c9a84c" },
+  { img: suit4, label: "Mint Slim 3-Piece",     tag: "Trending",    price: "from ETB 11,200", accent: "#6dcea0" },
+  { img: suit5, label: "Royal Blue Tuxedo",     tag: "Best Seller", price: "from ETB 16,800", accent: "#7ba8ff" },
+  { img: suit6, label: "Forest Emerald Tuxedo", tag: "New Arrival", price: "from ETB 15,300", accent: "#5ec48a" },
+];
+
+const TICKER_ITEMS = [
+  "✦ Free Delivery on Orders above ETB 5,000",
+  "✦ Custom Tailoring Available",
+  "✦ 30-Day Returns",
+  "✦ Graduation Packages from ETB 9,800",
+];
+
+const TALL_CATEGORIES = [
+  { id: "mens_suits",         label: "Men's Suits", tag: "Premium",  tagColor: "#c9a84c", img: suit2 },
+  { id: "mens_suits",         label: "Tuxedos",     tag: "Formal",   tagColor: "#7ba8ff", img: suit5 },
+  { id: "traditional_formal", label: "Graduation",  tag: "Ceremony", tagColor: "#f0d080", img: suit3 },
+];
+
+const SMALL_CATEGORIES = [
+  { id: "womens_suits",    label: "Coloured Suits", tag: "Fresh", tagColor: "#6dcea0", img: suit4 },
+  { id: "suit_accessories",label: "Emerald Formal", tag: "Luxe",  tagColor: "#5ec48a", img: suit6 },
+];
+
+const STATS = [
+  { val: "500+", lbl: "Suit Styles" },
+  { val: "12k+", lbl: "Happy Clients" },
+  { val: "4.9★", lbl: "Avg. Rating" },
+];
+
+const TRUST = [
+  { label: "Free Delivery",   sub: "Orders above ETB 5,000", Icon: Truck         },
+  { label: "Secure Checkout", sub: "SSL encrypted payments",  Icon: ShieldCheck   },
+  { label: "30-Day Returns",  sub: "Hassle-free policy",      Icon: RotateCcw     },
+  { label: "Expert Styling",  sub: "Free consultation",       Icon: MessageCircle },
+];
+
+// ─── Main Component ────────────────────────────────────────────────────────────
 
 function ShoppingHome() {
   const [currentSlide, setCurrentSlide] = useState(0);
   const { productList, productDetails } = useSelector((state) => state.shopProducts);
-  const { featureImageList } = useSelector((state) => state.commonFeature);
   const [openDetailsDialog, setOpenDetailsDialog] = useState(false);
   const [openAuthPrompt, setOpenAuthPrompt] = useState(false);
   const [authPromptMessage, setAuthPromptMessage] = useState("");
@@ -25,33 +72,30 @@ function ShoppingHome() {
 
   function handleNavigateToListingPage(categoryId) {
     sessionStorage.removeItem("filters");
-    const currentFilter = { category: [categoryId] };
-    sessionStorage.setItem("filters", JSON.stringify(currentFilter));
-    navigate(`/shop/listing`);
+    sessionStorage.setItem("filters", JSON.stringify({ category: [categoryId] }));
+    navigate("/shop/listing");
   }
 
-  function handleGetProductDetails(getCurrentProductId) {
+  function handleGetProductDetails(id) {
     if (!user) {
-      setAuthPromptMessage("Please log in or register to view full suit specifications, sizing guides, vendor details, and reviews.");
+      setAuthPromptMessage(
+        "Please log in or register to view full suit specifications, sizing guides, vendor details, and reviews."
+      );
       setOpenAuthPrompt(true);
       return;
     }
-    dispatch(fetchProductDetails(getCurrentProductId));
+    dispatch(fetchProductDetails(id));
   }
 
-  function handleAddtoCart(getCurrentProductId) {
+  function handleAddtoCart(id) {
     if (!user) {
-      setAuthPromptMessage("Please log in or register to customize your size, color, add items to your cart, and place your graduation suit order.");
+      setAuthPromptMessage(
+        "Please log in or register to customize your size, color, add items to your cart, and place your graduation suit order."
+      );
       setOpenAuthPrompt(true);
       return;
     }
-    dispatch(
-      addToCart({
-        userId: user?.id,
-        productId: getCurrentProductId,
-        quantity: 1,
-      })
-    ).then((data) => {
+    dispatch(addToCart({ userId: user?.id, productId: id, quantity: 1 })).then((data) => {
       if (data?.payload?.success) {
         dispatch(fetchCartItems(user?.id));
         toast({ title: "Product is added to cart" });
@@ -63,101 +107,235 @@ function ShoppingHome() {
     if (productDetails !== null) setOpenDetailsDialog(true);
   }, [productDetails]);
 
+  // Auto-advance hero carousel every 4 s
   useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentSlide((prevSlide) => (prevSlide + 1) % (featureImageList?.length || 1));
-    }, 15000);
-    return () => clearInterval(timer);
-  }, [featureImageList]);
+    const t = setInterval(
+      () => setCurrentSlide((p) => (p + 1) % HERO_SLIDES.length),
+      4000
+    );
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     dispatch(fetchAllFilteredProducts({ filterParams: {}, sortParams: "price-lowtohigh" }));
     dispatch(getFeatureImages());
   }, [dispatch]);
 
-  // Visual Banner Data matching the reference image
-  const categoryBanners = [
-    { id: "mens_suits", label: "MENS SUITS", bg: "bg-slate-800" },
-    { id: "traditional_formal", label: "TRADITIONAL", bg: "bg-slate-700" },
-    { id: "mens_suits", label: "TUXEDOS", bg: "bg-slate-900" },
-    { id: "womens_suits", label: "BLAZERS", bg: "bg-slate-800" },
-    { id: "kids_formal", label: "YOUTH SUITS", bg: "bg-slate-700" },
-    { id: "suit_accessories", label: "ACCESSORIES", bg: "bg-slate-900" },
-  ];
-
-  // Helper to filter products for the rows
-  const getProductsForCategory = (catId) => {
-    return productList?.filter(p => p.category === catId) || [];
-  };
-
-  // If we don't have enough categorized products (since it's a dev db), just split the list for display purposes
-  const smartestSuits = productList?.slice(0, 5) || [];
-  const luxuryFormal = productList?.slice(5, 10) || [];
+  const smartestSuits       = productList?.slice(0, 5)   || [];
+  const luxuryFormal        = productList?.slice(5, 10)  || [];
   const stunningAccessories = productList?.slice(10, 15) || [];
 
   return (
-    <div className="flex flex-col min-h-screen bg-white">
-      {/* 1. Hero Carousel */}
-      <div className="relative w-full h-[500px] md:h-[650px] overflow-hidden bg-[#0a1128]">
-        {featureImageList && featureImageList.length > 0 ? (
-          featureImageList.map((slide, index) => (
-            <img
-              src={slide?.image}
-              key={index}
-              className={`${index === currentSlide ? "opacity-100" : "opacity-0"
-                } absolute top-0 left-0 w-full h-full object-cover transition-opacity duration-1000`}
-            />
-          ))
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center text-white p-8 text-center bg-gradient-to-b from-[#0a1128] to-slate-900">
-            <h1 className="text-4xl md:text-6xl font-extrabold uppercase tracking-widest mb-4">The SuitGebeya Standard</h1>
-            <p className="text-lg md:text-2xl font-light">Premium Graduation & Formal Wear</p>
-          </div>
-        )}
+    <div className="flex flex-col min-h-screen bg-[#0b0f1a]">
 
-        {featureImageList && featureImageList.length > 1 && (
-          <>
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={() => setCurrentSlide((prev) => (prev - 1 + featureImageList.length) % featureImageList.length)}
-              className="absolute top-1/2 left-4 transform -translate-y-1/2 bg-white/10 hover:bg-white/20 border-white/20 text-white"
+      {/* ═══════════════════════════════════════
+          1. HERO — split left/right layout
+      ═══════════════════════════════════════ */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 min-h-[700px]">
+
+        {/* Left: headline, CTAs, stats */}
+        <div className="relative flex flex-col justify-center overflow-hidden bg-gradient-to-br from-[#0b0f1a] to-[#111827] px-8 py-16 md:px-16">
+          {/* decorative bg circle */}
+          <div className="pointer-events-none absolute -left-24 -top-24 h-96 w-96 rounded-full bg-[#c9a84c]/5" />
+
+          {/* "New Collection" badge */}
+          <div className="mb-7 flex w-fit items-center gap-2 rounded-full border border-[#c9a84c]/30 bg-[#c9a84c]/10 px-4 py-1.5">
+            <span className="animate-pulse-dot h-2 w-2 rounded-full bg-[#c9a84c]" />
+            <span className="text-xs font-semibold uppercase tracking-widest text-[#c9a84c]">
+              New Collection 2026
+            </span>
+          </div>
+
+          {/* Headline */}
+          <h1 className="font-playfair mb-6 font-black leading-none tracking-tight text-white"
+              style={{ fontSize: "clamp(40px, 5.5vw, 68px)" }}>
+            Dress<br />
+            <span className="italic text-[#c9a84c]">Your Best</span><br />
+            Moment.
+          </h1>
+
+          {/* Subheading */}
+          <p className="mb-10 max-w-sm text-base font-light leading-relaxed text-white/50">
+            Premium graduation &amp; formal suits crafted for the most important days of your life.
+            Tailored. Refined. Unforgettable.
+          </p>
+
+          {/* CTA Buttons */}
+          <div className="mb-12 flex flex-wrap gap-4">
+            <button
+              onClick={() => handleNavigateToListingPage("mens_suits")}
+              className="flex items-center gap-2.5 rounded bg-gradient-to-r from-[#c9a84c] to-[#f0d080] px-9 py-4 text-sm font-bold uppercase tracking-widest text-[#0b0f1a] transition-all hover:brightness-110 active:scale-95"
             >
-              <ChevronLeftIcon className="w-6 h-6" />
-            </Button>
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={() => setCurrentSlide((prev) => (prev + 1) % featureImageList.length)}
-              className="absolute top-1/2 right-4 transform -translate-y-1/2 bg-white/10 hover:bg-white/20 border-white/20 text-white"
+              Shop Now <ArrowRight className="h-4 w-4" />
+            </button>
+            <button
+              onClick={() => handleNavigateToListingPage("mens_suits")}
+              className="rounded border border-white/20 px-7 py-4 text-sm font-semibold tracking-wide text-white/80 transition-all hover:bg-white/5 active:scale-95"
             >
-              <ChevronRightIcon className="w-6 h-6" />
-            </Button>
-          </>
-        )}
+              View Lookbook
+            </button>
+          </div>
+
+          {/* Stats row */}
+          <div className="flex items-center">
+            {STATS.map((s, i) => (
+              <Fragment key={i}>
+                {i > 0 && <div className="mx-8 h-10 w-px bg-white/10" />}
+                <div>
+                  <div className="font-playfair text-3xl font-bold text-[#c9a84c]">{s.val}</div>
+                  <div className="mt-0.5 text-xs uppercase tracking-widest text-white/35">{s.lbl}</div>
+                </div>
+              </Fragment>
+            ))}
+          </div>
+        </div>
+
+        {/* Right: auto-sliding image carousel */}
+        <div className="relative min-h-[420px] overflow-hidden bg-[#e8e4dc] lg:min-h-[700px]">
+          {HERO_SLIDES.map((slide, i) => (
+            <div
+              key={i}
+              className="absolute inset-0 transition-opacity duration-1000"
+              style={{ opacity: i === currentSlide ? 1 : 0 }}
+            >
+              <img
+                src={slide.img}
+                alt={slide.label}
+                className="h-full w-full object-cover object-top"
+              />
+              {/* Left-edge fade matching the dark left panel */}
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0b0f1a]/25 to-transparent" />
+
+              {/* Floating product chip */}
+              <div
+                className="animate-float absolute bottom-16 left-8 rounded-xl border bg-[#0b0f1a]/85 px-5 py-3.5 backdrop-blur-md"
+                style={{ borderColor: slide.accent + "55" }}
+              >
+                <div
+                  className="mb-1 text-xs font-semibold uppercase tracking-widest"
+                  style={{ color: slide.accent }}
+                >
+                  {slide.tag}
+                </div>
+                <div className="text-sm font-semibold text-white">{slide.label}</div>
+                <div className="mt-0.5 text-xs text-white/45">{slide.price}</div>
+              </div>
+            </div>
+          ))}
+
+          {/* Slide counter */}
+          <div className="absolute right-6 top-6 flex items-center gap-1.5 rounded-full bg-[#0b0f1a]/60 px-3.5 py-1.5 backdrop-blur-sm">
+            <span className="text-sm font-bold text-[#c9a84c]">
+              {String(currentSlide + 1).padStart(2, "0")}
+            </span>
+            <span className="text-xs text-white/30">
+              / {String(HERO_SLIDES.length).padStart(2, "0")}
+            </span>
+          </div>
+
+          {/* Dot navigation */}
+          <div className="absolute bottom-8 right-8 flex gap-2">
+            {HERO_SLIDES.map((_, i) => (
+              <button
+                key={i}
+                onClick={() => setCurrentSlide(i)}
+                aria-label={`Go to slide ${i + 1}`}
+                className="h-1 rounded-full transition-all duration-300"
+                style={{
+                  width: i === currentSlide ? 28 : 12,
+                  background: i === currentSlide ? "#c9a84c" : "rgba(255,255,255,0.3)",
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ═══════════════════════════════════════
+          2. TICKER STRIP — scrolling marquee
+      ═══════════════════════════════════════ */}
+      <div className="overflow-hidden bg-[#c9a84c] py-3">
+        <div className="animate-ticker">
+          {[...TICKER_ITEMS, ...TICKER_ITEMS].map((item, i) => (
+            <span key={i} className="px-10 text-xs font-bold uppercase tracking-widest text-[#0b0f1a]">
+              {item}
+            </span>
+          ))}
+        </div>
       </div>
 
-      {/* 2. Top Categories Banner Grid */}
-      <section className="py-2 bg-white">
-        <div className="w-full">
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-1 px-1">
-            {categoryBanners.map((banner, idx) => (
+      {/* ═══════════════════════════════════════
+          3. CATEGORY GRID — image-backed cards
+      ═══════════════════════════════════════ */}
+      <section className="bg-[#0b0f1a] px-4 py-16 md:px-16">
+        <div className="mb-10 flex items-end justify-between">
+          <div>
+            <p className="mb-2.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#c9a84c]">
+              Browse by Style
+            </p>
+            <h2 className="font-playfair text-4xl font-bold leading-tight text-white">
+              Shop The Collection
+            </h2>
+          </div>
+          <button
+            onClick={() => handleNavigateToListingPage("mens_suits")}
+            className="hidden items-center gap-2 text-xs font-semibold uppercase tracking-widest text-white/45 transition-colors hover:text-white/70 md:flex"
+          >
+            View All <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {/* Three tall category cards */}
+          {TALL_CATEGORIES.map((cat) => (
+            <div
+              key={cat.label}
+              onClick={() => handleNavigateToListingPage(cat.id)}
+              className="group relative h-64 cursor-pointer overflow-hidden rounded-lg lg:h-80"
+            >
+              <img
+                src={cat.img}
+                alt={cat.label}
+                className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0b0f1a]/95 via-[#0b0f1a]/25 to-transparent" />
+              <div className="absolute bottom-0 left-0 right-0 p-5">
+                <div
+                  className="mb-1.5 text-xs font-semibold uppercase tracking-widest"
+                  style={{ color: cat.tagColor }}
+                >
+                  {cat.tag}
+                </div>
+                <div className="font-playfair mb-2 text-xl font-bold text-white">{cat.label}</div>
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-white/55 transition-colors group-hover:text-white/80">
+                  Shop <ArrowRight className="h-3 w-3" />
+                </div>
+              </div>
+            </div>
+          ))}
+
+          {/* Fourth column: two stacked smaller cards */}
+          <div className="flex h-64 flex-col gap-4 lg:h-80">
+            {SMALL_CATEGORIES.map((cat) => (
               <div
-                key={idx}
-                onClick={() => handleNavigateToListingPage(banner.id)}
-                className={`relative h-48 md:h-64 cursor-pointer overflow-hidden group ${banner.bg}`}
+                key={cat.label}
+                onClick={() => handleNavigateToListingPage(cat.id)}
+                className="group relative flex-1 cursor-pointer overflow-hidden rounded-lg"
               >
-                {/* Fallback pattern/gradient if no image */}
-                <div className="absolute inset-0 opacity-50 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-white/10 to-transparent mix-blend-overlay"></div>
-
-                {/* Dark gradient at bottom for text readability */}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent transition-opacity duration-300 group-hover:from-black/90"></div>
-
-                {/* Content */}
-                <div className="absolute bottom-0 w-full p-4 flex justify-center pb-6">
-                  <h3 className="text-white font-extrabold text-xl tracking-widest uppercase text-center transform transition-transform duration-300 group-hover:-translate-y-2">
-                    {banner.label}
-                  </h3>
+                <img
+                  src={cat.img}
+                  alt={cat.label}
+                  className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0b0f1a]/90 via-[#0b0f1a]/15 to-transparent" />
+                <div className="absolute bottom-0 left-0 right-0 p-4">
+                  <div
+                    className="mb-1 text-[10px] font-semibold uppercase tracking-widest"
+                    style={{ color: cat.tagColor }}
+                  >
+                    {cat.tag}
+                  </div>
+                  <div className="font-playfair text-base font-bold text-white">{cat.label}</div>
                 </div>
               </div>
             ))}
@@ -165,33 +343,52 @@ function ShoppingHome() {
         </div>
       </section>
 
-      {/* 3. The Smartest Suits (Horizontal Row) */}
-      <ProductRowSection
-        title="The Smartest Suits"
-        products={smartestSuits}
-        handleGetProductDetails={handleGetProductDetails}
-        handleAddtoCart={handleAddtoCart}
-        onViewAll={() => handleNavigateToListingPage("mens_suits")}
-      />
+      {/* ═══════════════════════════════════════
+          4. PRODUCT ROWS (existing logic kept)
+      ═══════════════════════════════════════ */}
+      <div className="bg-white">
+        <ProductRowSection
+          title="The Smartest Suits"
+          products={smartestSuits}
+          handleGetProductDetails={handleGetProductDetails}
+          handleAddtoCart={handleAddtoCart}
+          onViewAll={() => handleNavigateToListingPage("mens_suits")}
+        />
+        <ProductRowSection
+          title="Luxury Formal Wear"
+          products={luxuryFormal}
+          handleGetProductDetails={handleGetProductDetails}
+          handleAddtoCart={handleAddtoCart}
+          onViewAll={() => handleNavigateToListingPage("womens_suits")}
+          bg="bg-slate-50"
+        />
+        <ProductRowSection
+          title="Stunning Accessories"
+          products={stunningAccessories}
+          handleGetProductDetails={handleGetProductDetails}
+          handleAddtoCart={handleAddtoCart}
+          onViewAll={() => handleNavigateToListingPage("suit_accessories")}
+        />
+      </div>
 
-      {/* 4. Luxury Formal Wear (Horizontal Row) */}
-      <ProductRowSection
-        title="Luxury Formal Wear"
-        products={luxuryFormal}
-        handleGetProductDetails={handleGetProductDetails}
-        handleAddtoCart={handleAddtoCart}
-        onViewAll={() => handleNavigateToListingPage("womens_suits")}
-        bg="bg-slate-50"
-      />
-
-      {/* 5. Stunning Accessories (Horizontal Row) */}
-      <ProductRowSection
-        title="Stunning Accessories"
-        products={stunningAccessories}
-        handleGetProductDetails={handleGetProductDetails}
-        handleAddtoCart={handleAddtoCart}
-        onViewAll={() => handleNavigateToListingPage("suit_accessories")}
-      />
+      {/* ═══════════════════════════════════════
+          5. TRUST STRIP
+      ═══════════════════════════════════════ */}
+      <div className="border-t border-white/5 bg-[#111827] px-4 py-9 md:px-16">
+        <div className="mx-auto grid max-w-5xl grid-cols-2 gap-6 md:grid-cols-4">
+          {TRUST.map(({ label, sub, Icon }) => (
+            <div key={label} className="flex items-center gap-4">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#c9a84c]/25 bg-[#c9a84c]/10">
+                <Icon className="h-5 w-5 text-[#c9a84c]" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-white">{label}</div>
+                <div className="mt-0.5 text-xs text-white/40">{sub}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
 
       <ProductDetailsDialog
         open={openDetailsDialog}
@@ -207,26 +404,30 @@ function ShoppingHome() {
   );
 }
 
-// Reusable Horizontal Product Row Component
+// ─── Reusable Horizontal Product Row ──────────────────────────────────────────
+
 function ProductRowSection({ title, products, handleGetProductDetails, handleAddtoCart, onViewAll, bg = "bg-white" }) {
   if (!products || products.length === 0) return null;
 
   return (
-    <section className={`py-16 ${bg} border-t border-slate-100`}>
+    <section className={`border-t border-slate-100 py-16 ${bg}`}>
       <div className="container mx-auto px-4 md:px-8">
-        <div className="flex justify-between items-end mb-8 border-b border-slate-200 pb-4">
-          <h2 className="text-2xl md:text-3xl font-extrabold text-[#0a1128] tracking-tight uppercase">
+        <div className="mb-8 flex items-end justify-between border-b border-slate-200 pb-4">
+          <h2 className="text-2xl font-extrabold uppercase tracking-tight text-[#0a1128] md:text-3xl">
             {title}
           </h2>
-          <Button onClick={onViewAll} variant="ghost" className="text-orange-600 hover:text-orange-700 hover:bg-orange-50 font-bold text-sm hidden sm:flex">
-            View All <ArrowRight className="w-4 h-4 ml-2" />
+          <Button
+            onClick={onViewAll}
+            variant="ghost"
+            className="hidden text-sm font-bold text-orange-600 hover:bg-orange-50 hover:text-orange-700 sm:flex"
+          >
+            View All <ArrowRight className="ml-2 h-4 w-4" />
           </Button>
         </div>
 
-        {/* Horizontal Scroll Container */}
-        <div className="flex overflow-x-auto gap-6 pb-8 pt-2 scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-transparent snap-x">
+        <div className="flex snap-x gap-6 overflow-x-auto pb-8 pt-2 scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-transparent">
           {products.map((productItem) => (
-            <div key={productItem._id || productItem.id} className="min-w-[280px] max-w-[280px] snap-start shrink-0">
+            <div key={productItem._id || productItem.id} className="min-w-[280px] max-w-[280px] shrink-0 snap-start">
               <ShoppingProductTile
                 product={productItem}
                 handleGetProductDetails={handleGetProductDetails}
@@ -236,9 +437,8 @@ function ProductRowSection({ title, products, handleGetProductDetails, handleAdd
           ))}
         </div>
 
-        {/* Mobile View All Button */}
         <div className="mt-2 text-center sm:hidden">
-          <Button onClick={onViewAll} variant="outline" className="w-full text-[#0a1128] border-slate-300">
+          <Button onClick={onViewAll} variant="outline" className="w-full border-slate-300 text-[#0a1128]">
             View All {title}
           </Button>
         </div>

@@ -241,4 +241,39 @@
   .animate-bounce-in {
     animation: bounceIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
   }
+
+  /* ── Hero ticker: scrolling marquee ─────────────────────── */
+  @keyframes ticker {
+    from { transform: translateX(0); }
+    to   { transform: translateX(-50%); }
+  }
+  .animate-ticker {
+    animation: ticker 24s linear infinite;
+    display: flex;
+    width: max-content;
+    white-space: nowrap;
+  }
+
+  /* ── Hero floating badge: gentle bob ────────────────────── */
+  @keyframes float-item {
+    0%, 100% { transform: translateY(0px); }
+    50%       { transform: translateY(-6px); }
+  }
+  .animate-float {
+    animation: float-item 3s ease-in-out infinite;
+  }
+
+  /* ── Hero badge live dot: pulsing opacity ────────────────── */
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0.3; }
+  }
+  .animate-pulse-dot {
+    animation: pulse-dot 1.4s ease-in-out infinite;
+  }
+}
+
+/* ── Playfair Display — serif display font for hero headings ── */
+.font-playfair {
+  font-family: 'Playfair Display', serif;
 }

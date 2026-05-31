@@ -62,35 +62,23 @@ const registerUser = async (req, res) => {
       });
     }
 
-    /* ── 2. Block unauthorized role self-assignment ───────────── */
-    const selfRegisterableRoles = ["user", "delivery_agent"];
+    /* ── 2. Validate role-specific required fields ───────────────── */
     if (role === "seller") {
-      const token = req.cookies.token;
-      if (!token) {
-        return res.status(403).json({
+      if (!businessName || !sellerCategory) {
+        return res.status(400).json({
           success: false,
-          message: "Seller accounts can only be created by a platform administrator.",
+          message: "For seller registration: businessName and sellerCategory are required.",
         });
       }
-      try {
-        const decoded = jwt.verify(token, JWT_SECRET);
-        if (decoded.role !== "admin" && decoded.role !== "superadmin") {
-          return res.status(403).json({
-            success: false,
-            message: "Access denied. Only administrators can onboard sellers.",
-          });
-        }
-      } catch (err) {
-        return res.status(401).json({
+    }
+
+    if (role === "delivery_agent") {
+      if (!vehicleType || !licenseNumber) {
+        return res.status(400).json({
           success: false,
-          message: "Session expired or invalid. Please log in as admin again.",
+          message: "For delivery agent registration: vehicleType and licenseNumber are required.",
         });
       }
-    } else if (!selfRegisterableRoles.includes(role)) {
-      return res.status(403).json({
-        success: false,
-        message: `Role '${role}' cannot self-register. Contact platform admin.`,
-      });
     }
 
     /* ── 3. Duplicate check ───────────────────────────────────── */
@@ -170,7 +158,9 @@ const registerUser = async (req, res) => {
           subCity: subCity || "",
           kebele: kebele || "",
         },
-        status: "pending",
+        status: "active",
+        verificationStatus: "pending",
+        rejectionReason: "",
       });
       await shopStub.save();
     }

@@ -46,9 +46,18 @@ const ShopSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["active", "suspended", "pending"],
+      enum: ["active", "suspended", "inactive"],
       default: "active",
-    }
+    },
+    verificationStatus: {
+      type: String,
+      enum: ["pending", "verified", "rejected"],
+      default: "pending",
+    },
+    rejectionReason: {
+      type: String,
+      default: "",
+    },
   },
   {
     timestamps: true,

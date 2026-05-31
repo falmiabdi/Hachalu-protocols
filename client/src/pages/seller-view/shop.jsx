@@ -157,7 +157,7 @@ function SellerShopProfile() {
     );
   }
 
-  const isPending = shop?.status === "pending";
+  const isPending = shop?.verificationStatus === "pending" || shop?.status === "pending";
 
   return (
     <div className="space-y-6 animate-fade-in p-6">
@@ -173,7 +173,22 @@ function SellerShopProfile() {
         {isPending && (
           <div className="bg-orange-50 border border-orange-200 text-orange-800 rounded-lg p-3 text-xs max-w-md shadow-sm">
             <span className="font-bold uppercase tracking-wider block mb-1">⚠️ Shop Setup Required</span>
-            Your storefront is currently in "pending" status. Complete your banner, logo, description, and location information to activate your store and start publishing suits!
+            Your storefront is currently awaiting admin approval. Complete your banner, logo, description, and location information to speed up the review process. You'll be able to publish products once approved!
+          </div>
+        )}
+        {shop?.verificationStatus === "rejected" && (
+          <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg p-3 text-xs max-w-md shadow-sm">
+            <span className="font-bold uppercase tracking-wider block mb-1">❌ Shop Rejected</span>
+            {shop?.rejectionReason && (
+              <span className="block">Reason: {shop.rejectionReason}</span>
+            )}
+            <span className="block mt-2">Please update your shop details and resubmit for review.</span>
+          </div>
+        )}
+        {shop?.verificationStatus === "verified" && (
+          <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg p-3 text-xs max-w-md shadow-sm">
+            <span className="font-bold uppercase tracking-wider block mb-1">✓ Shop Verified</span>
+            Your shop has been approved! You can now add products and start selling on StarGebeya.
           </div>
         )}
       </div>

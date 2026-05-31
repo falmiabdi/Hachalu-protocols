@@ -96,10 +96,11 @@ router.put(
 /*
  * POST /api/seller/products/upload-image
  * Uploads a product image to Cloudinary. Returns the URL.
+ * Does NOT require verification — sellers can upload images before verification.
+ * Verification is enforced on actual product creation (POST /products).
  */
 router.post(
   "/products/upload-image",
-  requireVerifiedSeller,
   upload.single("my_file"),
   uploadProductImage
 );
