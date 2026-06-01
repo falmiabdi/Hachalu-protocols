@@ -30,8 +30,22 @@ function AddressCard({
         <Label>Notes: {addressInfo?.notes}</Label>
       </CardContent>
       <CardFooter className="p-3 flex justify-between">
-        <Button onClick={() => handleEditAddress(addressInfo)}>Edit</Button>
-        <Button onClick={() => handleDeleteAddress(addressInfo)}>Delete</Button>
+        <Button
+          onClick={(e) => {
+            e.stopPropagation();
+            handleEditAddress(addressInfo);
+          }}
+        >
+          Edit
+        </Button>
+        <Button
+          onClick={(e) => {
+            e.stopPropagation();
+            handleDeleteAddress(addressInfo);
+          }}
+        >
+          Delete
+        </Button>
       </CardFooter>
     </Card>
   );

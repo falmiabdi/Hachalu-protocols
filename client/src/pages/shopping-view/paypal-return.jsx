@@ -15,11 +15,21 @@ function PaypalReturnPage() {
     if (paymentId && payerId) {
       const orderId = JSON.parse(sessionStorage.getItem("currentOrderId"));
 
+      console.log('[paypal-return] params', { paymentId, payerId, orderId });
+
       dispatch(capturePayment({ paymentId, payerId, orderId })).then((data) => {
+        console.log('[paypal-return] capturePayment result', data);
         if (data?.payload?.success) {
           sessionStorage.removeItem("currentOrderId");
           window.location.href = "/shop/payment-success";
+        } else {
+          // show error for debugging
+          console.error('[paypal-return] capture failed', data);
+          alert('Payment capture failed: ' + (data?.payload?.message || 'Unknown error'));
         }
+      }).catch((err) => {
+        console.error('[paypal-return] capturePayment threw', err);
+        alert('Payment capture threw an error. Check console.');
       });
     }
   }, [paymentId, payerId, dispatch]);

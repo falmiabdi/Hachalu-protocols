@@ -11,29 +11,51 @@ const initialState = {
 
 export const createNewOrder = createAsyncThunk(
   "/order/createNewOrder",
-  async (orderData) => {
-    const response = await axios.post(
-      `${import.meta.env.VITE_API_URL}/api/shop/order/create`,
-      orderData
-    );
+  async (orderData, thunkAPI) => {
+    try {
+      console.log("[order-slice] createNewOrder request", orderData);
+      const response = await axios.post(
+        `${import.meta.env.VITE_API_URL}/api/shop/order/create`,
+        orderData,
+        { withCredentials: true }
+      );
 
-    return response.data;
+      console.log("[order-slice] createNewOrder response", response.data);
+      return response.data;
+    } catch (err) {
+      console.error("[order-slice] createNewOrder failed", err?.response?.data || err.message);
+      const message =
+        err?.response?.data?.message || err?.message ||
+        (err?.response ? `Response Status : ${err.response.status}` : "Network Error");
+      return thunkAPI.rejectWithValue({ success: false, message, status: err.response?.status });
+    }
   }
 );
 
 export const capturePayment = createAsyncThunk(
   "/order/capturePayment",
-  async ({ paymentId, payerId, orderId }) => {
-    const response = await axios.post(
-      `${import.meta.env.VITE_API_URL}/api/shop/order/capture`,
-      {
-        paymentId,
-        payerId,
-        orderId,
-      }
-    );
+  async ({ paymentId, payerId, orderId }, thunkAPI) => {
+    try {
+      console.log('[order-slice] capturePayment request', { paymentId, payerId, orderId });
+      const response = await axios.post(
+        `${import.meta.env.VITE_API_URL}/api/shop/order/capture`,
+        {
+          paymentId,
+          payerId,
+          orderId,
+        },
+        { withCredentials: true }
+      );
 
-    return response.data;
+      console.log('[order-slice] capturePayment response', response.data);
+      return response.data;
+    } catch (err) {
+      console.error('[order-slice] capturePayment failed', err?.response?.data || err.message);
+      const message =
+        err?.response?.data?.message || err?.message ||
+        (err?.response ? `Response Status : ${err.response.status}` : "Network Error");
+      return thunkAPI.rejectWithValue({ success: false, message, status: err.response?.status });
+    }
   }
 );
 

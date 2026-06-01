@@ -39,7 +39,7 @@ function AdminOrdersView() {
   }, [orderDetails]);
 
   return (
-    <Card>
+    <Card >
       <CardHeader>
         <CardTitle>All Orders</CardTitle>
       </CardHeader>
@@ -56,47 +56,47 @@ function AdminOrdersView() {
               </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {orderList && orderList.length > 0
-              ? orderList.map((orderItem) => (
-                  <TableRow>
-                    <TableCell>{orderItem?._id}</TableCell>
-                    <TableCell>{orderItem?.orderDate.split("T")[0]}</TableCell>
-                    <TableCell>
-                      <Badge
-                        className={`py-1 px-3 ${
-                          orderItem?.orderStatus === "confirmed"
-                            ? "bg-green-500"
-                            : orderItem?.orderStatus === "rejected"
-                            ? "bg-red-600"
-                            : "bg-black"
-                        }`}
-                      >
-                        {orderItem?.orderStatus}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>${orderItem?.totalAmount}</TableCell>
-                    <TableCell>
-                      <Dialog
-                        open={openDetailsDialog}
-                        onOpenChange={() => {
-                          setOpenDetailsDialog(false);
-                          dispatch(resetOrderDetails());
-                        }}
-                      >
-                        <Button
-                          onClick={() =>
-                            handleFetchOrderDetails(orderItem?._id)
-                          }
-                        >
-                          View Details
-                        </Button>
-                        <AdminOrderDetailsView orderDetails={orderDetails} />
-                      </Dialog>
-                    </TableCell>
-                  </TableRow>
-                ))
-              : null}
+           <TableBody>
+             {orderList && orderList.length > 0
+               ? orderList.map((orderItem) => (
+                   <TableRow key={orderItem?._id}>
+                     <TableCell>{orderItem?._id}</TableCell>
+                     <TableCell>{orderItem?.orderDate.split("T")[0]}</TableCell>
+                     <TableCell>
+                       <Badge
+                         className={`py-1 px-3 ${
+                           orderItem?.orderStatus === "processing"
+                             ? "bg-green-500"
+                             : orderItem?.orderStatus === "rejected"
+                             ? "bg-red-600"
+                             : "bg-black"
+                         }`}
+                       >
+                         {orderItem?.orderStatus}
+                       </Badge>
+                     </TableCell>
+                     <TableCell>${orderItem?.totalAmount}</TableCell>
+                     <TableCell>
+                       <Dialog
+                         open={openDetailsDialog}
+                         onOpenChange={() => {
+                           setOpenDetailsDialog(false);
+                           dispatch(resetOrderDetails());
+                         }}
+                       >
+                         <Button
+                           onClick={() =>
+                             handleFetchOrderDetails(orderItem?._id)
+                           }
+                         >
+                           View Details
+                         </Button>
+                         <AdminOrderDetailsView orderDetails={orderDetails} />
+                       </Dialog>
+                     </TableCell>
+                   </TableRow>
+                 ))
+               : null}
           </TableBody>
         </Table>
       </CardContent>

@@ -21,43 +21,79 @@ const getPayPalInstance = () => {
 
 const createOrder = async (req, res) => {
   try {
+    console.log('[createOrder] incoming headers:', req.headers);
+    console.log('[createOrder] incoming cookies:', req.cookies);
+    console.log('[createOrder] incoming body userId:', req.body?.userId);
     const {
       userId,
       cartItems,
       addressInfo,
-      orderStatus,
       paymentMethod,
-      paymentStatus,
-      totalAmount,
-      orderDate,
-      orderUpdateDate,
-      paymentId,
-      payerId,
       cartId,
     } = req.body;
 
     const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+    const orderDate = new Date();
+    const orderUpdateDate = new Date();
 
-    // ── 1. Group cart items by seller/shop to create SubOrders ── //
+    if (!userId) {
+      return res.status(400).json({
+        success: false,
+        message: "User ID is required to create an order.",
+      });
+    }
+
+    if (!Array.isArray(cartItems) || cartItems.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Cart items are required to create an order.",
+      });
+    }
+
+    // Build authoritative cart from product DB — do NOT trust client prices.
+    const clientItems = cartItems.map((it) => ({ productId: it?.productId, quantity: Number(it?.quantity) || 0 }));
+    const productIds = [...new Set(clientItems.map((it) => it.productId).filter(Boolean))];
+
+    const products = await Product.find({ _id: { $in: productIds } }).populate('seller');
+    const productsMap = {};
+    products.forEach((p) => { productsMap[p._id.toString()] = p; });
+
     const subOrdersMap = {};
-    for (const item of cartItems) {
-      // Find product to determine vendor shop
-      const productDoc = await Product.findById(item.productId).populate("seller");
-      
-      // Default fallback values if seller is not defined
-      let shopId = "60c72b2f9b1d8b23c4e5f6a1"; // Consistent objectId fallback
-      let shopName = "Platform General Store";
+    let itemTotalCents = 0;
 
+    for (const ci of clientItems) {
+      if (!ci.productId || ci.quantity <= 0) {
+        return res.status(400).json({ success: false, message: 'Invalid cart item or quantity.' });
+      }
+
+      const productDoc = productsMap[ci.productId];
+      if (!productDoc) {
+        return res.status(404).json({ success: false, message: `Product not found: ${ci.productId}` });
+      }
+
+      // Determine effective unit price (salePrice preferred)
+      const unitPrice = (typeof productDoc.salePrice === 'number' && productDoc.salePrice > 0 && productDoc.salePrice < productDoc.price)
+        ? productDoc.salePrice
+        : productDoc.price;
+      const unitPriceCents = Math.round(unitPrice * 100);
+
+      // Delivery fee per product (fallback to 5.00 if missing)
+      const deliveryFee = (productDoc.deliveryOptions && typeof productDoc.deliveryOptions.deliveryFee === 'number')
+        ? productDoc.deliveryOptions.deliveryFee
+        : 5.0;
+      const deliveryFeeCents = Math.round(deliveryFee * 100);
+
+      // Resolve shop/seller info
+      let shopId = 'platform_general_store';
+      let shopName = 'Platform General Store';
       if (productDoc?.seller) {
-        if (typeof productDoc.seller === "object" && productDoc.seller._id) {
-          shopId = productDoc.seller._id;
-          shopName = productDoc.seller.name || "Vendor Store";
+        if (typeof productDoc.seller === 'object' && productDoc.seller._id) {
+          shopId = productDoc.seller._id.toString();
+          shopName = productDoc.seller.name || 'Vendor Store';
         } else {
-          shopId = productDoc.seller;
+          shopId = productDoc.seller.toString();
           const shopDoc = await Shop.findById(shopId);
-          if (shopDoc) {
-            shopName = shopDoc.name || "Vendor Store";
-          }
+          if (shopDoc) shopName = shopDoc.name || 'Vendor Store';
         }
       }
 
@@ -67,29 +103,36 @@ const createOrder = async (req, res) => {
           shopName,
           items: [],
           subTotal: 0,
-          deliveryFee: 5.0, // Standard delivery fee per vendor slice
-          status: "pending",
+          deliveryFee: deliveryFeeCents,
+          status: 'pending',
         };
       }
 
-      const itemPrice = typeof item.price === "string" ? parseFloat(item.price) : item.price;
       subOrdersMap[shopId].items.push({
-        productId: item.productId,
-        title: item.title,
-        image: item.image,
-        price: itemPrice,
-        quantity: item.quantity,
-        sellerId: shopId.toString(),
+        productId: ci.productId,
+        title: productDoc.title,
+        image: productDoc.image,
+        price: unitPriceCents,
+        quantity: ci.quantity,
+        sellerId: shopId,
       });
-      subOrdersMap[shopId].subTotal += itemPrice * item.quantity;
+
+      subOrdersMap[shopId].subTotal += unitPriceCents * ci.quantity;
+      itemTotalCents += unitPriceCents * ci.quantity;
     }
 
     const subOrders = Object.values(subOrdersMap);
+    const deliveryTotalCents = subOrders.reduce((sum, sub) => sum + (sub.deliveryFee || 0), 0);
+    const totalAmountCents = itemTotalCents + deliveryTotalCents;
+
+    if (totalAmountCents <= 0) {
+      return res.status(400).json({ success: false, message: 'Cart total must be greater than zero.' });
+    }
 
     // ── 2. Handle routing based on selected paymentMethod ── //
     if (paymentMethod === "chapa") {
       const txRef = `chapa_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
-      
+
       // Get buyer name from user profile or default
       const User = require("../../models/User");
       const user = await User.findById(userId);
@@ -97,7 +140,7 @@ const createOrder = async (req, res) => {
       const userName = user?.userName || "Buyer";
 
       const chapaResponse = await initializeChapaPayment({
-        amount: totalAmount,
+        amount: (totalAmountCents / 100).toFixed(2),
         currency: "ETB",
         email,
         firstName: userName.split(" ")[0] || "Buyer",
@@ -110,13 +153,13 @@ const createOrder = async (req, res) => {
       const newlyCreatedOrder = new Order({
         userId,
         cartId,
-        cartItems,
+        cartItems: subOrders.flatMap(s => s.items.map(i => ({ productId: i.productId, title: i.title, image: i.image, price: i.price, quantity: i.quantity })) ),
         subOrders,
         addressInfo,
         orderStatus: "pending",
         paymentMethod: "chapa",
         paymentStatus: "pending",
-        totalAmount,
+        totalAmount: totalAmountCents,
         orderDate,
         orderUpdateDate,
         paymentId: txRef,
@@ -135,7 +178,7 @@ const createOrder = async (req, res) => {
 
       const teleResponse = await initializeTelebirrPayment({
         subject: "Marketplace Multi-Vendor Checkout",
-        amount: totalAmount,
+        amount: (totalAmountCents / 100).toFixed(2),
         outTradeNo,
         returnUrl: `${frontendUrl}/shop/payment-success`,
         notifyUrl: `${process.env.BACKEND_URL || "https://ecomerceapplication.onrender.com"}/api/shop/order/telebirr-callback`,
@@ -144,13 +187,13 @@ const createOrder = async (req, res) => {
       const newlyCreatedOrder = new Order({
         userId,
         cartId,
-        cartItems,
+        cartItems: subOrders.flatMap(s => s.items.map(i => ({ productId: i.productId, title: i.title, image: i.image, price: i.price, quantity: i.quantity })) ),
         subOrders,
         addressInfo,
         orderStatus: "pending",
         paymentMethod: "telebirr",
         paymentStatus: "pending",
-        totalAmount,
+        totalAmount: totalAmountCents,
         orderDate,
         orderUpdateDate,
         paymentId: outTradeNo,
@@ -166,24 +209,25 @@ const createOrder = async (req, res) => {
 
     } else if (paymentMethod === "cod") {
       // Cash on delivery: directly confirm order without redirect
-      const newlyCreatedOrder = new Order({
-        userId,
-        cartId,
-        cartItems,
-        subOrders: subOrders.map(sub => ({ ...sub, status: "processing" })),
-        addressInfo,
-        orderStatus: "confirmed",
-        paymentMethod: "cod",
-        paymentStatus: "pending",
-        totalAmount,
-        orderDate,
-        orderUpdateDate,
-      });
+      const flattenedCartItems = subOrders.flatMap(s => s.items.map(i => ({ productId: i.productId, title: i.title, image: i.image, price: i.price, quantity: i.quantity })));
+       const newlyCreatedOrder = new Order({
+         userId,
+         cartId,
+         cartItems: flattenedCartItems,
+         subOrders: subOrders.map(sub => ({ ...sub, status: "processing" })),
+         addressInfo,
+         orderStatus: "processing",
+         paymentMethod: "cod",
+         paymentStatus: "pending",
+         totalAmount: totalAmountCents,
+         orderDate,
+         orderUpdateDate,
+       });
 
       await newlyCreatedOrder.save();
 
       // Deduct products inventory stock directly
-      for (let item of cartItems) {
+      for (let item of flattenedCartItems) {
         let product = await Product.findById(item.productId);
         if (product) {
           product.totalStock = Math.max(0, product.totalStock - item.quantity);
@@ -202,7 +246,26 @@ const createOrder = async (req, res) => {
 
     } else {
       // Default: PayPal
+      const flattenedCartItems = subOrders.flatMap(s => s.items.map(i => ({ productId: i.productId, title: i.title, image: i.image, price: i.price, quantity: i.quantity })));
       const paypal = getPayPalInstance();
+      const paypalItems = flattenedCartItems.map((item) => ({
+        name: item.title,
+        sku: item.productId,
+        price: (item.price / 100).toFixed(2),
+        currency: "USD",
+        quantity: item.quantity,
+      }));
+
+      if (deliveryTotalCents > 0) {
+        paypalItems.push({
+          name: "Delivery Fee",
+          sku: "DELIVERY_FEE",
+          price: (deliveryTotalCents / 100).toFixed(2),
+          currency: "USD",
+          quantity: 1,
+        });
+      }
+
       const create_payment_json = {
         intent: "sale",
         payer: { payment_method: "paypal" },
@@ -213,15 +276,9 @@ const createOrder = async (req, res) => {
         transactions: [
           {
             item_list: {
-              items: cartItems.map((item) => ({
-                name: item.title,
-                sku: item.productId,
-                price: item.price.toFixed(2),
-                currency: "USD",
-                quantity: item.quantity,
-              })),
+              items: paypalItems,
             },
-            amount: { currency: "USD", total: totalAmount.toFixed(2) },
+            amount: { currency: "USD", total: (totalAmountCents / 100).toFixed(2) },
             description: "Marketplace Multi-Vendor Checkout",
           },
         ],
@@ -241,17 +298,17 @@ const createOrder = async (req, res) => {
           const newlyCreatedOrder = new Order({
             userId,
             cartId,
-            cartItems,
+            cartItems: flattenedCartItems,
             subOrders,
             addressInfo,
-            orderStatus,
+            orderStatus: "pending",
             paymentMethod,
-            paymentStatus,
-            totalAmount,
-            orderDate,
-            orderUpdateDate,
-            paymentId,
-            payerId,
+            paymentStatus: "pending",
+            totalAmount: totalAmountCents,
+            orderDate: new Date(),
+            orderUpdateDate: new Date(),
+            paymentId: paymentInfo.id,
+            payerId: "",
           });
 
           await newlyCreatedOrder.save();
@@ -272,13 +329,16 @@ const createOrder = async (req, res) => {
     console.error("[createOrder]", e);
     res.status(500).json({
       success: false,
-      message: "Some error occured!",
+      message: e.message || "Some error occured!",
     });
   }
 };
 
 const capturePayment = async (req, res) => {
   try {
+    console.log('[capturePayment] incoming headers:', req.headers);
+    console.log('[capturePayment] incoming cookies:', req.cookies);
+    console.log('[capturePayment] incoming body:', req.body);
     const { paymentId, payerId, orderId } = req.body;
 
     let order = await Order.findById(orderId);
@@ -290,7 +350,26 @@ const capturePayment = async (req, res) => {
       });
     }
 
-    // Verify payment using Chapa if applicable
+    if (order.paymentMethod === "paypal") {
+      const paypal = getPayPalInstance();
+      await new Promise((resolve, reject) => {
+        paypal.payment.execute(
+          paymentId,
+          { payer_id: payerId },
+          (error, paymentInfo) => {
+            if (error) {
+              console.error("PayPal execute error:", error);
+              return reject(new Error(error?.response?.message || error?.message || "PayPal execution failed"));
+            }
+            if (paymentInfo.state !== "approved") {
+              return reject(new Error("PayPal payment was not approved."));
+            }
+            resolve(paymentInfo);
+          }
+        );
+      });
+    }
+
     if (order.paymentMethod === "chapa") {
       const chapaVerify = await verifyChapaPayment(order.paymentId);
       if (chapaVerify.status !== "success" && chapaVerify.data?.status !== "success") {
@@ -301,20 +380,17 @@ const capturePayment = async (req, res) => {
       }
     }
 
-    // Capture payment and confirm order status
-    order.paymentStatus = "paid";
-    order.orderStatus = "confirmed";
-    if (payerId) order.payerId = payerId;
-    if (paymentId && order.paymentMethod !== "chapa") order.paymentId = paymentId;
+     order.paymentStatus = "paid";
+     order.orderStatus = "processing";
+     if (payerId) order.payerId = payerId;
+     if (paymentId && order.paymentMethod !== "chapa") order.paymentId = paymentId;
 
-    // Set all multi-vendor sub-orders to processing state
     if (order.subOrders && order.subOrders.length > 0) {
-      order.subOrders.forEach(sub => {
+      order.subOrders.forEach((sub) => {
         sub.status = "processing";
       });
     }
 
-    // Deduct stock levels for purchased products
     for (let item of order.cartItems) {
       let product = await Product.findById(item.productId);
       if (product) {
@@ -323,8 +399,9 @@ const capturePayment = async (req, res) => {
       }
     }
 
-    const getCartId = order.cartId;
-    await Cart.findByIdAndDelete(getCartId);
+    if (order.cartId) {
+      await Cart.findByIdAndDelete(order.cartId);
+    }
 
     await order.save();
 
@@ -337,7 +414,7 @@ const capturePayment = async (req, res) => {
     console.error("[capturePayment]", e);
     res.status(500).json({
       success: false,
-      message: "Some error occured!",
+      message: e.message || "Some error occured!",
     });
   }
 };

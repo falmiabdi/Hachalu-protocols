@@ -3,7 +3,7 @@ import img from "@/assets/suit (2).png";
 import { useDispatch, useSelector } from "react-redux";
 import UserCartItemsContent from "@/components/shopping-view/cart-items-content";
 import { Button } from "@/components/ui/button";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { createNewOrder } from "@/store/shop/order-slice";
 import { Navigate } from "react-router-dom";    
 import { useToast } from "@/components/ui/use-toast";
@@ -18,50 +18,43 @@ function ShoppingCheckout() {
   const dispatch = useDispatch();
   const { toast } = useToast();
 
-  console.log(currentSelectedAddress, "cartItems");
-
-  const totalCartAmount =
-    cartItems && cartItems.items && cartItems.items.length > 0
-      ? cartItems.items.reduce(
-          (sum, currentItem) =>
-            sum +
-            (currentItem?.salePrice > 0
-              ? currentItem?.salePrice
-              : currentItem?.price) *
-              currentItem?.quantity,
-          0
-        )
-      : 0;
+  const cartItemList = cartItems?.items || [];
+  const itemTotal = cartItemList.reduce(
+    (sum, currentItem) =>
+      sum +
+      ((currentItem?.salePrice > 0 ? currentItem?.salePrice : currentItem?.price) || 0) *
+        (currentItem?.quantity || 0),
+    0
+  );
+  const vendorCount = Array.from(new Set(cartItemList.map((item) => item.sellerId))).length;
+  const deliveryTotal = vendorCount * 5;
+  const totalCartAmount = itemTotal + deliveryTotal;
 
   function handleInitiatePaypalPayment() {
-    if (cartItems.length === 0) {
+    if (cartItemList.length === 0) {
       toast({
         title: "Your cart is empty. Please add items to proceed",
         variant: "destructive",
       });
-
       return;
     }
-    if (currentSelectedAddress === null) {
+
+    if (!currentSelectedAddress) {
       toast({
         title: "Please select one address to proceed.",
         variant: "destructive",
       });
-
       return;
     }
 
+    setIsPaymemntStart(true);
+
+    // Only send minimal cart info: productId and quantity.
     const orderData = {
       userId: user?.id,
       cartId: cartItems?._id,
-      cartItems: cartItems.items.map((singleCartItem) => ({
+      cartItems: cartItemList.map((singleCartItem) => ({
         productId: singleCartItem?.productId,
-        title: singleCartItem?.title,
-        image: singleCartItem?.image,
-        price:
-          singleCartItem?.salePrice > 0
-            ? singleCartItem?.salePrice
-            : singleCartItem?.price,
         quantity: singleCartItem?.quantity,
       })),
       addressInfo: {
@@ -72,29 +65,28 @@ function ShoppingCheckout() {
         phone: currentSelectedAddress?.phone,
         notes: currentSelectedAddress?.notes,
       },
-      orderStatus: paymentMethod === "cod" ? "confirmed" : "pending",
-      paymentMethod: paymentMethod,
-      paymentStatus: paymentMethod === "cod" ? "pending" : "pending",
-      totalAmount: totalCartAmount,
-      orderDate: new Date(),
-      orderUpdateDate: new Date(),
-      paymentId: "",
-      payerId: "",
+      paymentMethod,
     };
 
+    console.log("[checkout] create order request", {
+      paymentMethod,
+      cartId: cartItems?._id,
+      cartItemCount: orderData.cartItems.length,
+      totalCartAmount,
+      addressId: currentSelectedAddress?._id,
+    });
+
     dispatch(createNewOrder(orderData)).then((data) => {
-      console.log(data, "order_response");
+      console.log("[checkout] createNewOrder response", data);
       if (data?.payload?.success) {
         if (paymentMethod === "cod") {
           toast({
             title: "Order placed successfully! Awaiting seller confirmation.",
           });
-          // Redirect to orders page for COD
+          setIsPaymemntStart(false);
           setTimeout(() => {
             window.location.href = "/shop/orders";
           }, 1500);
-        } else {
-          setIsPaymemntStart(true);
         }
       } else {
         setIsPaymemntStart(false);
@@ -103,12 +95,16 @@ function ShoppingCheckout() {
           variant: "destructive",
         });
       }
+    }).catch(() => {
+      setIsPaymemntStart(false);
     });
   }
 
-  if (approvalURL) {
-    window.location.href = approvalURL;
-  }
+  useEffect(() => {
+    if (approvalURL) {
+      window.location.href = approvalURL;
+    }
+  }, [approvalURL]);
 
   return (
     <div className="flex flex-col">
@@ -121,15 +117,23 @@ function ShoppingCheckout() {
           setCurrentSelectedAddress={setCurrentSelectedAddress}
         />
         <div className="flex flex-col gap-4">
-          {cartItems && cartItems.items && cartItems.items.length > 0
-            ? cartItems.items.map((item) => (
-                <UserCartItemsContent cartItem={item} />
+          {cartItemList.length > 0
+            ? cartItemList.map((item) => (
+                <UserCartItemsContent key={item.productId} cartItem={item} />
               ))
             : null}
           <div className="mt-8 space-y-4">
-            <div className="flex justify-between">
-              <span className="font-bold">Total</span>
-              <span className="font-bold">${totalCartAmount.toFixed(2)}</span>
+            <div className="flex justify-between text-sm text-slate-500">
+              <span>Items total</span>
+              <span>${itemTotal.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between text-sm text-slate-500">
+              <span>Delivery fee</span>
+              <span>${deliveryTotal.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between border-t pt-3 font-bold text-base">
+              <span>Total</span>
+              <span>${totalCartAmount.toFixed(2)}</span>
             </div>
 
             {/* Payment Method Selection */}

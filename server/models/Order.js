@@ -28,9 +28,8 @@ const SubOrderSchema = new mongoose.Schema(
   {
     /* ── Shop Reference ──────────────────────────────────────── */
     shopId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Shop",
-      required: true,
+      type: mongoose.Schema.Types.Mixed,
+      required: false,
     },
     shopName: { type: String }, // Snapshot at order time (shop may rename later)
 
@@ -109,7 +108,8 @@ const OrderSchema = new mongoose.Schema(
         productId: { type: String },
         title: { type: String },
         image: { type: String },
-        price: { type: String },
+        // stored as integer cents
+        price: { type: Number },
         quantity: { type: Number },
       },
     ],

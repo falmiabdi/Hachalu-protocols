@@ -129,9 +129,9 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
           />
         </div>
         <div className="">
-          <div>
+          <div className="space-y-3">
             <h1 className="text-3xl font-extrabold">{productDetails?.title}</h1>
-            <p className="text-muted-foreground text-2xl mb-5 mt-4">
+            <p className="text-muted-foreground text-2xl">
               {productDetails?.description}
             </p>
           </div>
@@ -149,7 +149,7 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
               </p>
             ) : null}
           </div>
-          <div className="flex items-center gap-2 mt-2">
+          <div className="flex items-center gap-2 py-3">
             <div className="flex items-center gap-0.5">
               <StarRatingComponent rating={averageReview} />
             </div>
@@ -160,7 +160,7 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
 
           {/* Seller / Store Branding Info */}
           {productDetails?.seller && (
-            <div className="mt-4 p-4 border border-orange-100 rounded-xl bg-orange-50/30 space-y-2.5">
+            <div className="py-4 p-4 border border-orange-100 rounded-xl bg-orange-50/30 space-y-2.5">
               <h3 className="font-extrabold text-sm text-orange-800 uppercase tracking-wider flex items-center gap-1.5">
                 🏪 Tailoring Vendor Information
               </h3>
@@ -169,7 +169,7 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
                   {productDetails.seller.shopName}
                 </p>
                 {productDetails.seller.description && (
-                  <p className="text-slate-500 italic mb-2">
+                  <p className="text-slate-500 italic">
                     "{productDetails.seller.description}"
                   </p>
                 )}
@@ -190,7 +190,7 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
                 {(productDetails.seller.socialLinks?.telegram || 
                   productDetails.seller.socialLinks?.whatsapp || 
                   productDetails.seller.socialLinks?.facebook) && (
-                  <div className="flex items-center gap-3 pt-1">
+                  <div className="flex items-center gap-3 py-1">
                     <span className="font-bold">💬 Connect:</span>
                     {productDetails.seller.socialLinks?.telegram && (
                       <a 
@@ -230,7 +230,7 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
 
           {/* Delivery & Logistics Details */}
           {productDetails?.deliveryOptions && (
-            <div className="mt-4 p-4 border border-slate-100 rounded-xl bg-slate-50/50 space-y-2">
+            <div className="py-4 p-4 border border-slate-100 rounded-xl bg-slate-50/50 space-y-2">
               <h3 className="font-bold text-xs text-slate-500 uppercase tracking-wider">
                 📦 Shipping & Fitting Logistics
               </h3>
@@ -255,7 +255,7 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
             </div>
           )}
 
-          <div className="mt-5 mb-5">
+          <div className="py-5">
             {productDetails?.totalStock === 0 ? (
               <Button className="w-full opacity-60 cursor-not-allowed">
                 Out of Stock
@@ -303,7 +303,7 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
                 <h1>No Reviews</h1>
               )}
             </div>
-            <div className="mt-10 flex-col flex gap-2">
+            <div className="py-6 flex-col flex gap-2">
               <Label>Write a review</Label>
               <div className="flex gap-1">
                 <StarRatingComponent
