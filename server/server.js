@@ -1,3 +1,6 @@
+const dns = require("dns");
+dns.setServers(["8.8.8.8", "8.8.4.4"]);
+
 const dotenv = require("dotenv");
 dotenv.config();
 const express = require("express");
@@ -30,7 +33,7 @@ if (!mongoUri) {
 
 mongoose
   .connect(mongoUri)
-  .then(() => console.log("MongoDB connected"))
+  .then(() => console.log("DB Connected successfully!"))
   .catch((error) => console.log(error));
 
 /* ── Express App Setup ────────────────────────────────────── */

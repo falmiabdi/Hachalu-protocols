@@ -83,7 +83,7 @@ function HeaderRightContent() {
     }
   }, [dispatch, user]);
 
-  console.log(cartItems, "sangam");
+  console.log(cartItems, "Falmi");
 
   if (!isAuthenticated) {
     return (

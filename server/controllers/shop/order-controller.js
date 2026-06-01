@@ -229,10 +229,13 @@ const createOrder = async (req, res) => {
 
       paypal.payment.create(create_payment_json, async (error, paymentInfo) => {
         if (error) {
-          console.log("PayPal create error:", error);
+          console.error("PayPal create error:", error);
+          const errorMessage =
+            error?.response?.message || error?.message ||
+            "Error while creating paypal payment";
           return res.status(500).json({
             success: false,
-            message: "Error while creating paypal payment",
+            message: errorMessage,
           });
         } else {
           const newlyCreatedOrder = new Order({
