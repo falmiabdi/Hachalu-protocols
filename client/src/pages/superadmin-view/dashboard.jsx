@@ -31,14 +31,14 @@ function SuperAdminDashboard() {
   const statCards = [
     {
       title: "Total System Sales",
-      value: `${values.totalRevenue.toLocaleString()} ETB`,
+      value: `${(values.totalRevenue || 0).toLocaleString()} ETB`,
       description: "Aggregated gross sales",
       icon: <DollarSign className="w-6 h-6 text-emerald-600" />,
       bg: "bg-emerald-50 border border-emerald-100",
     },
     {
       title: "Commission Profit",
-      value: `${values.commissionRevenue.toLocaleString()} ETB`,
+      value: `${(values.commissionRevenue || 0).toLocaleString()} ETB`,
       description: "Platform fee earnings",
       icon: <Percent className="w-6 h-6 text-orange-600" />,
       bg: "bg-orange-50 border border-orange-100",

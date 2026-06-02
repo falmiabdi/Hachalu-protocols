@@ -54,6 +54,14 @@ const registerUser = async (req, res) => {
   } = req.body;
 
   try {
+    /* ── Prevent self-registration for sellers ────────────────── */
+    if (role === "seller") {
+      return res.status(403).json({
+        success: false,
+        message: "Sellers must be registered by admin. Please contact admin to create your account.",
+      });
+    }
+
     /* ── 1. Basic field validation ────────────────────────────── */
     if (!userName || !email || !password) {
       return res.status(400).json({
@@ -63,15 +71,6 @@ const registerUser = async (req, res) => {
     }
 
     /* ── 2. Validate role-specific required fields ───────────────── */
-    if (role === "seller") {
-      if (!businessName || !sellerCategory) {
-        return res.status(400).json({
-          success: false,
-          message: "For seller registration: businessName and sellerCategory are required.",
-        });
-      }
-    }
-
     if (role === "delivery_agent") {
       if (!vehicleType || !licenseNumber) {
         return res.status(400).json({
@@ -102,26 +101,6 @@ const registerUser = async (req, res) => {
     const hashPassword = await bcrypt.hash(password, 12);
 
     /* ── 5. Build role-specific sub-documents ────────────────── */
-    const sellerInfo =
-      role === "seller"
-        ? {
-            businessName: businessName || userName,
-            phone: phone || "",
-            location: {
-              country: "Ethiopia",
-              region: region || "",
-              city: city || "",
-              subCity: subCity || "",
-              kebele: kebele || "",
-            },
-            sellerCategory: sellerCategory || "",
-            isVerified: false,
-            rating: 0,
-            totalRatings: 0,
-            joinedDate: new Date(),
-          }
-        : undefined;
-
     const deliveryInfo =
       role === "delivery_agent"
         ? {
@@ -138,41 +117,16 @@ const registerUser = async (req, res) => {
       password: hashPassword,
       role,
       language,
-      ...(sellerInfo && { sellerInfo }),
+      requiresPasswordChange: false,
       ...(deliveryInfo && { deliveryInfo }),
     });
 
     await newUser.save();
 
-    /* ── 7. Auto-create a pending Shop stub for new sellers ───── */
-    let shopStub = null;
-    if (role === "seller") {
-      shopStub = new Shop({
-        sellerId: newUser._id,
-        shopName: businessName || userName,
-        phone: phone || "",
-        location: {
-          country: "Ethiopia",
-          region: region || "",
-          city: city || "",
-          subCity: subCity || "",
-          kebele: kebele || "",
-        },
-        status: "active",
-        verificationStatus: "pending",
-        rejectionReason: "",
-      });
-      await shopStub.save();
-    }
-
-    /* ── 8. Respond ───────────────────────────────────────────── */
+    /* ── 7. Respond ───────────────────────────────────────────── */
     return res.status(201).json({
       success: true,
-      message:
-        role === "seller"
-          ? "Seller account created. Your shop is pending admin verification."
-          : "Registration successful.",
-      // Tell frontend which dashboard to redirect to
+      message: "Registration successful.",
       role,
     });
   } catch (e) {
@@ -212,20 +166,28 @@ const loginUser = async (req, res) => {
       });
     }
 
-    /* ── 3. Sign JWT with role included ──────────────────────── */
-    // Role in token lets authMiddleware + requireRole middleware
-    // verify access without an extra DB lookup on every request.
+    /* ── 3. Check if user must change password (first-time sellers) ── */
+    if (checkUser.requiresPasswordChange) {
+      return res.status(206).json({
+        success: false,
+        requiresPasswordChange: true,
+        message: "You must change your password before accessing your account.",
+      });
+    }
+
+    /* ── 4. Sign JWT with role included ──────────────────────── */
     const userPayload = buildUserPayload(checkUser);
     if (checkUser.role === "seller") {
       const shop = await Shop.findOne({ sellerId: checkUser._id });
       userPayload.shopStatus = shop ? shop.status : "pending";
+      userPayload.verificationStatus = shop ? shop.verificationStatus : "pending";
     }
 
     const token = jwt.sign(userPayload, JWT_SECRET, {
       expiresIn: JWT_EXPIRES_IN,
     });
 
-    /* ── 4. Set HTTP-only cookie + respond ───────────────────── */
+    /* ── 5. Set HTTP-only cookie + respond ───────────────────── */
     res
       .cookie("token", token, {
         httpOnly: true,
@@ -366,6 +328,95 @@ const requireVerifiedSeller = async (req, res, next) => {
   }
 };
 
+/* ─────────────────────────────────────────────────────────────
+   CHANGE PASSWORD - FIRST TIME (Sellers registered by admin)
+   Forces sellers to change initial password before accessing account.
+───────────────────────────────────────────────────────────── */
+const changePasswordFirstTime = async (req, res) => {
+  try {
+    const { newPassword, confirmPassword } = req.body;
+    const userId = req.user?.id;
+
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized. Please log in.",
+      });
+    }
+
+    if (!newPassword || !confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "New password and confirmation are required.",
+      });
+    }
+
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "Passwords do not match.",
+      });
+    }
+
+    if (newPassword.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 8 characters long.",
+      });
+    }
+
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+      });
+    }
+
+    if (!user.requiresPasswordChange) {
+      return res.status(400).json({
+        success: false,
+        message: "Password change is not required for this account.",
+      });
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 12);
+    user.password = hashedPassword;
+    user.requiresPasswordChange = false;
+    await user.save();
+
+    const userPayload = buildUserPayload(user);
+    if (user.role === "seller") {
+      const shop = await Shop.findOne({ sellerId: user._id });
+      userPayload.shopStatus = shop ? shop.status : "pending";
+      userPayload.verificationStatus = shop ? shop.verificationStatus : "pending";
+    }
+
+    const token = jwt.sign(userPayload, JWT_SECRET, {
+      expiresIn: JWT_EXPIRES_IN,
+    });
+
+    res
+      .cookie("token", token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      })
+      .status(200)
+      .json({
+        success: true,
+        message: "Password changed successfully.",
+        user: userPayload,
+      });
+  } catch (e) {
+    console.error("[changePasswordFirstTime]", e);
+    res.status(500).json({
+      success: false,
+      message: "Failed to change password. Please try again.",
+    });
+  }
+};
+
 module.exports = {
   registerUser,
   loginUser,
@@ -373,4 +424,5 @@ module.exports = {
   authMiddleware,
   requireRole,
   requireVerifiedSeller,
+  changePasswordFirstTime,
 };

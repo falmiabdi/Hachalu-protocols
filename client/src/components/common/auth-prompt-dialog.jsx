@@ -2,9 +2,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Button } from "../ui/button";
 import { useNavigate } from "react-router-dom";
 import { ShieldAlert } from "lucide-react";
+import { useId } from "react";
 
 function AuthPromptDialog({ open, setOpen, message = "Please log in or register to unlock full marketplace features, manage your cart, and place orders." }) {
   const navigate = useNavigate();
+  const descriptionId = useId();
 
   const handleLogin = () => {
     setOpen(false);
@@ -18,7 +20,7 @@ function AuthPromptDialog({ open, setOpen, message = "Please log in or register 
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="sm:max-w-[420px] p-6 rounded-xl border border-gray-100 shadow-2xl bg-white/95 backdrop-blur-md">
+      <DialogContent className="sm:max-w-[420px] p-6 rounded-xl border border-gray-100 shadow-2xl bg-white/95 backdrop-blur-md" descriptionId={descriptionId}>
         <DialogHeader className="flex flex-col items-center justify-center text-center space-y-4">
           <div className="p-3 bg-primary/10 rounded-full text-primary animate-pulse">
             <ShieldAlert className="w-8 h-8" />
@@ -26,7 +28,7 @@ function AuthPromptDialog({ open, setOpen, message = "Please log in or register 
           <DialogTitle className="text-2xl font-bold tracking-tight text-gray-900">
             Account Required
           </DialogTitle>
-          <DialogDescription className="text-sm text-gray-500 max-w-xs leading-relaxed">
+          <DialogDescription id={descriptionId} className="text-sm text-gray-500 max-w-xs leading-relaxed">
             {message}
           </DialogDescription>
         </DialogHeader>

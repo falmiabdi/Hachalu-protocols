@@ -51,12 +51,25 @@ const ShopSchema = new mongoose.Schema(
     },
     verificationStatus: {
       type: String,
-      enum: ["pending", "verified", "rejected"],
+      enum: ["pending", "submitted", "verified", "rejected"],
       default: "pending",
     },
     rejectionReason: {
       type: String,
       default: "",
+    },
+    profileSubmittedDate: {
+      type: Date,
+      default: null,
+    },
+    verificationApprovedDate: {
+      type: Date,
+      default: null,
+    },
+    verifiedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
     },
   },
   {

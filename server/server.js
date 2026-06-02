@@ -107,4 +107,36 @@ app.use("/api/superadmin", superadminRouter);
 // All delivery endpoints live under /api/delivery/*
 app.use("/api/delivery", deliveryRouter);
 
-app.listen(PORT, () => console.log(`Server is now running on port ${PORT}`));
+// Start the server with robust error handling and automatic port fallback
+function startServer(port, maxAttempts = 5) {
+  const p = Number(port);
+  if (!Number.isFinite(p) || p <= 0) {
+    console.error(`Invalid port: ${port}`);
+    process.exit(1);
+  }
+
+  const attempt = (currentPort, remaining) => {
+    const srv = app
+      .listen(currentPort, () => console.log(`Server is now running on port ${currentPort}`))
+      .on("error", (err) => {
+        if (err && err.code === "EADDRINUSE") {
+          console.error(`Port ${currentPort} is already in use.`);
+          if (remaining > 0) {
+            const nextPort = currentPort + 1;
+            console.log(`Trying port ${nextPort} (${remaining - 1} attempts left)...`);
+            setTimeout(() => attempt(nextPort, remaining - 1), 200);
+          } else {
+            console.error(`All fallback port attempts exhausted. Exiting.`);
+            process.exit(1);
+          }
+        } else {
+          console.error("Server error:", err);
+          process.exit(1);
+        }
+      });
+  };
+
+  attempt(p, maxAttempts);
+}
+
+startServer(PORT, 10);

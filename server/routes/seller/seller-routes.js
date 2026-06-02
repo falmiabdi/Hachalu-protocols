@@ -11,6 +11,8 @@ const {
   getSellerDashboard,
   getSellerOrders,
   updateSubOrderStatus,
+  updateSellerProfileImage,
+  getSellerProfileDetails,
 } = require("../../controllers/seller/shop-controller");
 const {
   uploadProductImage,
@@ -57,6 +59,20 @@ router.post(
   upload.single("my_file"),
   uploadShopImage
 );
+
+/*
+ * GET /api/seller/profile-details
+ * Fetch the seller's profile information including logo and profileImage
+ * from the User model's sellerInfo.
+ */
+router.get("/profile-details", getSellerProfileDetails);
+
+/*
+ * PUT /api/seller/profile-image
+ * Update the seller's profile image and logo in the User model.
+ * Body: { profileImage: "url", logo: "url" }
+ */
+router.put("/profile-image", updateSellerProfileImage);
 
 /* ── DASHBOARD & ANALYTICS ─────────────────────────────────── */
 

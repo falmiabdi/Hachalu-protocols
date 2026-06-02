@@ -4,17 +4,17 @@ const {
   loginUser,
   logoutUser,
   authMiddleware,
+  changePasswordFirstTime,
 } = require("../../controllers/auth/auth-controller");
 
 const router = express.Router();
 
 /*
  * POST /api/auth/register
- * Multi-role registration. Body fields:
+ * Multi-role registration for users and delivery agents (not sellers).
+ * Body fields:
  *   Required: userName, email, password
- *   Optional: role (default: 'user'), businessName, phone,
- *             location, sellerCategory, vehicleType,
- *             licenseNumber, language
+ *   Optional: role (default: 'user'), vehicleType, licenseNumber, language
  */
 router.post("/register", registerUser);
 
@@ -31,6 +31,14 @@ router.post("/login", loginUser);
  */
 router.post("/logout", logoutUser);
 
+/*
+ * POST /api/auth/change-password-first-time
+ * First-time password change for sellers registered by admin.
+ * Requires: requiresPasswordChange === true in user account
+ * Body: { newPassword, confirmPassword }
+ */
+router.post("/change-password-first-time", authMiddleware, changePasswordFirstTime);
+
 const Shop = require("../../models/Shop");
 
 /*
@@ -43,6 +51,7 @@ router.get("/check-auth", authMiddleware, async (req, res) => {
   if (req.user.role === "seller") {
     const shop = await Shop.findOne({ sellerId: req.user.id });
     userPayload.shopStatus = shop ? shop.status : "pending";
+    userPayload.verificationStatus = shop ? shop.verificationStatus : "pending";
   }
   res.status(200).json({
     success: true,

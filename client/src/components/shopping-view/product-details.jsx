@@ -1,121 +1,288 @@
-import { StarIcon } from "lucide-react";
-import { Avatar, AvatarFallback } from "../ui/avatar";
-import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "../ui/dialog";
-import { Separator } from "../ui/separator";
-import { Input } from "../ui/input";
-import { useDispatch, useSelector } from "react-redux";
-import { addToCart, fetchCartItems } from "@/store/shop/cart-slice";
-import { useToast } from "../ui/use-toast";
-import { setProductDetails } from "@/store/shop/products-slice";
-import { Label } from "../ui/label";
-import StarRatingComponent from "../common/star-rating";
-import { useEffect, useState } from "react";
-import { addReview, getReviews } from "@/store/shop/review-slice";
+import { useState, useEffect } from "react";
+import { useParams } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CheckCircle2, Loader, MessageCircle, ShoppingCart, Trash2, Settings, ExternalLink, Mail, Send } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Separator } from "@/components/ui/separator";
+import { Input } from "@/components/ui/input";
+import { textarea } from "framer-motion";
+import axios from "axios";
+import { useId } from "react";
 
-function ProductDetailsDialog({ open, setOpen, productDetails }) {
-  const [reviewMsg, setReviewMsg] = useState("");
-  const [rating, setRating] = useState(0);
-  const dispatch = useDispatch();
-  const { user } = useSelector((state) => state.auth);
-  const { cartItems } = useSelector((state) => state.shopCart);
-  const { reviews } = useSelector((state) => state.shopReview);
+function ProductDetails() {
+  const { productId } = useParams();
+  const [productDetails, setProductDetails] = useState(null);
+  const [relatedProducts, setRelatedProducts] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [cartQuantity, setCartQuantity] = useState(1);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
-  const { toast } = useToast();
+  const descriptionId = useId();
 
-  function handleRatingChange(getRating) {
-    console.log(getRating, "getRating");
-
-    setRating(getRating);
-  }
-
-  function handleAddToCart(getCurrentProductId, getTotalStock) {
-    let getCartItems = cartItems.items || [];
-
-    if (getCartItems.length) {
-      const indexOfCurrentItem = getCartItems.findIndex(
-        (item) => item.productId === getCurrentProductId
-      );
-      if (indexOfCurrentItem > -1) {
-        const getQuantity = getCartItems[indexOfCurrentItem].quantity;
-        if (getQuantity + 1 > getTotalStock) {
-          toast({
-            title: `Only ${getQuantity} quantity can be added for this item`,
-            variant: "destructive",
-          });
-
-          return;
-        }
-      }
-    }
-    dispatch(
-      addToCart({
-        userId: user?.id,
-        productId: getCurrentProductId,
-        quantity: 1,
-      })
-    ).then((data) => {
-      if (data?.payload?.success) {
-        dispatch(fetchCartItems(user?.id));
-        toast({
-          title: "Product is added to cart",
-        });
-      }
-    });
-  }
-
-  function handleDialogClose() {
-    setOpen(false);
-    dispatch(setProductDetails());
-    setRating(0);
-    setReviewMsg("");
-  }
-
-  function handleAddReview() {
-    dispatch(
-      addReview({
-        productId: productDetails?._id,
-        userId: user?.id,
-        userName: user?.userName,
-        reviewMessage: reviewMsg,
-        reviewValue: rating,
-      })
-    ).then((data) => {
-      if (data.payload.success) {
-        setRating(0);
-        setReviewMsg("");
-        dispatch(getReviews(productDetails?._id));
-        toast({
-          title: "Review added successfully!",
-        });
-      }
-    });
-  }
-
+  /* ─────────────────────────────────────────────────────────────
+   FETCH PRODUCT DETAILS
+   ───────────────────────────────────────────────────────────── */
   useEffect(() => {
-    if (productDetails !== null) dispatch(getReviews(productDetails?._id));
-  }, [productDetails]);
+    const fetchProductDetails = async () => {
+      setIsLoading(true);
+      try {
+        const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/products/${productId}`, {
+          withCredentials: true,
+        });
 
-  console.log(reviews, "reviews");
+        if (res.data?.success) {
+          setProductDetails(res.data.product);
+          // Fetch related products (same category, excluding current product)
+          const relatedRes = await axios.get(
+            `${import.meta.env.VITE_API_URL}/api/products?category=${productDetails.category}&limit=4`,
+            {
+              withCredentials: true,
+            }
+          );
+          if (relatedRes.data?.success) {
+            setRelatedProducts(
+              relatedRes.data.products.filter((p) => p._id !== productId)
+            );
+          }
+        } else {
+          setError(res.data?.message || "Failed to fetch product details");
+        }
+      } catch (e) {
+        console.error("[ProductDetails]", e);
+        setError("An error occurred while fetching product details");
+      } finally {
+        setIsLoading(false);
+      }
+    };
 
-  const averageReview =
-    reviews && reviews.length > 0
-      ? reviews.reduce((sum, reviewItem) => sum + reviewItem.reviewValue, 0) /
-        reviews.length
-      : 0;
+    if (productId) {
+      fetchProductDetails();
+    }
+  }, [productId]);
+
+  /* ─────────────────────────────────────────────────────────────
+   ADD TO CART
+   ───────────────────────────────────────────────────────────── */
+  const handleAddToCart = async () => {
+    if (!productDetails) return;
+
+    setIsLoading(true);
+    try {
+      const res = await axios.post(
+        `${import.meta.env.VITE_API_URL}/api/cart`,
+        {
+          productId: productDetails._id,
+          quantity: cartQuantity,
+        },
+        {
+          withCredentials: true,
+        }
+      );
+
+      if (res.data?.success) {
+        setSuccess("Product added to cart");
+        setCartQuantity(1);
+        setOpen(false);
+      } else {
+        setError(res.data?.message || "Failed to add product to cart");
+      }
+    } catch (e) {
+      console.error("[ProductDetails] Add to Cart Error:", e);
+      setError("An error occurred while adding to cart");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  /* ─────────────────────────────────────────────────────────────
+   HANDLERS
+   ───────────────────────────────────────────────────────────── */
+  const handleDialogClose = () => {
+    setOpen(false);
+    setCartQuantity(1);
+  };
+
+  /* ─────────────────────────────────────────────────────────────
+   RENDER
+   ───────────────────────────────────────────────────────────── */
+  if (isLoading && !productDetails) {
+    return (
+      <div className="text-center py-12">
+        <Loader className="h-8 w-8" />
+        <p className="mt-4">Loading product details...</p>
+      </div>
+    );
+  }
+
+  if (!productDetails) {
+    return (
+      <div className="text-center py-12">
+        <p>Product not found</p>
+      </div>
+    );
+  }
 
   return (
+    <div className="space-y-6">
+      {/* Product Image */}
+      <div className="relative aspect-w-1 aspect-h-1 w-full overflow-hidden rounded-lg bg-gray-50">
+        <img
+          src={productDetails.image}
+          alt={productDetails.title}
+          className="h-full w-full object-cover object-center"
+        />
+      </div>
+
+      {/* Product Info */}
+      <div className="space-y-6">
+        <div className="space-y-3">
+          <h1 className="text-3xl font-extrabold">{productDetails.title}</h1>
+          <p className="text-muted-foreground text-2xl">
+            {productDetails.description}
+          </p>
+        </div>
+
+        <div className="flex items-center justify-between">
+          <p className="text-2xl font-bold">
+            ${((productDetails.price - (productDetails.price * productDetails.discount) / 100) / 100).toFixed(2)}
+          </p>
+          <Button
+            onClick={handleAddToCart}
+            disabled={isLoading}
+            className="btn-primary"
+          >
+            {isLoading ? "Adding..." : "Add to Cart"}
+          </Button>
+        </div>
+
+        <div className="space-y-4">
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2 text-sm text-gray-500">
+              <MessageCircle className="h-4 w-4" />
+              <span>{productDetails.rating} ({productDetails.totalRatings} reviews)</span>
+            </div>
+            <div className="flex items-center gap-2 text-sm text-gray-500">
+              <ShoppingCart className="h-4 w-4" />
+              <span>{productDetails.sold} sold</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <div className="flex-1 space-y-2">
+              <div className="flex items-center gap-2">
+                <Settings className="h-4 w-4" />
+                <span className="font-medium">Category:</span>
+                <span>{productDetails.category}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <ExternalLink className="h-4 w-4" />
+                <span className="font-medium">SKU:</span>
+                <span>{productDetails.sku}</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Send className="h-4 w-4" />
+              <a
+                href={`https://wa.me/${process.env.VITE_WHATSAPP_NUMBER}?text=Hello,%20I%20am%20interested%20in%20${encodeURIComponent(
+                  productDetails.title
+                )}%20from%20SuitGebeya.%20Can%20you%20provide%20more%20details?`}
+                className="underline"
+                target="_blank"
+                rel="noreferrer"
+              >
+                WhatsApp Inquiry
+              </a>
+            </div>
+          </div>
+        </div>
+
+        {/* Quantity Selector */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium">Quantity</span>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                onClick={() => setCartQuantity((prev) => Math.max(1, prev - 1))}
+                disabled={cartQuantity <= 1}
+                className="w-10 h-10"
+              >
+                <Settings className="h-4 w-4" />
+              </Button>
+              <Input
+                type="number"
+                value={cartQuantity}
+                onChange={(e) => setCartQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+                className="w-16 text-center"
+                min="1"
+                step="1"
+              />
+              <Button
+                variant="ghost"
+                onClick={() => setCartQuantity((prev) => prev + 1)}
+                className="w-10 h-10"
+              >
+                <Settings className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+          <p className="text-xs text-gray-500">
+            Maximum {productDetails.stock} available
+          </p>
+        </div>
+      </div>
+
+      {/* Related Products */}
+      <div className="space-y-4">
+        <h2 className="text-xl font-bold text-[#171e2b]">You May Also Like</h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {relatedProducts.map((product) => (
+            <Card key={product._id} className="border border-gray-100 hover:border-primary transition-colors">
+              <CardContent className="p-4">
+                <div className="aspect-w-1 aspect-h-1 w-full overflow-hidden rounded-lg bg-gray-50">
+                  <img
+                    src={product.image}
+                    alt={product.title}
+                    className="h-full w-full object-cover object-center"
+                  />
+                </div>
+                <div className="pt-4">
+                  <h3 className="text-lg font-semibold">{product.title}</h3>
+                  <p className="text-muted-foreground mt-1">
+                    {product.description}
+                  </p>
+                  <div className="mt-2 flex items-center justify-between">
+                    <p className="font-bold">
+                      ${((product.price - (product.price * product.discount) / 100) / 100).toFixed(2)}
+                    </p>
+                    <Button
+                      onClick={() => {
+                        setCartQuantity(1);
+                        setOpen(true);
+                      }}
+                      variant="outline"
+                      className="btn-outline"
+                    >
+                      Quick View
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </div>
+    </div>
+
+    {/* Dialog */}
     <Dialog open={open} onOpenChange={handleDialogClose}>
-      <DialogContent className="grid grid-cols-2 gap-8 sm:p-12 max-w-[90vw] sm:max-w-[80vw] lg:max-w-[70vw]">
+      <DialogContent className="grid grid-cols-2 gap-8 sm:p-12 max-w-[90vw] sm:max-w-[80vw] lg:max-w-[70vw]" descriptionId={descriptionId}>
         <DialogHeader className="sr-only">
           <DialogTitle>Product Details</DialogTitle>
-          <DialogDescription>
+          <DialogDescription id={descriptionId}>
             View detailed information about the selected product.
           </DialogDescription>
         </DialogHeader>
@@ -136,199 +303,98 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
             </p>
           </div>
           <div className="flex items-center justify-between">
-            <p
-              className={`text-3xl font-bold text-primary ${
-                productDetails?.salePrice > 0 ? "line-through" : ""
-              }`}
-            >
-              ${productDetails?.price}
+            <p className="text-2xl font-bold">
+              ${((productDetails?.price - (productDetails?.price * productDetails?.discount) / 100) / 100).toFixed(2)}
             </p>
-            {productDetails?.salePrice > 0 ? (
-              <p className="text-2xl font-bold text-muted-foreground">
-                ${productDetails?.salePrice}
-              </p>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-2 py-3">
-            <div className="flex items-center gap-0.5">
-              <StarRatingComponent rating={averageReview} />
-            </div>
-            <span className="text-muted-foreground">
-              ({averageReview.toFixed(2)})
-            </span>
+            <Button
+              onClick={handleAddToCart}
+              disabled={isLoading}
+              className="btn-primary"
+            >
+              {isLoading ? "Adding..." : "Add to Cart"}
+            </Button>
           </div>
 
-          {/* Seller / Store Branding Info */}
-          {productDetails?.seller && (
-            <div className="py-4 p-4 border border-orange-100 rounded-xl bg-orange-50/30 space-y-2.5">
-              <h3 className="font-extrabold text-sm text-orange-800 uppercase tracking-wider flex items-center gap-1.5">
-                🏪 Tailoring Vendor Information
-              </h3>
-              <div className="text-xs text-slate-700 space-y-1.5">
-                <p className="font-semibold text-sm text-slate-900">
-                  {productDetails.seller.shopName}
-                </p>
-                {productDetails.seller.description && (
-                  <p className="text-slate-500 italic">
-                    "{productDetails.seller.description}"
-                  </p>
-                )}
-                {productDetails.seller.location && (
-                  <p className="flex items-center gap-1">
-                    <span className="font-bold">📍 Fitting Location:</span>{" "}
-                    {productDetails.seller.location.city}, {productDetails.seller.location.address}
-                  </p>
-                )}
-                {productDetails.seller.phone && (
-                  <p className="flex items-center gap-1">
-                    <span className="font-bold">📞 Phone:</span>{" "}
-                    {productDetails.seller.phone}
-                  </p>
-                )}
-                
-                {/* Social media contact links */}
-                {(productDetails.seller.socialLinks?.telegram || 
-                  productDetails.seller.socialLinks?.whatsapp || 
-                  productDetails.seller.socialLinks?.facebook) && (
-                  <div className="flex items-center gap-3 py-1">
-                    <span className="font-bold">💬 Connect:</span>
-                    {productDetails.seller.socialLinks?.telegram && (
-                      <a 
-                        href={`https://t.me/${productDetails.seller.socialLinks.telegram}`} 
-                        target="_blank" 
-                        rel="noreferrer"
-                        className="text-sky-600 hover:underline font-semibold"
-                      >
-                        Telegram
-                      </a>
-                    )}
-                    {productDetails.seller.socialLinks?.whatsapp && (
-                      <a 
-                        href={`https://wa.me/${productDetails.seller.socialLinks.whatsapp}`} 
-                        target="_blank" 
-                        rel="noreferrer"
-                        className="text-emerald-600 hover:underline font-semibold"
-                      >
-                        WhatsApp
-                      </a>
-                    )}
-                    {productDetails.seller.socialLinks?.facebook && (
-                      <a 
-                        href={`https://${productDetails.seller.socialLinks.facebook}`} 
-                        target="_blank" 
-                        rel="noreferrer"
-                        className="text-blue-600 hover:underline font-semibold"
-                      >
-                        Facebook
-                      </a>
-                    )}
-                  </div>
-                )}
+          <div className="space-y-4">
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2 text-sm text-gray-500">
+                <MessageCircle className="h-4 w-4" />
+                <span>{productDetails?.rating} ({productDetails?.totalRatings} reviews)</span>
+              </div>
+              <div className="flex items-center gap-2 text-sm text-gray-500">
+                <ShoppingCart className="h-4 w-4" />
+                <span>{productDetails?.sold} sold</span>
               </div>
             </div>
-          )}
 
-          {/* Delivery & Logistics Details */}
-          {productDetails?.deliveryOptions && (
-            <div className="py-4 p-4 border border-slate-100 rounded-xl bg-slate-50/50 space-y-2">
-              <h3 className="font-bold text-xs text-slate-500 uppercase tracking-wider">
-                📦 Shipping & Fitting Logistics
-              </h3>
-              <div className="text-xs text-slate-700 space-y-1">
-                <p>
-                  <span className="font-bold">Estimated Delivery:</span>{" "}
-                  {productDetails.deliveryOptions.estimatedDays || 3} business days
-                </p>
-                <p>
-                  <span className="font-bold">Delivery Cost:</span>{" "}
-                  {productDetails.deliveryOptions.deliveryFee > 0 
-                    ? `$${productDetails.deliveryOptions.deliveryFee}` 
-                    : "Free Fitting Room Delivery"}
-                </p>
-                <p>
-                  <span className="font-bold">Local Pickup:</span>{" "}
-                  {productDetails.deliveryOptions.pickupAvailable 
-                    ? "Available at tailors showroom" 
-                    : "Not available for direct pickup"}
-                </p>
+            <div className="flex items-center gap-4">
+              <div className="flex-1 space-y-2">
+                <div className="flex items-center gap-2">
+                  <Settings className="h-4 w-4" />
+                  <span className="font-medium">Category:</span>
+                  <span>{productDetails?.category}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <ExternalLink className="h-4 w-4" />
+                  <span className="font-medium">SKU:</span>
+                  <span>{productDetails?.sku}</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Send className="h-4 w-4" />
+                <a
+                  href={`https://wa.me/${process.env.VITE_WHATSAPP_NUMBER}?text=Hello,%20I%20am%20interested%20in%20${encodeURIComponent(
+                    productDetails?.title
+                  )}%20from%20SuitGebeya.%20Can%20you%20provide%20more%20details?`}
+                  className="underline"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  WhatsApp Inquiry
+                </a>
               </div>
             </div>
-          )}
-
-          <div className="py-5">
-            {productDetails?.totalStock === 0 ? (
-              <Button className="w-full opacity-60 cursor-not-allowed">
-                Out of Stock
-              </Button>
-            ) : (
-              <Button
-                className="w-full"
-                onClick={() =>
-                  handleAddToCart(
-                    productDetails?._id,
-                    productDetails?.totalStock
-                  )
-                }
-              >
-                Add to Cart
-              </Button>
-            )}
           </div>
-          <Separator />
-          <div className="max-h-[300px] overflow-auto">
-            <h2 className="text-xl font-bold mb-4">Reviews</h2>
-            <div className="grid gap-6">
-              {reviews && reviews.length > 0 ? (
-                reviews.map((reviewItem) => (
-                  <div className="flex gap-4">
-                    <Avatar className="w-10 h-10 border">
-                      <AvatarFallback>
-                        {reviewItem?.userName[0].toUpperCase()}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div className="grid gap-1">
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-bold">{reviewItem?.userName}</h3>
-                      </div>
-                      <div className="flex items-center gap-0.5">
-                        <StarRatingComponent rating={reviewItem?.reviewValue} />
-                      </div>
-                      <p className="text-muted-foreground">
-                        {reviewItem.reviewMessage}
-                      </p>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <h1>No Reviews</h1>
-              )}
-            </div>
-            <div className="py-6 flex-col flex gap-2">
-              <Label>Write a review</Label>
-              <div className="flex gap-1">
-                <StarRatingComponent
-                  rating={rating}
-                  handleRatingChange={handleRatingChange}
+
+          {/* Quantity Selector */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium">Quantity</span>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="ghost"
+                  onClick={() => setCartQuantity((prev) => Math.max(1, prev - 1))}
+                  disabled={cartQuantity <= 1}
+                  className="w-10 h-10"
+                >
+                  <Settings className="h-4 w-4" />
+                </Button>
+                <Input
+                  type="number"
+                  value={cartQuantity}
+                  onChange={(e) => setCartQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+                  className="w-16 text-center"
+                  min="1"
+                  step="1"
                 />
+                <Button
+                  variant="ghost"
+                  onClick={() => setCartQuantity((prev) => prev + 1)}
+                  className="w-10 h-10"
+                >
+                  <Settings className="h-4 w-4" />
+                </Button>
               </div>
-              <Input
-                name="reviewMsg"
-                value={reviewMsg}
-                onChange={(event) => setReviewMsg(event.target.value)}
-                placeholder="Write a review..."
-              />
-              <Button
-                onClick={handleAddReview}
-                disabled={reviewMsg.trim() === ""}
-              >
-                Submit
-              </Button>
             </div>
+            <p className="text-xs text-gray-500">
+              Maximum {productDetails?.stock} available
+            </p>
           </div>
         </div>
-      </DialogContent>
+      </div>
+      
     </Dialog>
   );
 }
 
-export default ProductDetailsDialog;
+export default ProductDetails;

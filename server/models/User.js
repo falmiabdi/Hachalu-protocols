@@ -42,6 +42,12 @@ const UserSchema = new mongoose.Schema(
       default: "user",
     },
 
+    /* ── Password Change Flag (for first-time sellers) ─────────── */
+    requiresPasswordChange: {
+      type: Boolean,
+      default: false,
+    },
+
     /* ── Seller Profile (role === 'seller') ─────────────────── */
     sellerInfo: {
       businessName: { type: String, trim: true },
@@ -57,6 +63,10 @@ const UserSchema = new mongoose.Schema(
       },
       /* Category key from the platform's 100 categories list */
       sellerCategory: { type: String },
+      /* Seller's business logo (Cloudinary URL) */
+      logo: { type: String, default: "" },
+      /* Seller's profile image (Cloudinary URL) */
+      profileImage: { type: String, default: "" },
       /* Approved by admin/superadmin */
       isVerified: { type: Boolean, default: false },
       /* Aggregate rating from buyer reviews */

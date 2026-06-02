@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchShopProfile, updateShopProfile } from "@/store/seller/shop-slice";
 import { checkAuth } from "@/store/auth-slice";
-import { Store, Save, Phone, MapPin, Info, Send, MessageCircle, Facebook, Image as ImageIcon } from "lucide-react";
+import { Store, Save, Phone, MapPin, Info, Send, MessageCircle, Facebook, Image as ImageIcon, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -84,15 +84,6 @@ function SellerShopProfile() {
       toast({
         title: "Missing Required Fields",
         description: "Please fill out Shop Name, Phone, Description, Region, City, and Address to publish your shop profile.",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    if (!logoUrl || !bannerUrl) {
-      toast({
-        title: "Branding Missing",
-        description: "A premium shop requires both a Logo and a Banner image. Please upload them before saving.",
         variant: "destructive",
       });
       return;
@@ -223,16 +214,17 @@ function SellerShopProfile() {
                       alt="Shop Logo" 
                       className="w-16 h-16 rounded-xl object-cover border shadow-sm bg-white" 
                     />
-                    <div className="text-xs">
+                    <div className="flex-1 text-xs">
                       <span className="text-emerald-600 font-bold block">✓ Logo Configured</span>
-                      <button 
-                        type="button" 
-                        onClick={() => setLogoUrl("")}
-                        className="text-red-500 font-semibold hover:underline mt-1 block"
-                      >
-                        Remove logo
-                      </button>
                     </div>
+                    <button 
+                      type="button" 
+                      onClick={() => setLogoUrl("")}
+                      className="text-red-500 hover:text-red-700 hover:bg-red-50 p-2 rounded-lg transition"
+                      title="Remove logo"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
                   </div>
                 )}
                 {!logoUrl && (
@@ -255,21 +247,22 @@ function SellerShopProfile() {
                 </Label>
                 {bannerUrl && (
                   <div className="mt-2 p-3 border border-gray-100 rounded-xl bg-gray-50/50">
+                    <div className="flex items-center gap-2 mb-2">
+                      <span className="text-emerald-600 text-xs font-bold flex-1">✓ Banner Configured</span>
+                      <button 
+                        type="button" 
+                        onClick={() => setBannerUrl("")}
+                        className="text-red-500 hover:text-red-700 hover:bg-red-50 p-2 rounded-lg transition"
+                        title="Remove banner"
+                      >
+                        <X className="w-5 h-5" />
+                      </button>
+                    </div>
                     <img 
                       src={bannerUrl} 
                       alt="Shop Banner" 
                       className="w-full h-24 rounded-lg object-cover border shadow-sm bg-white" 
                     />
-                    <div className="flex justify-between items-center mt-2">
-                      <span className="text-emerald-600 text-xs font-bold">✓ Banner Configured</span>
-                      <button 
-                        type="button" 
-                        onClick={() => setBannerUrl("")}
-                        className="text-red-500 text-xs font-semibold hover:underline"
-                      >
-                        Remove banner
-                      </button>
-                    </div>
                   </div>
                 )}
                 {!bannerUrl && (

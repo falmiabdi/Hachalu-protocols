@@ -1,6 +1,7 @@
 const Shop = require("../../models/Shop");
 const Product = require("../../models/Product");
 const Order = require("../../models/Order");
+const User = require("../../models/User");
 const { imageUploadUtil } = require("../../helpers/cloudinary");
 
 /* ─────────────────────────────────────────────────────────────
@@ -90,10 +91,9 @@ const updateShopProfile = async (req, res) => {
     }
 
     // Auto-activate shop status once essential profile info is completely populated
+    // Logo and banner are now optional for activation
     if (
       shop.shopName &&
-      shop.logo &&
-      shop.banner &&
       shop.phone &&
       shop.description &&
       shop.location &&
@@ -102,12 +102,18 @@ const updateShopProfile = async (req, res) => {
       shop.location.address
     ) {
       shop.status = "active";
+
+      // Auto-set verificationStatus to "submitted" if still "pending"
+      if (shop.verificationStatus === "pending") {
+        shop.verificationStatus = "submitted";
+        shop.profileSubmittedDate = new Date();
+      }
     }
 
     await shop.save();
     res.status(200).json({
       success: true,
-      message: "Shop profile updated.",
+      message: shop.verificationStatus === "submitted" ? "Profile submitted for admin review." : "Shop profile updated.",
       data: shop,
     });
   } catch (e) {
@@ -348,6 +354,95 @@ const updateSubOrderStatus = async (req, res) => {
   }
 };
 
+/* ─────────────────────────────────────────────────────────────
+   UPDATE SELLER PROFILE IMAGE/LOGO
+   Updates the seller's profile image and logo in the User model.
+   These fields are separate from the Shop model assets.
+   Expects a JSON body with profileImage and/or logo (Cloudinary URLs).
+───────────────────────────────────────────────────────────── */
+const updateSellerProfileImage = async (req, res) => {
+  try {
+    const { profileImage, logo } = req.body;
+
+    // Find and update the seller's user profile
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+      });
+    }
+
+    if (user.role !== "seller") {
+      return res.status(403).json({
+        success: false,
+        message: "Only sellers can update their profile image.",
+      });
+    }
+
+    // Update sellerInfo fields
+    if (profileImage !== undefined) {
+      user.sellerInfo.profileImage = profileImage;
+    }
+    if (logo !== undefined) {
+      user.sellerInfo.logo = logo;
+    }
+
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: "Seller profile images updated successfully.",
+      data: {
+        profileImage: user.sellerInfo.profileImage,
+        logo: user.sellerInfo.logo,
+      },
+    });
+  } catch (e) {
+    console.error("[updateSellerProfileImage]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+/* ─────────────────────────────────────────────────────────────
+   GET SELLER PROFILE DETAILS
+   Fetches the seller's profile information from the User model,
+   including profileImage and logo stored in sellerInfo.
+───────────────────────────────────────────────────────────── */
+const getSellerProfileDetails = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select(
+      "userName email role sellerInfo"
+    );
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+      });
+    }
+
+    if (user.role !== "seller") {
+      return res.status(403).json({
+        success: false,
+        message: "Only sellers can access this endpoint.",
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        userName: user.userName,
+        email: user.email,
+        sellerInfo: user.sellerInfo,
+      },
+    });
+  } catch (e) {
+    console.error("[getSellerProfileDetails]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
 module.exports = {
   getShopProfile,
   updateShopProfile,
@@ -355,4 +450,6 @@ module.exports = {
   getSellerDashboard,
   getSellerOrders,
   updateSubOrderStatus,
+  updateSellerProfileImage,
+  getSellerProfileDetails,
 };

@@ -1,7 +1,5 @@
-import React, { useState, useEffect } from "react";
 import { Store, UserPlus, Check, Ban } from "lucide-react";
-import { useDispatch } from "react-redux";
-import { registerUser } from "@/store/auth-slice";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -12,35 +10,42 @@ import axios from "axios";
 
 function AdminSellers() {
   const [openRegisterSheet, setOpenRegisterSheet] = useState(false);
-  const dispatch = useDispatch();
   const { toast } = useToast();
   const [businessName, setBusinessName] = useState("");
   const [sellerEmail, setSellerEmail] = useState("");
-  const [sellerPassword, setSellerPassword] = useState("");
   const [isCreating, setIsCreating] = useState(false);
 
   const handleCreateSeller = async () => {
-    if (!businessName || !sellerEmail || !sellerPassword) {
-      toast({ title: "All fields are required", variant: "destructive" });
+    if (!businessName || !sellerEmail) {
+      toast({ title: "Business name and email are required", variant: "destructive" });
       return;
     }
+
     try {
       setIsCreating(true);
-      await dispatch(registerUser({
-        userName: businessName,
-        email: sellerEmail,
-        password: sellerPassword,
-        role: "seller",
-        businessName,
-      })).unwrap();
-      toast({ title: "Seller account created successfully" });
-      setOpenRegisterSheet(false);
-      setBusinessName("");
-      setSellerEmail("");
-      setSellerPassword("");
-      fetchShops();
+      const response = await axios.post(
+        `${import.meta.env.VITE_API_URL}/api/admin/sellers/register`,
+        {
+          name: businessName,
+          email: sellerEmail,
+        },
+        {
+          withCredentials: true,
+        }
+      );
+
+      if (response.data?.success) {
+        toast({ title: "Seller account created successfully" });
+        setOpenRegisterSheet(false);
+        setBusinessName("");
+        setSellerEmail("");
+        fetchShops();
+      } else {
+        toast({ title: response.data?.message || "Seller registration failed", variant: "destructive" });
+      }
     } catch (err) {
-      toast({ title: err?.message || "Seller registration failed", variant: "destructive" });
+      console.error("[AdminSellers] register seller", err);
+      toast({ title: err?.response?.data?.message || "Seller registration failed", variant: "destructive" });
     } finally {
       setIsCreating(false);
     }
@@ -155,7 +160,7 @@ function AdminSellers() {
               </CardContent>
             </Card>
           ))
-        )}
+        )}  
       </div>
 
       <Sheet open={openRegisterSheet} onOpenChange={setOpenRegisterSheet}>
@@ -171,10 +176,6 @@ function AdminSellers() {
             <div className="space-y-2">
               <Label>Email</Label>
               <Input type="email" placeholder="Enter email address" value={sellerEmail} onChange={(e) => setSellerEmail(e.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <Label>Initial Password</Label>
-              <Input type="password" placeholder="Create temporary password" value={sellerPassword} onChange={(e) => setSellerPassword(e.target.value)} />
             </div>
             <Button
               className="w-full bg-[#171e2b] text-white"

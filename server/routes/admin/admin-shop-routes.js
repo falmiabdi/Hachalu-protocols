@@ -1,9 +1,68 @@
 const express = require("express");
-const { getAllShops, updateShopStatus } = require("../../controllers/admin/admin-shop-controller");
+const { authMiddleware, requireRole } = require("../../controllers/auth/auth-controller");
+const {
+  getAllShops,
+  updateShopStatus,
+  verifyShop,
+  rejectShop,
+  getPendingShops,
+} = require("../../controllers/admin/admin-shop-controller");
+const { registerSeller, getAllSellers } = require("../../controllers/admin/seller-registration-controller");
 
 const router = express.Router();
 
+/* Apply auth middleware to all admin routes */
+router.use(authMiddleware, requireRole("admin"));
+
+/* ── SHOP MANAGEMENT ──────────────────────────────────────────── */
+
+/*
+ * GET /api/admin/shops
+ * Returns all shops with seller info.
+ */
 router.get("/shops", getAllShops);
+
+/*
+ * GET /api/admin/shops/pending
+ * Returns shops pending verification.
+ */
+router.get("/shops/pending", getPendingShops);
+
+/*
+ * PUT /api/admin/shops/:shopId/status
+ * Updates shop operational status (active/inactive/suspended).
+ */
 router.put("/shops/:shopId/status", updateShopStatus);
+
+/*
+ * PUT /api/admin/shops/:shopId/verify
+ * Approves a shop for operation.
+ * Sets verificationStatus to "verified".
+ */
+router.put("/shops/:shopId/verify", verifyShop);
+
+/*
+ * PUT /api/admin/shops/:shopId/reject
+ * Rejects a shop submission with reason.
+ * Sets verificationStatus to "rejected".
+ * Body: { rejectionReason: "..." }
+ */
+router.put("/shops/:shopId/reject", rejectShop);
+
+/* ── SELLER REGISTRATION ─────────────────────────────────────── */
+
+/*
+ * POST /api/admin/sellers/register
+ * Admin registers a new seller.
+ * Body: { email, name, phone, region?, city? }
+ * Returns: User ID, Shop ID, email sent confirmation
+ */
+router.post("/sellers/register", registerSeller);
+
+/*
+ * GET /api/admin/sellers
+ * Returns all registered sellers with their shop info.
+ */
+router.get("/sellers", getAllSellers);
 
 module.exports = router;

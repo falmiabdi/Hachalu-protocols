@@ -58,9 +58,36 @@ function CheckAuth({ isAuthenticated, user, children }) {
   if (isAuthenticated) {
     const role = user?.role;
 
-    // Redirect seller with pending shop to complete profile at /seller/shop
-    if (role === "seller" && user?.shopStatus === "pending") {
-      if (location.pathname !== "/seller/shop") {
+    // Seller-specific checks
+    if (role === "seller") {
+      // Force password change on first login
+      if (user?.requiresPasswordChange) {
+        if (location.pathname !== "/seller/change-password") {
+          return <Navigate to="/seller/change-password" />;
+        }
+      }
+
+      // Redirect to password change if requiresPasswordChange is set
+      if (location.pathname === "/seller/change-password" && !user?.requiresPasswordChange) {
+        return <Navigate to="/seller/dashboard" />;
+      }
+
+      // Force shop profile completion for unverified sellers
+      const verificationStatus = user?.verificationStatus;
+      if (verificationStatus === "pending" && location.pathname !== "/seller/shop") {
+        return <Navigate to="/seller/shop" />;
+      }
+
+      // Allow rejected sellers to edit and resubmit
+      if (verificationStatus === "rejected" && location.pathname !== "/seller/shop") {
+        // Allow dashboard view but redirect products to shop page
+        if (location.pathname.includes("/seller/products")) {
+          return <Navigate to="/seller/shop" />;
+        }
+      }
+
+      // Block unverified sellers from uploading products
+      if (verificationStatus !== "verified" && location.pathname.includes("/seller/products")) {
         return <Navigate to="/seller/shop" />;
       }
     }
@@ -71,7 +98,7 @@ function CheckAuth({ isAuthenticated, user, children }) {
     }
 
     // Admin route protection
-    if (location.pathname.includes("/admin") && role !== "admin") {
+    if (location.pathname.includes("/admin") && role !== "admin" && role !== "superadmin") {
       return <Navigate to="/unauth-page" />;
     }
 
