@@ -1,6 +1,3 @@
-const dns = require("dns");
-dns.setServers(["8.8.8.8", "8.8.4.4"]);
-
 const dotenv = require("dotenv");
 dotenv.config();
 const express = require("express");
@@ -19,22 +16,17 @@ const shopOrderRouter = require("./routes/shop/order-routes");
 const shopSearchRouter = require("./routes/shop/search-routes");
 const shopReviewRouter = require("./routes/shop/review-routes");
 const commonFeatureRouter = require("./routes/common/feature-routes");
-
 /* ── New Multi-Vendor Routes ──────────────────────────────── */
 const sellerRouter = require("./routes/seller/seller-routes");
 const superadminRouter = require("./routes/superadmin/superadmin-routes");
 const deliveryRouter = require("./routes/delivery/delivery-routes");
+const { syncShopIndexes } = require("./helpers/sync-shop-indexes");
 
 /* ── Database Connection ──────────────────────────────────── */
 const mongoUri = process.env.MONGO_URI;
 if (!mongoUri) {
   throw new Error("MONGO_URI must be set in the environment variables");
 }
-
-mongoose
-  .connect(mongoUri)
-  .then(() => console.log("DB Connected successfully!"))
-  .catch((error) => console.log(error));
 
 /* ── Express App Setup ────────────────────────────────────── */
 const app = express();
@@ -48,7 +40,6 @@ app.use(
         /^http:\/\/127\.0\.0\.1/,
         /\.vercel\.app$/,
       ];
-
       if (
         !origin ||
         allowedPatterns.some((pattern) => pattern.test(origin))
@@ -107,36 +98,21 @@ app.use("/api/superadmin", superadminRouter);
 // All delivery endpoints live under /api/delivery/*
 app.use("/api/delivery", deliveryRouter);
 
-// Start the server with robust error handling and automatic port fallback
-function startServer(port, maxAttempts = 5) {
-  const p = Number(port);
-  if (!Number.isFinite(p) || p <= 0) {
-    console.error(`Invalid port: ${port}`);
+mongoose
+  .connect(mongoUri)
+  .then(async () => {
+    console.log("MongoDB connected");
+    try {
+      await syncShopIndexes();
+    } catch (err) {
+      console.error("[syncShopIndexes]", err.message);
+    }
+
+    app.listen(PORT, () =>
+      console.log(`Server is now running on port ${PORT}`)
+    );
+  })
+  .catch((error) => {
+    console.error("MongoDB connection failed:", error.message);
     process.exit(1);
-  }
-
-  const attempt = (currentPort, remaining) => {
-    const srv = app
-      .listen(currentPort, () => console.log(`Server is now running on port ${currentPort}`))
-      .on("error", (err) => {
-        if (err && err.code === "EADDRINUSE") {
-          console.error(`Port ${currentPort} is already in use.`);
-          if (remaining > 0) {
-            const nextPort = currentPort + 1;
-            console.log(`Trying port ${nextPort} (${remaining - 1} attempts left)...`);
-            setTimeout(() => attempt(nextPort, remaining - 1), 200);
-          } else {
-            console.error(`All fallback port attempts exhausted. Exiting.`);
-            process.exit(1);
-          }
-        } else {
-          console.error("Server error:", err);
-          process.exit(1);
-        }
-      });
-  };
-
-  attempt(p, maxAttempts);
-}
-
-startServer(PORT, 10);
+  });

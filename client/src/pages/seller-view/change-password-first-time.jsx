@@ -40,7 +40,7 @@ function ChangePasswordFirstTime() {
 
     try {
       const response = await fetch(
-        `${import.meta.env.VITE_API_BASE_URL}/api/auth/change-password-first-time`,
+        `${import.meta.env.VITE_API_URL}/api/auth/change-password-first-time`,
         {
           method: "POST",
           headers: {

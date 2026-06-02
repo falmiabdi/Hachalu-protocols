@@ -1,6 +1,7 @@
 const Shop = require("../../models/Shop");
 const User = require("../../models/User");
 const { sendEmail, emailTemplates } = require("../../helpers/email");
+const { appUrls } = require("../../config/app-urls");
 
 const getAllShops = async (req, res) => {
   try {
@@ -76,7 +77,7 @@ const verifyShop = async (req, res) => {
 
     // Send email to seller
     const seller = shop.sellerId;
-    const dashboardUrl = `${process.env.FRONTEND_URL || "https://suitgebeya.com"}/seller/dashboard`;
+    const dashboardUrl = appUrls.sellerDashboard();
 
     try {
       const emailHtml = emailTemplates.shopVerified(shop.shopName, dashboardUrl);
@@ -135,7 +136,7 @@ const rejectShop = async (req, res) => {
 
     // Send email to seller
     const seller = shop.sellerId;
-    const editProfileUrl = `${process.env.FRONTEND_URL || "https://suitgebeya.com"}/seller/shop`;
+    const editProfileUrl = appUrls.sellerShop();
 
     try {
       const emailHtml = emailTemplates.shopRejected(

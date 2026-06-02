@@ -8,6 +8,11 @@ const ShopSchema = new mongoose.Schema(
       required: true,
       unique: true,
     },
+    /* Legacy field — kept in sync with sellerId for old DB indexes */
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
     shopName: {
       type: String,
       required: true,
@@ -76,6 +81,13 @@ const ShopSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+ShopSchema.pre("save", function setOwnerFromSeller(next) {
+  if (this.sellerId) {
+    this.owner = this.sellerId;
+  }
+  next();
+});
 
 const Shop = mongoose.model("Shop", ShopSchema);
 module.exports = Shop;

@@ -44,7 +44,7 @@ function SellerRegistration() {
 
     try {
       const response = await fetch(
-        `${import.meta.env.VITE_API_BASE_URL}/api/admin/sellers/register`,
+        `${import.meta.env.VITE_API_URL}/api/admin/sellers/register`,
         {
           method: "POST",
           headers: {
@@ -58,7 +58,12 @@ function SellerRegistration() {
       const data = await response.json();
 
       if (!response.ok) {
-        setError(data.message || "Failed to register seller.");
+        const message =
+          data.message ||
+          (response.status === 409
+            ? "This email is already registered. Use a different email."
+            : "Failed to register seller.");
+        setError(message);
         return;
       }
 

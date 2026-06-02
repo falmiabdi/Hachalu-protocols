@@ -31,6 +31,7 @@ import SellerDashboard from "./pages/seller-view/dashboard";
 import SellerProducts from "./pages/seller-view/products";
 import SellerOrders from "./pages/seller-view/orders";
 import SellerShopProfile from "./pages/seller-view/shop";
+import ChangePasswordFirstTime from "./pages/seller-view/change-password-first-time";
 
 import SuperAdminLayout from "./components/superadmin-view/layout";
 import SuperAdminDashboard from "./pages/superadmin-view/dashboard";
@@ -95,6 +96,16 @@ function App() {
           <Route path="sellers" element={<AdminSellers />} />
           <Route path="users" element={<AdminUsers />} />
         </Route>
+
+        {/* Seller first-time password change (no sidebar layout) */}
+        <Route
+          path="/seller/change-password"
+          element={
+            <CheckAuth isAuthenticated={isAuthenticated} user={user}>
+              <ChangePasswordFirstTime />
+            </CheckAuth>
+          }
+        />
 
         {/* Seller Route Group */}
         <Route

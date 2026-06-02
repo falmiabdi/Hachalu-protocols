@@ -1,4 +1,5 @@
 const nodemailer = require("nodemailer");
+const { appUrls } = require("../config/app-urls");
 
 /* ─────────────────────────────────────────────────────────────
    EMAIL SERVICE SETUP
@@ -55,13 +56,14 @@ const transporter = createTransporter();
        "<h1>Welcome to SuitGebeya</h1>"
      )
 ───────────────────────────────────────────────────────────── */
-const sendEmail = async (to, subject, htmlBody) => {
+const sendEmail = async (to, subject, htmlBody, textBody) => {
   try {
     const mailOptions = {
-      from: process.env.EMAIL_FROM || "noreply@suitgebeya.com",
+      from: process.env.EMAIL_FROM || process.env.GMAIL_USER || "noreply@stargebeya.com",
       to,
       subject,
       html: htmlBody,
+      ...(textBody ? { text: textBody } : {}),
     };
 
     const result = await transporter.sendMail(mailOptions);
@@ -100,8 +102,13 @@ const emailTemplates = {
 
         <p>
           <a href="${loginUrl}" style="background-color: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">
-            Log in to SuitGebeya
+            Log in to StarGebeya
           </a>
+        </p>
+
+        <p style="font-size: 13px; color: #555; word-break: break-all;">
+          Or open this link in your browser:<br />
+          <a href="${loginUrl}">${loginUrl}</a>
         </p>
 
         <p style="color: #666; font-size: 12px; margin-top: 30px;">
@@ -180,7 +187,28 @@ const emailTemplates = {
   `,
 };
 
+const buildSellerRegistrationText = (name, email, password, loginUrl) =>
+  `Dear ${name},
+
+Your StarGebeya seller account has been created by our admin team.
+
+Email: ${email}
+Initial Password: ${password}
+
+Log in here (local / dev):
+${loginUrl}
+
+Steps:
+1. Change your password immediately (required)
+2. Complete your shop profile
+3. Wait for admin verification before uploading products
+
+Best regards,
+StarGebeya Team`;
+
 module.exports = {
   sendEmail,
   emailTemplates,
+  appUrls,
+  buildSellerRegistrationText,
 };

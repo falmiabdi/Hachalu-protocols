@@ -52,17 +52,61 @@ const addProduct = async (req, res) => {
       totalStock,
       averageReview,
     } = req.body;
-    console.log(averageReview, "averageReview");
+
+    // Validate required fields
+    if (!title || title.trim() === "") {
+      return res.status(400).json({
+        success: false,
+        message: "Title is required",
+      });
+    }
+    if (price == null || price === "" || isNaN(parseFloat(price))) {
+      return res.status(400).json({
+        success: false,
+        message: "Price is required and must be a valid number",
+      });
+    }
+    // Ensure numeric fields are numbers
+    const priceNum = parseFloat(price);
+    const totalStockNum = parseInt(totalStock, 10);
+    const salePriceNum = salePrice == null || salePrice === "" ? null : parseFloat(salePrice);
+    const averageReviewNum = averageReview == null || averageReview === "" ? null : parseFloat(averageReview);
+
+    if (priceNum < 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Price must be non-negative",
+      });
+    }
+    if (totalStockNum < 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Total stock must be non-negative",
+      });
+    }
+    if (salePriceNum != null && salePriceNum < 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Sale price must be non-negative",
+      });
+    }
+    if (averageReviewNum != null && (averageReviewNum < 0 || averageReviewNum > 5)) {
+      return res.status(400).json({
+        success: false,
+        message: "Average review must be between 0 and 5",
+      });
+    }
+
     const newlyCreatedProduct = new Product({
       image,
-      title,
-      description,
-      category,
-      brand,
-      price,
-      salePrice,
-      totalStock,
-      averageReview,
+      title: title.trim(),
+      description: description ? description.trim() : null,
+      category: category ? category.trim() : null,
+      brand: brand ? brand.trim() : null,
+      price: priceNum,
+      salePrice: salePriceNum,
+      totalStock: totalStockNum,
+      averageReview: averageReviewNum,
     });
 
     await newlyCreatedProduct.save();
@@ -71,10 +115,12 @@ const addProduct = async (req, res) => {
       data: newlyCreatedProduct,
     });
   } catch (e) {
- 
+    console.error("Error adding product:", e);
     res.status(500).json({
       success: false,
-      message: "Error occured",
+      message: "Error occurred while adding product",
+      // Include error message in development
+      ...(process.env.NODE_ENV !== "production" && { error: e.message }),
     });
   }
 };

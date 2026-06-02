@@ -4,7 +4,7 @@ import { loginFormControls } from "@/config";
 import { loginUser } from "@/store/auth-slice";
 import { useState } from "react";
 import { useDispatch } from "react-redux";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 const initialState = {
   email: "",
@@ -14,22 +14,31 @@ const initialState = {
 function AuthLogin() {
   const [formData, setFormData] = useState(initialState);
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const { toast } = useToast();
 
   function onSubmit(event) {
     event.preventDefault();
 
-    dispatch(loginUser(formData)).then((data) => {
-      if (data?.payload?.success) {
-        toast({
-          title: data?.payload?.message,
-        });
-      } else {
-        toast({
-          title: data?.payload?.message,
-          variant: "destructive",
-        });
+    dispatch(loginUser(formData)).then((result) => {
+      if (loginUser.fulfilled.match(result)) {
+        const payload = result.payload;
+        if (payload?.requiresPasswordChange) {
+          toast({
+            title: "Set your new password",
+            description: payload?.message,
+          });
+          navigate("/seller/change-password");
+          return;
+        }
+        toast({ title: payload?.message || "Logged in successfully." });
+        return;
       }
+
+      const message =
+        result.payload?.message ||
+        "Login failed. Check email/password and that the server is running.";
+      toast({ title: message, variant: "destructive" });
     });
   }
 

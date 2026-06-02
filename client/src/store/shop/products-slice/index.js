@@ -12,8 +12,18 @@ export const fetchAllFilteredProducts = createAsyncThunk(
   async ({ filterParams, sortParams }) => {
     console.log(fetchAllFilteredProducts, "fetchAllFilteredProducts");
 
+    // Convert array values to comma-separated strings as expected by backend
+    const processedFilterParams = {};
+    for (const [key, value] of Object.entries(filterParams)) {
+      if (Array.isArray(value)) {
+        processedFilterParams[key] = value.join(",");
+      } else {
+        processedFilterParams[key] = value;
+      }
+    }
+
     const query = new URLSearchParams({
-      ...filterParams,
+      ...processedFilterParams,
       sortBy: sortParams,
     });
 

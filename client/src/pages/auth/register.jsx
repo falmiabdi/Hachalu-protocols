@@ -58,25 +58,31 @@ function AuthRegister() {
       payload = { ...deliveryFormData, role: "delivery_agent" };
     }
 
-    dispatch(registerUser(payload)).then((data) => {
-      if (data?.payload?.success) {
-        toast({
-          title: data?.payload?.message,
-        });
-        // Redirect based on role
-        if (role === "seller") {
-          navigate("/seller");
-        } else if (role === "delivery_agent") {
-          navigate("/delivery");
+    if (role === "seller") {
+      toast({
+        title: "Sellers are registered by admin",
+        description:
+          "Ask an admin to create your seller account. You will receive login details by email.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    dispatch(registerUser(payload)).then((result) => {
+      if (registerUser.fulfilled.match(result)) {
+        toast({ title: result.payload?.message || "Registration successful." });
+        if (role === "delivery_agent") {
+          navigate("/auth/login");
         } else {
           navigate("/auth/login");
         }
-      } else {
-        toast({
-          title: data?.payload?.message,
-          variant: "destructive",
-        });
+        return;
       }
+
+      toast({
+        title: result.payload?.message || "Registration failed.",
+        variant: "destructive",
+      });
     });
   }
 

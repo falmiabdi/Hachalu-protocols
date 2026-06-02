@@ -47,12 +47,29 @@ const Shop = require("../../models/Shop");
  * to restore session and determine authenticated role.
  */
 router.get("/check-auth", authMiddleware, async (req, res) => {
-  let userPayload = { ...req.user };
-  if (req.user.role === "seller") {
+  const User = require("../../models/User");
+  const dbUser = await User.findById(req.user.id).select(
+    "requiresPasswordChange role userName email language"
+  );
+
+  if (!dbUser) {
+    return res.status(401).json({
+      success: false,
+      message: "User not found. Please log in again.",
+    });
+  }
+
+  let userPayload = {
+    ...req.user,
+    requiresPasswordChange: !!dbUser.requiresPasswordChange,
+  };
+
+  if (dbUser.role === "seller") {
     const shop = await Shop.findOne({ sellerId: req.user.id });
     userPayload.shopStatus = shop ? shop.status : "pending";
     userPayload.verificationStatus = shop ? shop.verificationStatus : "pending";
   }
+
   res.status(200).json({
     success: true,
     message: "Authenticated user!",

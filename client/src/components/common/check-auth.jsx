@@ -51,6 +51,9 @@ function CheckAuth({ isAuthenticated, user, children }) {
     (location.pathname.includes("/login") ||
       location.pathname.includes("/register"))
   ) {
+    if (user?.role === "seller" && user?.requiresPasswordChange) {
+      return <Navigate to="/seller/change-password" />;
+    }
     return <Navigate to={getDashboardRedirectPath(user?.role)} />;
   }
 
@@ -72,9 +75,14 @@ function CheckAuth({ isAuthenticated, user, children }) {
         return <Navigate to="/seller/dashboard" />;
       }
 
-      // Force shop profile completion for unverified sellers
+      // Force shop profile completion for unverified sellers (after password is set)
       const verificationStatus = user?.verificationStatus;
-      if (verificationStatus === "pending" && location.pathname !== "/seller/shop") {
+      if (
+        !user?.requiresPasswordChange &&
+        verificationStatus === "pending" &&
+        location.pathname !== "/seller/shop" &&
+        location.pathname !== "/seller/change-password"
+      ) {
         return <Navigate to="/seller/shop" />;
       }
 

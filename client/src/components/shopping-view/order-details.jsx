@@ -1,4 +1,4 @@
-import { Truck, UserPlus, Check, Ban } from "lucide-react";
+import { Truck, UserPlus, Check, Ban, Loader2 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -60,7 +60,7 @@ function ShoppingOrderDetails({ orderId, setOpen }) {
           </DialogDescription>
         </DialogHeader>
         <div className="text-center py-8">
-          <Loader className="h-8 w-8" />
+          <Loader2 className="h-8 w-8 animate-spin" />
           <p className="mt-4">Loading order details...</p>
         </div>
       </DialogContent>

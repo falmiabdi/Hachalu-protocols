@@ -1,12 +1,35 @@
-import { Store, UserPlus, Check, Ban } from "lucide-react";
+import { Store, UserPlus, Check, Ban, AlertCircle } from "lucide-react";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
 import axios from "axios";
+
+function getSellerRegisterError(err) {
+  const data = err?.response?.data;
+  if (data?.message) {
+    return {
+      message: data.message,
+      field: data.field || (data.code === "DUPLICATE_SELLER" ? "email" : null),
+    };
+  }
+  if (err?.response?.status === 409) {
+    return {
+      message: "This email is already registered. Use a different email.",
+      field: "email",
+    };
+  }
+  return { message: "Seller registration failed. Please try again.", field: null };
+}
 
 function AdminSellers() {
   const [openRegisterSheet, setOpenRegisterSheet] = useState(false);
@@ -14,42 +37,8 @@ function AdminSellers() {
   const [businessName, setBusinessName] = useState("");
   const [sellerEmail, setSellerEmail] = useState("");
   const [isCreating, setIsCreating] = useState(false);
-
-  const handleCreateSeller = async () => {
-    if (!businessName || !sellerEmail) {
-      toast({ title: "Business name and email are required", variant: "destructive" });
-      return;
-    }
-
-    try {
-      setIsCreating(true);
-      const response = await axios.post(
-        `${import.meta.env.VITE_API_URL}/api/admin/sellers/register`,
-        {
-          name: businessName,
-          email: sellerEmail,
-        },
-        {
-          withCredentials: true,
-        }
-      );
-
-      if (response.data?.success) {
-        toast({ title: "Seller account created successfully" });
-        setOpenRegisterSheet(false);
-        setBusinessName("");
-        setSellerEmail("");
-        fetchShops();
-      } else {
-        toast({ title: response.data?.message || "Seller registration failed", variant: "destructive" });
-      }
-    } catch (err) {
-      console.error("[AdminSellers] register seller", err);
-      toast({ title: err?.response?.data?.message || "Seller registration failed", variant: "destructive" });
-    } finally {
-      setIsCreating(false);
-    }
-  };
+  const [formError, setFormError] = useState("");
+  const [errorField, setErrorField] = useState(null);
   const [sellers, setSellers] = useState([]);
   const [loading, setLoading] = useState(false);
 
@@ -73,6 +62,83 @@ function AdminSellers() {
     fetchShops();
   }, []);
 
+  const clearFormErrors = () => {
+    setFormError("");
+    setErrorField(null);
+  };
+
+  const resetRegisterForm = () => {
+    setBusinessName("");
+    setSellerEmail("");
+    clearFormErrors();
+  };
+
+  const handleOpenRegisterSheet = (open) => {
+    setOpenRegisterSheet(open);
+    if (!open) {
+      resetRegisterForm();
+    }
+  };
+
+  const handleCreateSeller = async () => {
+    clearFormErrors();
+
+    if (!businessName.trim() || !sellerEmail.trim()) {
+      const message = "Business name and email are required.";
+      setFormError(message);
+      toast({ title: message, variant: "destructive" });
+      return;
+    }
+
+    if (!sellerEmail.includes("@")) {
+      const message = "Please enter a valid email address.";
+      setFormError(message);
+      setErrorField("email");
+      toast({ title: message, variant: "destructive" });
+      return;
+    }
+
+    try {
+      setIsCreating(true);
+      const response = await axios.post(
+        `${import.meta.env.VITE_API_URL}/api/admin/sellers/register`,
+        {
+          name: businessName.trim(),
+          email: sellerEmail.trim().toLowerCase(),
+        },
+        {
+          withCredentials: true,
+        }
+      );
+
+      if (response.data?.success) {
+        toast({
+          title: "Seller account created",
+          description: response.data?.message || "Login credentials were sent by email.",
+        });
+        setOpenRegisterSheet(false);
+        resetRegisterForm();
+        fetchShops();
+      } else {
+        const message = response.data?.message || "Seller registration failed";
+        setFormError(message);
+        if (response.data?.field) setErrorField(response.data.field);
+        toast({ title: message, variant: "destructive" });
+      }
+    } catch (err) {
+      const { message, field } = getSellerRegisterError(err);
+      setFormError(message);
+      if (field) setErrorField(field);
+      toast({
+        title: err?.response?.status === 409 ? "Email already in use" : "Registration failed",
+        description: message,
+        variant: "destructive",
+      });
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
   const handleUpdateStatus = async (shopId, status) => {
     try {
       const res = await axios.put(
@@ -93,9 +159,14 @@ function AdminSellers() {
       <div className="pb-4 border-b border-gray-100 flex flex-row justify-between items-center">
         <div>
           <h1 className="text-3xl font-extrabold text-[#171e2b] tracking-tight">Seller Management</h1>
-          <p className="text-gray-400 font-semibold text-xs mt-1">Register and manage suit vendors and tailoring businesses.</p>
+          <p className="text-gray-400 font-semibold text-xs mt-1">
+            Register and manage suit vendors and tailoring businesses.
+          </p>
         </div>
-        <Button onClick={() => setOpenRegisterSheet(true)} className="bg-orange-600 hover:bg-orange-700 text-white font-bold flex gap-2 items-center rounded-lg shadow-md">
+        <Button
+          onClick={() => handleOpenRegisterSheet(true)}
+          className="bg-orange-600 hover:bg-orange-700 text-white font-bold flex gap-2 items-center rounded-lg shadow-md"
+        >
           <UserPlus className="w-5 h-5" />
           <span>Register Seller</span>
         </Button>
@@ -106,7 +177,10 @@ function AdminSellers() {
           <p>Loading sellers...</p>
         ) : (
           sellers.map((seller) => (
-            <Card key={seller._id} className="overflow-hidden border border-gray-100 bg-white rounded-xl shadow-sm hover:shadow-md transition-all">
+            <Card
+              key={seller._id}
+              className="overflow-hidden border border-gray-100 bg-white rounded-xl shadow-sm hover:shadow-md transition-all"
+            >
               <CardContent className="p-6 flex flex-row items-center justify-between">
                 <div className="flex items-center gap-4">
                   <div className="p-3 bg-orange-50 text-orange-600 rounded-xl">
@@ -120,10 +194,15 @@ function AdminSellers() {
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className={`px-3 py-1 rounded-full text-xxs font-black uppercase ${seller.status === "active" ? "bg-green-50 text-green-600 border border-green-100" :
-                      seller.status === "pending" ? "bg-amber-50 text-amber-600 border border-amber-100" :
-                        "bg-red-50 text-red-600 border border-red-100"
-                    }`}>
+                  <span
+                    className={`px-3 py-1 rounded-full text-xxs font-black uppercase ${
+                      seller.status === "active"
+                        ? "bg-green-50 text-green-600 border border-green-100"
+                        : seller.status === "pending"
+                          ? "bg-amber-50 text-amber-600 border border-amber-100"
+                          : "bg-red-50 text-red-600 border border-red-100"
+                    }`}
+                  >
                     {seller.status}
                   </span>
                   {seller.status === "pending" && (
@@ -160,22 +239,61 @@ function AdminSellers() {
               </CardContent>
             </Card>
           ))
-        )}  
+        )}
       </div>
 
-      <Sheet open={openRegisterSheet} onOpenChange={setOpenRegisterSheet}>
+      <Sheet open={openRegisterSheet} onOpenChange={handleOpenRegisterSheet}>
         <SheetContent side="right" className="w-[400px] sm:w-[540px]">
           <SheetHeader>
             <SheetTitle>Register New Seller</SheetTitle>
+            <SheetDescription>
+              Enter the business name and email. If the email is already registered, you will see an
+              error and can pick a different one.
+            </SheetDescription>
           </SheetHeader>
           <div className="py-6 space-y-4">
+            {formError && (
+              <div
+                role="alert"
+                className="bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg text-sm flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                <p>{formError}</p>
+              </div>
+            )}
             <div className="space-y-2">
-              <Label>Business Name</Label>
-              <Input placeholder="Enter business name" value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
+              <Label htmlFor="business-name">Business Name</Label>
+              <Input
+                id="business-name"
+                placeholder="Enter business name"
+                value={businessName}
+                onChange={(e) => {
+                  setBusinessName(e.target.value);
+                  if (errorField === "name") clearFormErrors();
+                }}
+                className={errorField === "name" ? "border-red-500 focus-visible:ring-red-500" : ""}
+              />
             </div>
             <div className="space-y-2">
-              <Label>Email</Label>
-              <Input type="email" placeholder="Enter email address" value={sellerEmail} onChange={(e) => setSellerEmail(e.target.value)} />
+              <Label htmlFor="seller-email">Email</Label>
+              <Input
+                id="seller-email"
+                type="email"
+                placeholder="Enter email address"
+                value={sellerEmail}
+                onChange={(e) => {
+                  setSellerEmail(e.target.value);
+                  if (errorField === "email") clearFormErrors();
+                }}
+                className={errorField === "email" ? "border-red-500 focus-visible:ring-red-500" : ""}
+                aria-invalid={errorField === "email"}
+              />
+              {errorField === "email" && (
+                <p className="text-xs text-red-600 font-medium">
+                  This email cannot be used. Try another address or find the existing seller in the
+                  list.
+                </p>
+              )}
             </div>
             <Button
               className="w-full bg-[#171e2b] text-white"

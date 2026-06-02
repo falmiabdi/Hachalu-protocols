@@ -1,7 +1,21 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const mongoose = require("mongoose");
 const User = require("../../models/User");
 const Shop = require("../../models/Shop");
+
+const normalizeEmail = (email) =>
+  typeof email === "string" ? email.trim().toLowerCase() : "";
+
+const ensureDbConnected = (res) => {
+  if (mongoose.connection.readyState === 1) return true;
+  res.status(503).json({
+    success: false,
+    message:
+      "Database is not connected. Check MONGO_URI in server/.env and restart the server.",
+  });
+  return false;
+};
 
 /* ─────────────────────────────────────────────────────────────
    JWT SECRET
@@ -21,7 +35,30 @@ const buildUserPayload = (user) => ({
   email: user.email,
   role: user.role,
   language: user.language || "en",
+  requiresPasswordChange: !!user.requiresPasswordChange,
 });
+
+const attachSellerShopFields = async (userPayload) => {
+  if (userPayload.role !== "seller") return userPayload;
+  const shop = await Shop.findOne({ sellerId: userPayload.id });
+  userPayload.shopStatus = shop ? shop.status : "pending";
+  userPayload.verificationStatus = shop ? shop.verificationStatus : "pending";
+  return userPayload;
+};
+
+const setAuthCookie = (res, userPayload) => {
+  const token = jwt.sign(userPayload, JWT_SECRET, {
+    expiresIn: JWT_EXPIRES_IN,
+  });
+
+  res.cookie("token", token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+  });
+
+  return token;
+};
 
 /* ─────────────────────────────────────────────────────────────
    REGISTER USER
@@ -54,6 +91,10 @@ const registerUser = async (req, res) => {
   } = req.body;
 
   try {
+    if (!ensureDbConnected(res)) return;
+
+    const normalizedEmail = normalizeEmail(email);
+
     /* ── Prevent self-registration for sellers ────────────────── */
     if (role === "seller") {
       return res.status(403).json({
@@ -81,7 +122,7 @@ const registerUser = async (req, res) => {
     }
 
     /* ── 3. Duplicate check ───────────────────────────────────── */
-    const existingEmail = await User.findOne({ email });
+    const existingEmail = await User.findOne({ email: normalizedEmail });
     if (existingEmail) {
       return res.status(409).json({
         success: false,
@@ -89,7 +130,8 @@ const registerUser = async (req, res) => {
       });
     }
 
-    const existingUsername = await User.findOne({ userName });
+    const trimmedUserName = userName?.trim();
+    const existingUsername = await User.findOne({ userName: trimmedUserName });
     if (existingUsername) {
       return res.status(409).json({
         success: false,
@@ -112,8 +154,8 @@ const registerUser = async (req, res) => {
 
     /* ── 6. Create the User document ──────────────────────────── */
     const newUser = new User({
-      userName,
-      email,
+      userName: trimmedUserName,
+      email: normalizedEmail,
       password: hashPassword,
       role,
       language,
@@ -131,6 +173,16 @@ const registerUser = async (req, res) => {
     });
   } catch (e) {
     console.error("[registerUser]", e);
+    if (e.code === 11000) {
+      const field = Object.keys(e.keyPattern || {})[0] || "field";
+      return res.status(409).json({
+        success: false,
+        message:
+          field === "email"
+            ? "An account with this email already exists."
+            : "This username is already taken.",
+      });
+    }
     res.status(500).json({
       success: false,
       message: "Registration failed. Please try again.",
@@ -148,8 +200,19 @@ const loginUser = async (req, res) => {
   const { email, password } = req.body;
 
   try {
+    if (!ensureDbConnected(res)) return;
+
+    const normalizedEmail = normalizeEmail(email);
+
+    if (!normalizedEmail || !password) {
+      return res.status(400).json({
+        success: false,
+        message: "Email and password are required.",
+      });
+    }
+
     /* ── 1. Find user ─────────────────────────────────────────── */
-    const checkUser = await User.findOne({ email });
+    const checkUser = await User.findOne({ email: normalizedEmail });
     if (!checkUser) {
       return res.status(404).json({
         success: false,
@@ -166,40 +229,26 @@ const loginUser = async (req, res) => {
       });
     }
 
-    /* ── 3. Check if user must change password (first-time sellers) ── */
+    /* ── 3. Build session (including first-time seller password change) ─ */
+    let userPayload = buildUserPayload(checkUser);
+    userPayload = await attachSellerShopFields(userPayload);
+    setAuthCookie(res, userPayload);
+
     if (checkUser.requiresPasswordChange) {
-      return res.status(206).json({
-        success: false,
-        requiresPasswordChange: true,
-        message: "You must change your password before accessing your account.",
-      });
-    }
-
-    /* ── 4. Sign JWT with role included ──────────────────────── */
-    const userPayload = buildUserPayload(checkUser);
-    if (checkUser.role === "seller") {
-      const shop = await Shop.findOne({ sellerId: checkUser._id });
-      userPayload.shopStatus = shop ? shop.status : "pending";
-      userPayload.verificationStatus = shop ? shop.verificationStatus : "pending";
-    }
-
-    const token = jwt.sign(userPayload, JWT_SECRET, {
-      expiresIn: JWT_EXPIRES_IN,
-    });
-
-    /* ── 5. Set HTTP-only cookie + respond ───────────────────── */
-    res
-      .cookie("token", token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-      })
-      .status(200)
-      .json({
+      return res.status(200).json({
         success: true,
-        message: "Logged in successfully.",
+        requiresPasswordChange: true,
+        message: "Please set a new password to continue.",
         user: userPayload,
       });
+    }
+
+    /* ── 4. Normal login ─────────────────────────────────────── */
+    return res.status(200).json({
+      success: true,
+      message: "Logged in successfully.",
+      user: userPayload,
+    });
   } catch (e) {
     console.error("[loginUser]", e);
     res.status(500).json({
@@ -385,25 +434,11 @@ const changePasswordFirstTime = async (req, res) => {
     user.requiresPasswordChange = false;
     await user.save();
 
-    const userPayload = buildUserPayload(user);
-    if (user.role === "seller") {
-      const shop = await Shop.findOne({ sellerId: user._id });
-      userPayload.shopStatus = shop ? shop.status : "pending";
-      userPayload.verificationStatus = shop ? shop.verificationStatus : "pending";
-    }
+    let userPayload = buildUserPayload(user);
+    userPayload = await attachSellerShopFields(userPayload);
+    setAuthCookie(res, userPayload);
 
-    const token = jwt.sign(userPayload, JWT_SECRET, {
-      expiresIn: JWT_EXPIRES_IN,
-    });
-
-    res
-      .cookie("token", token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-      })
-      .status(200)
-      .json({
+    return res.status(200).json({
         success: true,
         message: "Password changed successfully.",
         user: userPayload,

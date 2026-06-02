@@ -1,7 +1,12 @@
 const bcrypt = require("bcryptjs");
 const User = require("../../models/User");
 const Shop = require("../../models/Shop");
-const { sendEmail } = require("../../helpers/email");
+const {
+  sendEmail,
+  emailTemplates,
+  appUrls,
+  buildSellerRegistrationText,
+} = require("../../helpers/email");
 
 /* ─────────────────────────────────────────────────────────────
    GENERATE RANDOM PASSWORD
@@ -70,13 +75,44 @@ const registerSeller = async (req, res) => {
 
     const normalizedEmail = email.toLowerCase().trim();
 
-    /* ── 2. Check for duplicate email ────────────────────────── */
+    /* ── 2. Check for duplicate email (and fix orphan seller accounts) ─ */
     const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
-      return res.status(409).json({
-        success: false,
-        message: "An account with this email already exists.",
-      });
+      if (existingUser.role === "seller") {
+        const existingShop = await Shop.findOne({ sellerId: existingUser._id });
+        if (!existingShop) {
+          /* Prior registration created user but shop failed — allow retry */
+          await User.findByIdAndDelete(existingUser._id);
+        } else {
+          return res.status(409).json({
+            success: false,
+            code: "DUPLICATE_SELLER",
+            field: "email",
+            message:
+              "This email is already registered as a seller. Check the list below or use a different email.",
+            existingRole: "seller",
+          });
+        }
+      } else {
+        const roleLabels = {
+          user: "buyer",
+          admin: "admin",
+          superadmin: "super admin",
+          delivery_agent: "delivery agent",
+        };
+        const roleLabel = roleLabels[existingUser.role] || existingUser.role;
+
+        return res.status(409).json({
+          success: false,
+          code: "DUPLICATE_EMAIL",
+          field: "email",
+          message:
+            existingUser.role === "user"
+              ? "This email belongs to a buyer account. Register the seller with a different email address."
+              : `This email is already used by a ${roleLabel} account. Please use a different email.`,
+          existingRole: existingUser.role,
+        });
+      }
     }
 
     /* ── 3. Generate initial password and unique username ─────── */
@@ -85,100 +121,132 @@ const registerSeller = async (req, res) => {
     const userName = await generateUniqueUsernameFromEmail(normalizedEmail);
 
     /* ── 4. Create User record ───────────────────────────────── */
-    const newUser = new User({
-      userName,
-      email: normalizedEmail,
-      password: hashedPassword,
-      role: "seller",
-      requiresPasswordChange: true,
-      sellerInfo: {
-        businessName: name,
-        phone: "", // Not collected during registration
+    let newUser;
+    try {
+      newUser = new User({
+        userName,
+        email: normalizedEmail,
+        password: hashedPassword,
+        role: "seller",
+        requiresPasswordChange: true,
+        sellerInfo: {
+          businessName: name,
+          phone: "",
+          location: {
+            country: "Ethiopia",
+            region: "",
+            city: "",
+            subCity: "",
+            kebele: "",
+            latitude: null,
+            longitude: null,
+          },
+        },
+      });
+
+      await newUser.save();
+    } catch (userSaveError) {
+      throw userSaveError;
+    }
+
+    /* ── 5. Create Shop record ───────────────────────────────── */
+    let newShop;
+    try {
+      newShop = new Shop({
+        sellerId: newUser._id,
+        owner: newUser._id,
+        shopName: name,
+        phone: "",
         location: {
           country: "Ethiopia",
-          region: "", // Not collected during registration
-          city: "", // Not collected during registration
+          region: "",
+          city: "",
           subCity: "",
           kebele: "",
+          address: "",
           latitude: null,
           longitude: null,
         },
-      },
-    });
+        status: "active",
+        verificationStatus: "pending",
+      });
 
-    await newUser.save();
+      await newShop.save();
+    } catch (shopSaveError) {
+      await User.findByIdAndDelete(newUser._id);
+      throw shopSaveError;
+    }
 
-    /* ── 5. Create Shop record ───────────────────────────────── */
-    const newShop = new Shop({
-      sellerId: newUser._id,
-      shopName: name,
-      phone: "", // Not collected during registration
-      location: {
-        country: "Ethiopia",
-        region: "", // Not collected during registration
-        city: "", // Not collected during registration
-        subCity: "",
-        kebele: "",
-        address: "",
-        latitude: null,
-        longitude: null,
-      },
-      status: "active",
-      verificationStatus: "pending",
-    });
+    /* ── 6. Send email with credentials (Gmail / SMTP via nodemailer) ─ */
+    const loginUrl = appUrls.login();
+    const emailSubject = "Welcome to StarGebeya - Your Seller Account is Ready";
+    const emailHtml = emailTemplates.sellerRegistration(
+      name,
+      normalizedEmail,
+      initialPassword,
+      loginUrl
+    );
+    const emailText = buildSellerRegistrationText(
+      name,
+      normalizedEmail,
+      initialPassword,
+      loginUrl
+    );
 
-    await newShop.save();
-
-    /* ── 6. Send email with credentials ──────────────────────── */
-    const emailSubject = "Welcome to SuitGebeya - Your Seller Account is Ready";
-    const emailBody = `
-Dear ${name},
-
-Your SuitGebeya seller account has been created by our admin team.
-
-Email: ${email}
-Initial Password: ${initialPassword}
-
-Please log in and follow these steps:
-1. Change your password immediately (required)
-2. Complete your shop profile with logo, banner, description, location, and social links
-3. Wait for admin verification before uploading products
-
-Login: https://suitgebeya.com/login
-
-Best regards,
-SuitGebeya Team
-    `.trim();
-
+    let credentialsSent = false;
     try {
-      await sendEmail(email, emailSubject, emailBody);
+      console.log(`[registerSeller] Login URL for email: ${loginUrl}`);
+      await sendEmail(normalizedEmail, emailSubject, emailHtml, emailText);
+      credentialsSent = true;
     } catch (emailError) {
       console.warn("[registerSeller] Email send failed:", emailError.message);
-      // Don't fail the registration if email fails - seller is already created
+      // Seller is already created — admin can share password manually
     }
 
     /* ── 7. Respond with success ─────────────────────────────── */
     return res.status(201).json({
       success: true,
-      message: "Seller registered successfully. Email sent with login credentials.",
+      message: credentialsSent
+        ? "Seller registered successfully. Login credentials were sent by email."
+        : "Seller registered successfully. Email could not be sent — configure Gmail/SMTP in server/.env and share the password manually.",
       data: {
         userId: newUser._id,
         email: newUser.email,
         name,
         shopId: newShop._id,
-        credentialsSent: true,
+        credentialsSent,
+        ...(credentialsSent ? {} : { note: "Check server console or add GMAIL_USER / GMAIL_PASSWORD to .env" }),
       },
     });
   } catch (e) {
     console.error("[registerSeller]", e);
 
     if (e.code === 11000) {
-      const duplicatedField = Object.keys(e.keyPattern || {}).join(", ");
+      const field = Object.keys(e.keyPattern || {})[0] || "unknown";
+      const duplicateMessages = {
+        email: "An account with this email already exists. Use a different email.",
+        userName:
+          "Could not create a unique username for this email. Try a different email address.",
+        sellerId: "This seller already has a shop linked to their account.",
+        owner:
+          "Shop could not be created due to a database index conflict. Restart the server once, then try again.",
+      };
+
+      const mappedField =
+        field === "owner" || field === "sellerId" ? "email" : field;
+
       return res.status(409).json({
         success: false,
-        message: duplicatedField
-          ? `Duplicate value detected for: ${duplicatedField}. Please choose another email or contact support.`
-          : "Duplicate key error. Please check your input.",
+        code:
+          field === "email"
+            ? "DUPLICATE_EMAIL"
+            : field === "owner" || field === "sellerId"
+              ? "DUPLICATE_SELLER"
+              : "DUPLICATE_KEY",
+        field: mappedField,
+        message:
+          duplicateMessages[field] ||
+          "Duplicate value detected. Please use different details.",
       });
     }
 
