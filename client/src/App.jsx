@@ -31,6 +31,7 @@ import SellerDashboard from "./pages/seller-view/dashboard";
 import SellerProducts from "./pages/seller-view/products";
 import SellerOrders from "./pages/seller-view/orders";
 import SellerShopProfile from "./pages/seller-view/shop";
+import SellerPayments from "./pages/seller-view/payments";
 import ChangePasswordFirstTime from "./pages/seller-view/change-password-first-time";
 
 import SuperAdminLayout from "./components/superadmin-view/layout";
@@ -40,7 +41,7 @@ import SuperAdminConfig from "./pages/superadmin-view/config";
 import SuperAdminAdmins from "./pages/superadmin-view/admins";
 
 import DeliveryLayout from "./components/delivery-view/layout";
-import DeliveryDashboard from "./pages/delivery-view/dashboard";
+import DeliveryJobsPage from "./pages/delivery-view/jobs";
 import DeliveryMyActiveOrders from "./pages/delivery-view/my-orders";
 import DeliveryEarnings from "./pages/delivery-view/earnings";
 
@@ -119,6 +120,7 @@ function App() {
           <Route path="dashboard" element={<SellerDashboard />} />
           <Route path="products" element={<SellerProducts />} />
           <Route path="orders" element={<SellerOrders />} />
+          <Route path="payments" element={<SellerPayments />} />
           <Route path="shop" element={<SellerShopProfile />} />
         </Route>
 
@@ -146,7 +148,8 @@ function App() {
             </CheckAuth>
           }
         >
-          <Route path="dashboard" element={<DeliveryDashboard />} />
+          <Route path="dashboard" element={<DeliveryJobsPage />} />
+          <Route path="jobs" element={<DeliveryJobsPage />} />
           <Route path="my-orders" element={<DeliveryMyActiveOrders />} />
           <Route path="earnings" element={<DeliveryEarnings />} />
         </Route>

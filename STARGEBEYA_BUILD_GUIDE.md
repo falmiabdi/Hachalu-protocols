@@ -8,7 +8,7 @@ This is a complete, production-ready multi-vendor marketplace for Ethiopia calle
 
 #### 1. **User Roles & Authentication**
 - ✅ Buyer registration & login
-- ✅ Seller registration with business details
+- ✅ Seller registration through link after admin register successful the email llink is sent to email of seller through nodmmailer  and login and change password  intal sent by  admin and updates the shop profiles and verify by admin , after the verification  add product  and prudct is disaply with it own infomation 
 - ✅ Delivery Agent registration
 - ✅ Admin & SuperAdmin accounts (created by superadmin)
 - ✅ JWT-based authentication with role-based access control
@@ -40,14 +40,12 @@ This is a complete, production-ready multi-vendor marketplace for Ethiopia calle
 
 #### 5. **Checkout & Payment**
 - ✅ Multi-vendor order splitting (creates sub-orders per seller)
-- ✅ **PayPal Integration** (Primary payment method)
-  - Sandbox credentials ready
-  - Payment creation and capture
+- ✅ **PayPal Integration**aleady build
 - ✅ **Chapa Integration** (Ethiopian payment gateway)
   - For ETB transactions
-  - Mock mode for testing
+  - Mock mode for testing laeve for future 
 - ✅ **Telebir Integration** (Ethiopian bank transfers)
-  - Mock mode for testing
+  - Mock mode for testing and leave for future 
 - ✅ **Cash on Delivery (COD)** option
 - ✅ Payment method selector on checkout
 - ✅ Order confirmation and receipt
@@ -60,7 +58,7 @@ This is a complete, production-ready multi-vendor marketplace for Ethiopia calle
 - ✅ Delivery agent pickup and delivery workflow
 
 #### 7. **Shop Verification (SuperAdmin)**
-- ✅ **New UI** for superadmin to review pending shops
+- ✅ **New UI** for admin to review pending shops
 - ✅ View seller business details
 - ✅ Approve shops (enable product creation)
 - ✅ Reject shops with reasons
@@ -75,14 +73,15 @@ This is a complete, production-ready multi-vendor marketplace for Ethiopia calle
 - ✅ Earnings tracking
 
 #### 9. **Admin & SuperAdmin Features**
-- ✅ Admin can manage shop operational status (active/suspended)
-- ✅ SuperAdmin manages shop verification (pending/verified/rejected)
+- ✅ Admin can manage shop operational status (active/suspended) and 
+- ✅ Admin manages shop verification (pending/verified/rejected)
 - ✅ Platform configuration
+ super admin can delete the seller or user 
 - ✅ Create additional admin accounts
 - ✅ Platform statistics and analytics
 
 #### 10. **Frontend Updates**
-- ✅ **Role-based registration forms** (Buyer, Seller, Delivery Agent)
+- ✅ **Role-based registration forms** (Buyer(user) Delivery Agent)
 - ✅ **Payment method selector** on checkout (PayPal, Chapa, Telebir, COD)
 - ✅ **Seller shop profile** shows verification status
 - ✅ **SuperAdmin shop verification UI** with approve/reject

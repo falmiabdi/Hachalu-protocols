@@ -1,6 +1,8 @@
 const Order = require("../../models/Order");
 const User = require("../../models/User");
 
+const DELIVERY_POSTED_STATUSES = ["processing", "shipped"];
+
 /* ─────────────────────────────────────────────────────────────
    DELIVERY AGENT — GET AVAILABLE ORDERS
    Returns orders with status 'shipped' that haven't been
@@ -12,11 +14,12 @@ const getAvailableOrders = async (req, res) => {
     const { page = 1, limit = 20 } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    // Find parent orders containing unassigned shipped sub-orders
+    // Find parent orders containing paid/COD unassigned sub-orders posted for delivery.
     const orders = await Order.find({
+      $or: [{ paymentStatus: "paid" }, { paymentMethod: "cod" }],
       subOrders: {
         $elemMatch: {
-          status: "shipped",
+          status: { $in: DELIVERY_POSTED_STATUSES },
           deliveryAgent: null,
         },
       },
@@ -33,12 +36,18 @@ const getAvailableOrders = async (req, res) => {
       orderDate: order.orderDate,
       deliveryAddress: order.addressInfo,
       subOrders: order.subOrders.filter(
-        (s) => s.status === "shipped" && !s.deliveryAgent
+        (s) => DELIVERY_POSTED_STATUSES.includes(s.status) && !s.deliveryAgent
       ),
     }));
 
     const total = await Order.countDocuments({
-      subOrders: { $elemMatch: { status: "shipped", deliveryAgent: null } },
+      $or: [{ paymentStatus: "paid" }, { paymentMethod: "cod" }],
+      subOrders: {
+        $elemMatch: {
+          status: { $in: DELIVERY_POSTED_STATUSES },
+          deliveryAgent: null,
+        },
+      },
     });
 
     res.status(200).json({
@@ -83,10 +92,10 @@ const assignOrder = async (req, res) => {
       });
     }
 
-    if (subOrder.status !== "shipped") {
+    if (!DELIVERY_POSTED_STATUSES.includes(subOrder.status)) {
       return res.status(400).json({
         success: false,
-        message: `Cannot assign order with status '${subOrder.status}'. Only 'shipped' orders can be accepted.`,
+        message: `Cannot assign order with status '${subOrder.status}'. Only posted delivery jobs can be accepted.`,
       });
     }
 
@@ -95,10 +104,14 @@ const assignOrder = async (req, res) => {
     subOrder.status = "in_transit";
 
     // Log the assignment in tracking history
+    if (!subOrder.trackingInfo) subOrder.trackingInfo = {};
+    if (!Array.isArray(subOrder.trackingInfo.statusHistory)) {
+      subOrder.trackingInfo.statusHistory = [];
+    }
     subOrder.trackingInfo.statusHistory.push({
       status: "in_transit",
       timestamp: new Date(),
-      note: `Accepted by delivery agent (ID: ${agentId}).`,
+      note: `Delivery job accepted by delivery agent (ID: ${agentId}).`,
     });
 
     order.orderUpdateDate = new Date();

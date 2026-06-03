@@ -1,370 +1,149 @@
-import { useState, useEffect } from "react";
-import { useParams } from "react-router-dom";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { CheckCircle2, Loader, MessageCircle, ShoppingCart, Trash2, Settings, ExternalLink, Mail, Send } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Separator } from "@/components/ui/separator";
-import { Input } from "@/components/ui/input";
-// FIXED: Removed incorrect import "textarea" from framer-motion
-import axios from "axios";
-import { useId } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { brandOptionsMap, categoryOptionsMap } from "@/config";
+import fallbackProductImage from "@/assets/suit (1).png";
+import { CheckCircle2, Star, Store, Truck } from "lucide-react";
 
-function ProductDetails() {
-  const { productId } = useParams();
-  const [productDetails, setProductDetails] = useState(null);
-  const [relatedProducts, setRelatedProducts] = useState([]);
-  const [open, setOpen] = useState(false);
-  const [cartQuantity, setCartQuantity] = useState(1);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+function formatMoney(value) {
+  const amount = Number(value || 0);
 
-  const descriptionId = useId();
+  return `ETB ${amount.toLocaleString("en-US")}`;
+}
 
-  /* ─────────────────────────────────────────────────────────────
-   FETCH PRODUCT DETAILS
-   ───────────────────────────────────────────────────────────── */
-  useEffect(() => {
-    const fetchProductDetails = async () => {
-      setIsLoading(true);
-      try {
-        const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/products/${productId}`, {
-          withCredentials: true,
-        });
+function ProductDetailsDialog({ open, setOpen, productDetails }) {
+  if (!productDetails) return null;
 
-        if (res.data?.success) {
-          setProductDetails(res.data.product);
-          // Fetch related products (same category, excluding current product)
-          const relatedRes = await axios.get(
-            `${import.meta.env.VITE_API_URL}/api/products?category=${res.data.product.category}&limit=4`, // FIXED: Use res.data.product.category instead of productDetails
-            {
-              withCredentials: true,
-            }
-          );
-          if (relatedRes.data?.success) {
-            setRelatedProducts(
-              relatedRes.data.products.filter((p) => p._id !== productId)
-            );
-          }
-        } else {
-          setError(res.data?.message || "Failed to fetch product details");
-        }
-      } catch (e) {
-        console.error("[ProductDetails]", e);
-        setError("An error occurred while fetching product details");
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    if (productId) {
-      fetchProductDetails();
-    }
-  }, [productId]);
-
-  /* ─────────────────────────────────────────────────────────────
-   ADD TO CART
-   ───────────────────────────────────────────────────────────── */
-  const handleAddToCart = async () => {
-    if (!productDetails) return;
-
-    setIsLoading(true);
-    try {
-      const res = await axios.post(
-        `${import.meta.env.VITE_API_URL}/api/cart`,
-        {
-          productId: productDetails._id,
-          quantity: cartQuantity,
-        },
-        {
-          withCredentials: true,
-        }
-      );
-
-      if (res.data?.success) {
-        setSuccess("Product added to cart");
-        setCartQuantity(1);
-        setOpen(false);
-      } else {
-        setError(res.data?.message || "Failed to add product to cart");
-      }
-    } catch (e) {
-      console.error("[ProductDetails] Add to Cart Error:", e);
-      setError("An error occurred while adding to cart");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  /* ─────────────────────────────────────────────────────────────
-   HANDLERS
-   ───────────────────────────────────────────────────────────── */
-  const handleDialogClose = () => {
-    setOpen(false);
-    setCartQuantity(1);
-  };
-
-  /* ─────────────────────────────────────────────────────────────
-   RENDER
-   ───────────────────────────────────────────────────────────── */
-  if (isLoading && !productDetails) {
-    return (
-      <div className="text-center py-12">
-        <Loader className="h-8 w-8 animate-spin mx-auto" />
-        <p className="mt-4">Loading product details...</p>
-      </div>
-    );
-  }
-
-  if (!productDetails) {
-    return (
-      <div className="text-center py-12">
-        <p>Product not found</p>
-      </div>
-    );
-  }
+  const salePrice = Number(productDetails?.salePrice || 0);
+  const price = Number(productDetails?.price || 0);
+  const activePrice = salePrice > 0 ? salePrice : price;
+  const isOutOfStock = Number(productDetails?.totalStock || 0) === 0;
+  const sellerName =
+    productDetails?.seller?.shopName ||
+    productDetails?.seller?.businessName ||
+    "SuitGebeya Bespoke";
+  const deliveryOptions = productDetails?.deliveryOptions || {};
 
   return (
-    <>
-      <div className="space-y-6">
-        {/* Product Image */}
-        <div className="relative aspect-w-1 aspect-h-1 w-full overflow-hidden rounded-lg bg-gray-50">
-          <img
-            src={productDetails.image}
-            alt={productDetails.title}
-            className="h-full w-full object-cover object-center"
-          />
-        </div>
-
-        {/* Product Info */}
-        <div className="space-y-6">
-          <div className="space-y-3">
-            <h1 className="text-3xl font-extrabold">{productDetails.title}</h1>
-            <p className="text-muted-foreground text-2xl">
-              {productDetails.description}
-            </p>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent
+        className="max-h-[92vh] overflow-y-auto p-0 sm:max-w-[900px]"
+        descriptionId="product-details-description"
+      >
+        <div className="grid gap-0 md:grid-cols-[0.95fr_1.05fr]">
+          <div className="relative min-h-[320px] bg-slate-100">
+            <img
+              src={productDetails?.image || fallbackProductImage}
+              alt={productDetails?.title || "Product image"}
+              className="h-full max-h-[560px] w-full object-cover object-top md:min-h-full"
+            />
+            {isOutOfStock ? (
+              <Badge className="absolute left-4 top-4 bg-red-600 hover:bg-red-600">
+                Out Of Stock
+              </Badge>
+            ) : salePrice > 0 ? (
+              <Badge className="absolute left-4 top-4 bg-red-600 hover:bg-red-600">
+                Sale
+              </Badge>
+            ) : (
+              <Badge className="absolute left-4 top-4 bg-emerald-600 hover:bg-emerald-600">
+                In Stock
+              </Badge>
+            )}
           </div>
 
-          <div className="flex items-center justify-between">
-            <p className="text-2xl font-bold">
-              ${((productDetails.price - (productDetails.price * productDetails.discount) / 100) / 100).toFixed(2)}
-            </p>
-            <Button
-              onClick={() => setOpen(true)}
-              disabled={isLoading}
-              className="btn-primary"
-            >
-              Add to Cart
+          <div className="flex flex-col gap-5 p-6 md:p-8">
+            <DialogHeader className="space-y-3 pr-8 text-left">
+              <div className="flex flex-wrap gap-2">
+                {productDetails?.category ? (
+                  <Badge variant="secondary">
+                    {categoryOptionsMap[productDetails.category] ||
+                      productDetails.category}
+                  </Badge>
+                ) : null}
+                {productDetails?.brand ? (
+                  <Badge variant="outline">
+                    {brandOptionsMap[productDetails.brand] ||
+                      productDetails.brand}
+                  </Badge>
+                ) : null}
+              </div>
+              <DialogTitle className="text-2xl font-extrabold leading-tight text-slate-950 md:text-3xl">
+                {productDetails?.title}
+              </DialogTitle>
+              <DialogDescription
+                id="product-details-description"
+                className="text-sm leading-6 text-slate-600"
+              >
+                {productDetails?.description || "No description available."}
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="flex items-end gap-3 border-y py-4">
+              <span className="text-3xl font-extrabold text-slate-950">
+                {formatMoney(activePrice)}
+              </span>
+              {salePrice > 0 ? (
+                <span className="pb-1 text-lg font-semibold text-slate-400 line-through">
+                  {formatMoney(price)}
+                </span>
+              ) : null}
+            </div>
+
+            <div className="grid gap-3 text-sm text-slate-700 sm:grid-cols-2">
+              <div className="flex items-center gap-2 rounded-md border p-3">
+                <Store className="h-4 w-4 text-orange-600" />
+                <span className="font-semibold">{sellerName}</span>
+              </div>
+              <div className="flex items-center gap-2 rounded-md border p-3">
+                <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+                <span className="font-semibold">
+                  {Number(productDetails?.averageReview || 0).toFixed(1)} rating
+                </span>
+              </div>
+              <div className="flex items-center gap-2 rounded-md border p-3">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                <span className="font-semibold">
+                  {isOutOfStock
+                    ? "Unavailable"
+                    : `${productDetails?.totalStock || 0} in stock`}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 rounded-md border p-3">
+                <Truck className="h-4 w-4 text-blue-600" />
+                <span className="font-semibold">
+                  {deliveryOptions?.available === false
+                    ? "Pickup only"
+                    : `${deliveryOptions?.estimatedDays || 3} day delivery`}
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-md bg-slate-50 p-4 text-sm leading-6 text-slate-600">
+              <div className="font-bold text-slate-950">Delivery details</div>
+              <div>
+                Delivery fee: {formatMoney(deliveryOptions?.deliveryFee || 0)}
+              </div>
+              <div>
+                Local pickup:{" "}
+                {deliveryOptions?.pickupAvailable ? "Available" : "Not available"}
+              </div>
+            </div>
+
+            <Button onClick={() => setOpen(false)} className="w-full">
+              Continue Shopping
             </Button>
           </div>
-
-          <div className="space-y-4">
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2 text-sm text-gray-500">
-                <MessageCircle className="h-4 w-4" />
-                <span>{productDetails.rating} ({productDetails.totalRatings} reviews)</span>
-              </div>
-              <div className="flex items-center gap-2 text-sm text-gray-500">
-                <ShoppingCart className="h-4 w-4" />
-                <span>{productDetails.sold} sold</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-4">
-              <div className="flex-1 space-y-2">
-                <div className="flex items-center gap-2">
-                  <Settings className="h-4 w-4" />
-                  <span className="font-medium">Category:</span>
-                  <span>{productDetails.category}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <ExternalLink className="h-4 w-4" />
-                  <span className="font-medium">SKU:</span>
-                  <span>{productDetails.sku}</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <Send className="h-4 w-4" />
-                <a
-                  href={`https://wa.me/${import.meta.env.VITE_WHATSAPP_NUMBER}?text=Hello,%20I%20am%20interested%20in%20${encodeURIComponent(
-                    productDetails.title
-                  )}%20from%20SuitGebeya.%20Can%20you%20provide%20more%20details?`}
-                  className="underline"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  WhatsApp Inquiry
-                </a>
-              </div>
-            </div>
-          </div>
         </div>
-
-        {/* Related Products */}
-        <div className="space-y-4">
-          <h2 className="text-xl font-bold text-[#171e2b]">You May Also Like</h2>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {relatedProducts.map((product) => (
-              <Card key={product._id} className="border border-gray-100 hover:border-primary transition-colors">
-                <CardContent className="p-4">
-                  <div className="aspect-w-1 aspect-h-1 w-full overflow-hidden rounded-lg bg-gray-50">
-                    <img
-                      src={product.image}
-                      alt={product.title}
-                      className="h-full w-full object-cover object-center"
-                    />
-                  </div>
-                  <div className="pt-4">
-                    <h3 className="text-lg font-semibold">{product.title}</h3>
-                    <p className="text-muted-foreground mt-1">
-                      {product.description}
-                    </p>
-                    <div className="mt-2 flex items-center justify-between">
-                      <p className="font-bold">
-                        ${((product.price - (product.price * product.discount) / 100) / 100).toFixed(2)}
-                      </p>
-                      <Button
-                        onClick={() => {
-                          setProductDetails(product);
-                          setCartQuantity(1);
-                          setOpen(true);
-                        }}
-                        variant="outline"
-                        className="btn-outline"
-                      >
-                        Quick View
-                      </Button>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Dialog */}
-      <Dialog open={open} onOpenChange={handleDialogClose}>
-        <DialogContent 
-          className="grid grid-cols-2 gap-8 sm:p-12 max-w-[90vw] sm:max-w-[80vw] lg:max-w-[70vw]" 
-          aria-describedby={descriptionId}
-        >
-          <DialogHeader className="sr-only">
-            <DialogTitle>Product Details</DialogTitle>
-            <DialogDescription id={descriptionId}>
-              View detailed information about the selected product.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="relative overflow-hidden rounded-lg">
-            <img
-              src={productDetails?.image}
-              alt={productDetails?.title}
-              width={600}
-              height={600}
-              className="aspect-square w-full object-cover"
-            />
-          </div>
-          <div className="space-y-4">
-            <div className="space-y-3">
-              <h1 className="text-3xl font-extrabold">{productDetails?.title}</h1>
-              <p className="text-muted-foreground text-2xl">
-                {productDetails?.description}
-              </p>
-            </div>
-            <div className="flex items-center justify-between">
-              <p className="text-2xl font-bold">
-                ${((productDetails?.price - (productDetails?.price * productDetails?.discount) / 100) / 100).toFixed(2)}
-              </p>
-              <Button
-                onClick={handleAddToCart}
-                disabled={isLoading}
-                className="btn-primary"
-              >
-                {isLoading ? "Adding..." : "Add to Cart"}
-              </Button>
-            </div>
-
-            <div className="space-y-4">
-              <div className="flex items-center gap-4">
-                <div className="flex items-center gap-2 text-sm text-gray-500">
-                  <MessageCircle className="h-4 w-4" />
-                  <span>{productDetails?.rating} ({productDetails?.totalRatings} reviews)</span>
-                </div>
-                <div className="flex items-center gap-2 text-sm text-gray-500">
-                  <ShoppingCart className="h-4 w-4" />
-                  <span>{productDetails?.sold} sold</span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-4">
-                <div className="flex-1 space-y-2">
-                  <div className="flex items-center gap-2">
-                    <Settings className="h-4 w-4" />
-                    <span className="font-medium">Category:</span>
-                    <span>{productDetails?.category}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <ExternalLink className="h-4 w-4" />
-                    <span className="font-medium">SKU:</span>
-                    <span>{productDetails?.sku}</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Send className="h-4 w-4" />
-                  <a
-                    href={`https://wa.me/${import.meta.env.VITE_WHATSAPP_NUMBER}?text=Hello,%20I%20am%20interested%20in%20${encodeURIComponent(
-                      productDetails?.title
-                    )}%20from%20SuitGebeya.%20Can%20you%20provide%20more%20details?`}
-                    className="underline"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    WhatsApp Inquiry
-                  </a>
-                </div>
-              </div>
-            </div>
-
-            {/* Quantity Selector */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium">Quantity</span>
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="ghost"
-                    onClick={() => setCartQuantity((prev) => Math.max(1, prev - 1))}
-                    disabled={cartQuantity <= 1}
-                    className="w-10 h-10"
-                  >
-                    <Settings className="h-4 w-4" />
-                  </Button>
-                  <Input
-                    type="number"
-                    value={cartQuantity}
-                    onChange={(e) => setCartQuantity(Math.max(1, parseInt(e.target.value) || 1))}
-                    className="w-16 text-center"
-                    min="1"
-                    step="1"
-                  />
-                  <Button
-                    variant="ghost"
-                    onClick={() => setCartQuantity((prev) => prev + 1)}
-                    className="w-10 h-10"
-                  >
-                    <Settings className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-              <p className="text-xs text-gray-500">
-                Maximum {productDetails?.stock} available
-              </p>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-export default ProductDetails;
+export default ProductDetailsDialog;

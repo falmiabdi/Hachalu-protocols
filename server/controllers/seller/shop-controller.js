@@ -4,6 +4,18 @@ const Order = require("../../models/Order");
 const User = require("../../models/User");
 const { imageUploadUtil } = require("../../helpers/cloudinary");
 
+function getShopIdMatchValues(shopId) {
+  return [shopId, shopId.toString()];
+}
+
+function getSellerSubOrder(order, shopId) {
+  const shopIdText = shopId.toString();
+  return (order.subOrders || []).find((subOrder) => {
+    if (!subOrder?.shopId) return false;
+    return subOrder.shopId.toString() === shopIdText;
+  });
+}
+
 /* ─────────────────────────────────────────────────────────────
    GET SHOP PROFILE
    Returns the authenticated seller's shop document.
@@ -167,6 +179,7 @@ const getSellerDashboard = async (req, res) => {
     }
 
     const shopId = shop._id;
+    const shopIdMatchValues = getShopIdMatchValues(shopId);
 
     /* ── Product count ────────────────────────────────────────── */
     const totalProducts = await Product.countDocuments({ seller: shopId });
@@ -176,7 +189,7 @@ const getSellerDashboard = async (req, res) => {
     const orderAggregation = await Order.aggregate([
       // Only ParentOrders that have a subOrder for this shop
       { $unwind: "$subOrders" },
-      { $match: { "subOrders.shopId": shopId } },
+      { $match: { "subOrders.shopId": { $in: shopIdMatchValues } } },
       {
         $group: {
           _id: null,
@@ -202,7 +215,7 @@ const getSellerDashboard = async (req, res) => {
 
     /* ── Recent 5 orders for this seller's shop ──────────────── */
     const recentOrders = await Order.find(
-      { "subOrders.shopId": shopId },
+      { "subOrders.shopId": { $in: shopIdMatchValues } },
       { subOrders: 1, userId: 1, totalAmount: 1, orderDate: 1, orderStatus: 1 }
     )
       .sort({ orderDate: -1 })
@@ -214,9 +227,7 @@ const getSellerDashboard = async (req, res) => {
       orderId: order._id,
       orderDate: order.orderDate,
       buyerUserId: order.userId,
-      mySubOrder: order.subOrders.find(
-        (s) => s.shopId.toString() === shopId.toString()
-      ),
+      mySubOrder: getSellerSubOrder(order, shopId),
     }));
 
     res.status(200).json({
@@ -255,7 +266,8 @@ const getSellerOrders = async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
     // Build match conditions
-    const matchStage = { "subOrders.shopId": shop._id };
+    const shopIdMatchValues = getShopIdMatchValues(shop._id);
+    const matchStage = { "subOrders.shopId": { $in: shopIdMatchValues } };
     if (status) matchStage["subOrders.status"] = status;
 
     const orders = await Order.find(matchStage)
@@ -271,10 +283,11 @@ const getSellerOrders = async (req, res) => {
       addressInfo: order.addressInfo,
       paymentMethod: order.paymentMethod,
       paymentStatus: order.paymentStatus,
+      paymentId: order.paymentId,
+      payerId: order.payerId,
+      totalAmount: order.totalAmount,
       orderDate: order.orderDate,
-      mySubOrder: order.subOrders.find(
-        (s) => s.shopId.toString() === shop._id.toString()
-      ),
+      mySubOrder: getSellerSubOrder(order, shop._id),
     }));
 
     const total = await Order.countDocuments(matchStage);

@@ -6,8 +6,9 @@ const { appUrls } = require("../../config/app-urls");
 const getAllShops = async (req, res) => {
   try {
     const shops = await Shop.find()
-      .populate("sellerId", "userName email sellerInfo")
+      .populate("sellerId", "userName email role sellerInfo createdAt updatedAt")
       .populate("verifiedBy", "userName email")
+      .sort({ profileSubmittedDate: -1, createdAt: -1 })
       .lean();
 
     res.status(200).json({ success: true, shops });
@@ -71,9 +72,14 @@ const verifyShop = async (req, res) => {
 
     // Update shop
     shop.verificationStatus = "verified";
+    shop.rejectionReason = "";
     shop.verificationApprovedDate = new Date();
     shop.verifiedBy = adminId;
     await shop.save();
+
+    await User.findByIdAndUpdate(shop.sellerId._id, {
+      "sellerInfo.isVerified": true,
+    });
 
     // Send email to seller
     const seller = shop.sellerId;
@@ -132,7 +138,13 @@ const rejectShop = async (req, res) => {
     // Update shop
     shop.verificationStatus = "rejected";
     shop.rejectionReason = rejectionReason;
+    shop.verificationApprovedDate = null;
+    shop.verifiedBy = null;
     await shop.save();
+
+    await User.findByIdAndUpdate(shop.sellerId._id, {
+      "sellerInfo.isVerified": false,
+    });
 
     // Send email to seller
     const seller = shop.sellerId;
@@ -169,7 +181,7 @@ const getPendingShops = async (req, res) => {
     const shops = await Shop.find({
       verificationStatus: { $in: ["pending", "submitted"] },
     })
-      .populate("sellerId", "userName email sellerInfo")
+      .populate("sellerId", "userName email role sellerInfo createdAt updatedAt")
       .sort({ profileSubmittedDate: -1 })
       .lean();
 

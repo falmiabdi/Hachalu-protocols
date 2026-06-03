@@ -1,54 +1,17 @@
-import { Truck, UserPlus, Check, Ban, Loader2 } from "lucide-react";
-import { useState, useEffect } from "react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Separator } from "@/components/ui/separator";
+import { DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { useToast } from "@/components/ui/use-toast";
-import axios from "axios";
+import { Separator } from "@/components/ui/separator";
+import { Loader2 } from "lucide-react";
 import { useId } from "react";
 
-function ShoppingOrderDetails({ orderId, setOpen }) {
-  const [orderDetails, setOrderDetails] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const { toast } = useToast();
+function formatAmount(value) {
+  const amount = Number(value || 0);
+
+  return amount > 1000 ? `$${amount.toFixed(2)}` : `$${amount.toFixed(2)}`;
+}
+
+function ShoppingOrderDetails({ orderDetails, loading = false }) {
   const descriptionId = useId();
-
-  useEffect(() => {
-    const fetchOrderDetails = async () => {
-      setLoading(true);
-      try {
-        const res = await axios.get(
-          `${import.meta.env.VITE_API_URL}/api/orders/${orderId}`,
-          {
-            withCredentials: true,
-          }
-        );
-
-        if (res.data?.success) {
-          setOrderDetails(res.data.order);
-        } else {
-          toast({
-            title: "Failed to fetch order details",
-            variant: "destructive",
-          });
-        }
-      } catch (e) {
-        console.error(e);
-        toast({
-          title: "An error occurred",
-          variant: "destructive",
-        });
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    if (orderId) {
-      fetchOrderDetails();
-    }
-  }, [orderId]);
 
   if (loading) {
     return (
@@ -56,10 +19,10 @@ function ShoppingOrderDetails({ orderId, setOpen }) {
         <DialogHeader className="sr-only">
           <DialogTitle>Order Details</DialogTitle>
           <DialogDescription id={descriptionId}>
-            Loading order details...
+            Loading order details.
           </DialogDescription>
         </DialogHeader>
-        <div className="text-center py-8">
+        <div className="flex flex-col items-center justify-center py-8 text-center">
           <Loader2 className="h-8 w-8 animate-spin" />
           <p className="mt-4">Loading order details...</p>
         </div>
@@ -73,101 +36,87 @@ function ShoppingOrderDetails({ orderId, setOpen }) {
         <DialogHeader className="sr-only">
           <DialogTitle>Order Details</DialogTitle>
           <DialogDescription id={descriptionId}>
-            Order not found.
+            Order details were not found.
           </DialogDescription>
         </DialogHeader>
-        <div className="text-center py-8">
+        <div className="py-8 text-center">
           <p>Order not found</p>
         </div>
       </DialogContent>
     );
   }
 
+  const items = orderDetails?.cartItems || orderDetails?.items || [];
+
   return (
     <DialogContent className="sm:max-w-[600px] p-6" descriptionId={descriptionId}>
-      <DialogHeader className="sr-only">
+      <DialogHeader>
         <DialogTitle>Order Details</DialogTitle>
         <DialogDescription id={descriptionId}>
-          View your order details and status.
+          Review your order items, payment, and current status.
         </DialogDescription>
       </DialogHeader>
       <div className="grid gap-6">
-        <div className="grid gap-3 space-y-2">
-          <div className="flex items-center justify-between py-1.5">
+        <div className="grid gap-3">
+          <div className="flex items-center justify-between gap-4 py-1.5">
             <p className="font-medium">Order ID</p>
-            <Label>{orderDetails?._id}</Label>
+            <Label className="break-all text-right">{orderDetails?._id}</Label>
           </div>
           <div className="flex items-center justify-between py-1.5">
             <p className="font-medium">Order Date</p>
-            <Label>{orderDetails?.orderDate.split("T")[0]}</Label>
+            <Label>{orderDetails?.orderDate?.split("T")[0] || "N/A"}</Label>
           </div>
           <div className="flex items-center justify-between py-1.5">
             <p className="font-medium">Order Price</p>
-            <Label>${(orderDetails?.totalAmount / 100).toFixed(2)}</Label>
+            <Label>{formatAmount(orderDetails?.totalAmount)}</Label>
           </div>
           <div className="flex items-center justify-between py-1.5">
-            <p className="font-medium">Payment method</p>
-            <Label>{orderDetails?.paymentMethod}</Label>
+            <p className="font-medium">Payment Method</p>
+            <Label>{orderDetails?.paymentMethod || "N/A"}</Label>
           </div>
           <div className="flex items-center justify-between py-1.5">
             <p className="font-medium">Payment Status</p>
-            <Label>{orderDetails?.paymentStatus}</Label>
+            <Label>{orderDetails?.paymentStatus || "N/A"}</Label>
           </div>
           <div className="flex items-center justify-between py-1.5">
             <p className="font-medium">Order Status</p>
-            <Label>
-              {orderDetails?.orderStatus === "processing" && (
-                <span className="text-green-600">Processing</span>
-              )}
-              {orderDetails?.orderStatus === "shipped" && (
-                <span className="text-blue-600">Shipped</span>
-              )}
-              {orderDetails?.orderStatus === "delivered" && (
-                <span className="text-green-500">Delivered</span>
-              )}
-              {orderDetails?.orderStatus === "completed" && (
-                <span className="text-green-600">Completed</span>
-              )}
-              {orderDetails?.orderStatus === "cancelled" && (
-                <span className="text-red-600">Cancelled</span>
-              )}
-            </Label>
+            <Label>{orderDetails?.orderStatus || "N/A"}</Label>
           </div>
         </div>
         <Separator />
         <div className="grid gap-3">
-          <div className="font-bold text-base">Order Details</div>
-          <ul className="grid gap-2 space-y-2">
-            {orderDetails?.items && orderDetails?.items.length > 0
-              ? orderDetails?.items.map((item) => (
-                  <li
-                    key={item.productId || item.title}
-                    className="flex items-center justify-between"
-                  >
-                    <div className="flex items-center gap-3">
+          <div className="font-bold text-base">Items</div>
+          <ul className="grid gap-3">
+            {items.length > 0 ? (
+              items.map((item) => (
+                <li
+                  key={item.productId || item.title || `${item.quantity}-${item.price}`}
+                  className="flex items-center justify-between gap-4"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    {item.image ? (
                       <img
                         src={item.image}
                         alt={item.title}
-                        className="w-10 h-10 rounded object-cover"
+                        className="h-10 w-10 rounded object-cover"
                       />
-                      <div>
-                        <p className="font-medium">{item.title}</p>
-                        <p className="text-xs text-gray-500">
-                          {item.color || "N/A"} • {item.size || "N/A"}
-                        </p>
-                      </div>
+                    ) : null}
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{item.title}</p>
+                      <p className="text-xs text-gray-500">
+                        {item.color || "N/A"} / {item.size || "N/A"}
+                      </p>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <p className="text-gray-600">${(item.price / 100).toFixed(2)}</p>
-                      <p className="font-medium">x{item.quantity}</p>
-                    </div>
-                  </li>
-                ))
-              : (
-                <p className="text-gray-500">
-                  No items in this order
-                </p>
-              )}
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-gray-600">{formatAmount(item.price)}</p>
+                    <p className="font-medium">x{item.quantity}</p>
+                  </div>
+                </li>
+              ))
+            ) : (
+              <p className="text-gray-500">No items in this order</p>
+            )}
           </ul>
         </div>
       </div>

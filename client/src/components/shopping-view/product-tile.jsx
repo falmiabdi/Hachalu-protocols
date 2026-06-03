@@ -2,6 +2,7 @@ import { Card, CardContent, CardFooter } from "../ui/card";
 import { Button } from "../ui/button";
 import { brandOptionsMap, categoryOptionsMap } from "@/config";
 import { Badge } from "../ui/badge";
+import fallbackProductImage from "@/assets/suit (1).png";
 
 function ShoppingProductTile({
   product,
@@ -13,7 +14,7 @@ function ShoppingProductTile({
       <div onClick={() => handleGetProductDetails(product?._id)}>
         <div className="relative">
           <img
-            src={product?.image}
+            src={product?.image || fallbackProductImage}
             alt={product?.title}
             className="w-full h-[300px] object-cover rounded-t-lg"
           />

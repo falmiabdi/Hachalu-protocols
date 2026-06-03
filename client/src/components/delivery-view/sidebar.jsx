@@ -10,8 +10,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 const deliverySidebarMenuItems = [
   {
     id: "dashboard",
-    label: "Available Orders",
-    path: "/delivery/dashboard",
+    label: "Delivery Jobs",
+    path: "/delivery/jobs",
     icon: <Package className="w-5 h-5" />,
   },
   {

@@ -6,6 +6,46 @@ const Shop = require("../../models/Shop");
 const { initializeChapaPayment, verifyChapaPayment } = require("../../helpers/chapa");
 const { initializeTelebirrPayment } = require("../../helpers/telebirr");
 
+function getShopSnapshot(productDoc) {
+  if (!productDoc?.seller) {
+    return {
+      shopId: "platform_general_store",
+      shopName: "Platform General Store",
+    };
+  }
+
+  if (typeof productDoc.seller === "object" && productDoc.seller._id) {
+    return {
+      shopId: productDoc.seller._id,
+      shopName:
+        productDoc.seller.shopName ||
+        productDoc.seller.businessName ||
+        productDoc.seller.name ||
+        "Vendor Store",
+    };
+  }
+
+  return {
+    shopId: productDoc.seller,
+    shopName: "Vendor Store",
+  };
+}
+
+function markSubOrdersProcessing(subOrders = [], note) {
+  subOrders.forEach((sub) => {
+    sub.status = "processing";
+    if (!sub.trackingInfo) sub.trackingInfo = {};
+    if (!Array.isArray(sub.trackingInfo.statusHistory)) {
+      sub.trackingInfo.statusHistory = [];
+    }
+    sub.trackingInfo.statusHistory.push({
+      status: "processing",
+      timestamp: new Date(),
+      note,
+    });
+  });
+}
+
 const getPayPalInstance = () => {
   try {
     return require("../../helpers/paypal");
@@ -83,22 +123,11 @@ const createOrder = async (req, res) => {
         : 5.0;
       const deliveryFeeCents = Math.round(deliveryFee * 100);
 
-      // Resolve shop/seller info
-      let shopId = 'platform_general_store';
-      let shopName = 'Platform General Store';
-      if (productDoc?.seller) {
-        if (typeof productDoc.seller === 'object' && productDoc.seller._id) {
-          shopId = productDoc.seller._id.toString();
-          shopName = productDoc.seller.name || 'Vendor Store';
-        } else {
-          shopId = productDoc.seller.toString();
-          const shopDoc = await Shop.findById(shopId);
-          if (shopDoc) shopName = shopDoc.name || 'Vendor Store';
-        }
-      }
+      const { shopId, shopName } = getShopSnapshot(productDoc);
+      const shopKey = shopId.toString();
 
-      if (!subOrdersMap[shopId]) {
-        subOrdersMap[shopId] = {
+      if (!subOrdersMap[shopKey]) {
+        subOrdersMap[shopKey] = {
           shopId,
           shopName,
           items: [],
@@ -108,16 +137,16 @@ const createOrder = async (req, res) => {
         };
       }
 
-      subOrdersMap[shopId].items.push({
+      subOrdersMap[shopKey].items.push({
         productId: ci.productId,
         title: productDoc.title,
         image: productDoc.image,
         price: unitPriceCents,
         quantity: ci.quantity,
-        sellerId: shopId,
+        sellerId: shopKey,
       });
 
-      subOrdersMap[shopId].subTotal += unitPriceCents * ci.quantity;
+      subOrdersMap[shopKey].subTotal += unitPriceCents * ci.quantity;
       itemTotalCents += unitPriceCents * ci.quantity;
     }
 
@@ -214,7 +243,20 @@ const createOrder = async (req, res) => {
          userId,
          cartId,
          cartItems: flattenedCartItems,
-         subOrders: subOrders.map(sub => ({ ...sub, status: "processing" })),
+         subOrders: subOrders.map(sub => ({
+           ...sub,
+           status: "processing",
+           trackingInfo: {
+             ...(sub.trackingInfo || {}),
+             statusHistory: [
+               {
+                 status: "processing",
+                 timestamp: new Date(),
+                 note: "COD order confirmed and delivery job posted automatically.",
+               },
+             ],
+           },
+         })),
          addressInfo,
          orderStatus: "processing",
          paymentMethod: "cod",
@@ -287,12 +329,17 @@ const createOrder = async (req, res) => {
       paypal.payment.create(create_payment_json, async (error, paymentInfo) => {
         if (error) {
           console.error("PayPal create error:", error);
+          const statusCode = Number(error?.httpStatusCode || error?.response?.httpStatusCode);
           const errorMessage =
             error?.response?.message || error?.message ||
             "Error while creating paypal payment";
-          return res.status(500).json({
+          const safeMessage =
+            statusCode === 401 || /401|unauthorized|invalid_client/i.test(errorMessage)
+              ? "PayPal rejected the configured sandbox credentials. Check PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET, and PAYPAL_MODE in server/.env."
+              : errorMessage;
+          return res.status(statusCode === 401 ? 502 : 500).json({
             success: false,
-            message: errorMessage,
+            message: safeMessage,
           });
         } else {
           const newlyCreatedOrder = new Order({
@@ -380,15 +427,16 @@ const capturePayment = async (req, res) => {
       }
     }
 
-     order.paymentStatus = "paid";
-     order.orderStatus = "processing";
-     if (payerId) order.payerId = payerId;
-     if (paymentId && order.paymentMethod !== "chapa") order.paymentId = paymentId;
+    order.paymentStatus = "paid";
+    order.orderStatus = "processing";
+    if (payerId) order.payerId = payerId;
+    if (paymentId && order.paymentMethod !== "chapa") order.paymentId = paymentId;
 
     if (order.subOrders && order.subOrders.length > 0) {
-      order.subOrders.forEach((sub) => {
-        sub.status = "processing";
-      });
+      markSubOrdersProcessing(
+        order.subOrders,
+        `Payment confirmed${payerId ? ` by payer ${payerId}` : ""}; delivery job posted automatically.`
+      );
     }
 
     for (let item of order.cartItems) {

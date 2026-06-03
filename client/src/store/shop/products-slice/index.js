@@ -1,5 +1,6 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import axios from "axios";
+import { API_BASE_URL, getApiErrorMessage } from "@/lib/api";
 
 const initialState = {
   isLoading: false,
@@ -9,42 +10,59 @@ const initialState = {
 
 export const fetchAllFilteredProducts = createAsyncThunk(
   "/products/fetchAllProducts",
-  async ({ filterParams, sortParams }) => {
-    console.log(fetchAllFilteredProducts, "fetchAllFilteredProducts");
-
-    // Convert array values to comma-separated strings as expected by backend
-    const processedFilterParams = {};
-    for (const [key, value] of Object.entries(filterParams)) {
-      if (Array.isArray(value)) {
-        processedFilterParams[key] = value.join(",");
-      } else {
-        processedFilterParams[key] = value;
+  async ({ filterParams = {}, sortParams = "price-lowtohigh" } = {}, { rejectWithValue }) => {
+    try {
+      // Convert array values to comma-separated strings as expected by backend.
+      const processedFilterParams = {};
+      for (const [key, value] of Object.entries(filterParams)) {
+        if (Array.isArray(value)) {
+          processedFilterParams[key] = value.join(",");
+        } else if (value) {
+          processedFilterParams[key] = value;
+        }
       }
+
+      const query = new URLSearchParams({
+        ...processedFilterParams,
+        sortBy: sortParams,
+      });
+
+      const result = await axios.get(
+        `${API_BASE_URL}/api/shop/products/get?${query}`
+      );
+
+      return result?.data;
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data || {
+          success: false,
+          message: getApiErrorMessage(
+            error,
+            "Failed to fetch products. Check that the server is running on port 5000."
+          ),
+        }
+      );
     }
-
-    const query = new URLSearchParams({
-      ...processedFilterParams,
-      sortBy: sortParams,
-    });
-
-    const result = await axios.get(
-      `${import.meta.env.VITE_API_URL}/api/shop/products/get?${query}`
-    );
-
-    console.log(result);
-
-    return result?.data;
   }
 );
 
 export const fetchProductDetails = createAsyncThunk(
   "/products/fetchProductDetails",
-  async (id) => {
-    const result = await axios.get(
-      `${import.meta.env.VITE_API_URL}/api/shop/products/get/${id}`
-    );
+  async (id, { rejectWithValue }) => {
+    try {
+      const result = await axios.get(
+        `${API_BASE_URL}/api/shop/products/get/${id}`
+      );
 
-    return result?.data;
+      return result?.data;
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data || {
+          success: false,
+          message: getApiErrorMessage(error, "Failed to fetch product details."),
+        }
+      );
+    }
   }
 );
 
@@ -63,7 +81,7 @@ const shoppingProductSlice = createSlice({
       })
       .addCase(fetchAllFilteredProducts.fulfilled, (state, action) => {
         state.isLoading = false;
-        state.productList = action.payload.data;
+        state.productList = action.payload?.success ? action.payload.data || [] : [];
       })
       .addCase(fetchAllFilteredProducts.rejected, (state, action) => {
         state.isLoading = false;

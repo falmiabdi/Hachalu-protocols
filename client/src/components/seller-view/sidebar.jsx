@@ -6,8 +6,10 @@ import {
   ReceiptText,
   Menu,
   ListFilter,
+  WalletCards,
 } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
+import { useSelector } from "react-redux";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -37,6 +39,12 @@ const sellerSidebarMenuItems = [
     label: "Orders",
     path: "/seller/orders",
     icon: <ReceiptText className="w-5 h-5" />,
+  },
+  {
+    id: "payments",
+    label: "Payments",
+    path: "/seller/payments",
+    icon: <WalletCards className="w-5 h-5" />,
   },
   {
     id: "select-category",
@@ -81,6 +89,7 @@ function MenuItems({ setOpen, onSelectCategoryClick }) {
 
 function SellerSideBar({ open, setOpen }) {
   const navigate = useNavigate();
+  const user = useSelector((state) => state.auth.user);
   const [categorySheetOpen, setCategorySheetOpen] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState(() => {
     try {
@@ -102,6 +111,24 @@ function SellerSideBar({ open, setOpen }) {
     localStorage.setItem("sellerSelectedCategories", JSON.stringify(updated));
     window.dispatchEvent(new CustomEvent("sellerCategoriesChanged", { detail: updated }));
   };
+
+  const verificationStatus = user?.verificationStatus || "pending";
+  const statusText =
+    verificationStatus === "verified"
+      ? "Verified Vendor"
+      : verificationStatus === "submitted"
+        ? "Under Review"
+        : verificationStatus === "rejected"
+          ? "Needs Update"
+          : "Profile Pending";
+  const statusColor =
+    verificationStatus === "verified"
+      ? "bg-emerald-500"
+      : verificationStatus === "submitted"
+        ? "bg-amber-500"
+        : verificationStatus === "rejected"
+          ? "bg-red-500"
+          : "bg-blue-500";
 
   return (
     <>
@@ -135,8 +162,8 @@ function SellerSideBar({ open, setOpen }) {
             Status
           </div>
           <div className="flex items-center gap-2 px-2 py-1 bg-[#ddb3a3]/10 rounded border border-[#ddb3a3]/20 text-[#ddb3a3] text-xs font-semibold">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            Verified Vendor
+            <span className={`w-2 h-2 rounded-full ${statusColor} animate-pulse`} />
+            {statusText}
           </div>
         </div>
       </aside>

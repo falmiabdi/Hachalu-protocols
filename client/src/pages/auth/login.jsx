@@ -23,6 +23,13 @@ function AuthLogin() {
     dispatch(loginUser(formData)).then((result) => {
       if (loginUser.fulfilled.match(result)) {
         const payload = result.payload;
+        if (!payload?.success || !payload?.user) {
+          toast({
+            title: payload?.message || "Login failed. Check email/password.",
+            variant: "destructive",
+          });
+          return;
+        }
         if (payload?.requiresPasswordChange) {
           toast({
             title: "Set your new password",

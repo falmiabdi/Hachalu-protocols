@@ -70,6 +70,14 @@ function AuthRegister() {
 
     dispatch(registerUser(payload)).then((result) => {
       if (registerUser.fulfilled.match(result)) {
+        if (!result.payload?.success) {
+          toast({
+            title: result.payload?.message || "Registration failed.",
+            variant: "destructive",
+          });
+          return;
+        }
+
         toast({ title: result.payload?.message || "Registration successful." });
         if (role === "delivery_agent") {
           navigate("/auth/login");

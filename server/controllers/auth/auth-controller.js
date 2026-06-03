@@ -94,12 +94,20 @@ const registerUser = async (req, res) => {
     if (!ensureDbConnected(res)) return;
 
     const normalizedEmail = normalizeEmail(email);
+    const publicRegistrationRoles = ["user", "delivery_agent"];
 
     /* ── Prevent self-registration for sellers ────────────────── */
     if (role === "seller") {
       return res.status(403).json({
         success: false,
         message: "Sellers must be registered by admin. Please contact admin to create your account.",
+      });
+    }
+
+    if (!publicRegistrationRoles.includes(role)) {
+      return res.status(403).json({
+        success: false,
+        message: "This account role cannot be registered from the public page.",
       });
     }
 

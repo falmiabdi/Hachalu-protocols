@@ -124,7 +124,7 @@ function ShoppingHome() {
   const smartestSuits       = productList?.slice(0, 5)   || [];
   const luxuryFormal        = productList?.slice(5, 10)  || [];
   const stunningAccessories = productList?.slice(10, 15) || [];
-
+console.log('Product list for homepage', productList);
   return (
     <div className="flex flex-col min-h-screen bg-[#0b0f1a]">
 
