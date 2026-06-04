@@ -9,6 +9,7 @@ const {
   getMyPostedJobs,
   getJobDetails,
   selectAgentForJob,
+  inviteAgentForJob,
   cancelJob,
   signContract,
 } = require("../../controllers/delivery/post-controller");
@@ -24,6 +25,7 @@ const {
   getAgentPublicProfile,
   getMyDeliveryProfile,
   updateDeliveryProfile,
+  listAgents,
 } = require("../../controllers/delivery/tracking-controller");
 
 const {
@@ -49,12 +51,15 @@ router.get("/jobs/browse", requireDeliveryAgentRole, browseJobs);
 router.get("/jobs/my-applications", requireDeliveryAgentRole, getMyApplications);
 router.get("/jobs/my-contracts", requireDeliveryAgentRole, getMyContracts);
 
+// Agent directory (for posters to invite a specific agent)
+router.get("/agents", listAgents);
 // Public agent profile (verification badges / rating) for posters & buyers
 router.get("/agents/:agentId/public", getAgentPublicProfile);
 
 // ── 2. PARAMETERISED JOB ROUTES ──────────────────────────────────── //
 router.get("/jobs/:jobId", getJobDetails);
 router.put("/jobs/:jobId/select-agent", selectAgentForJob);
+router.put("/jobs/:jobId/invite", inviteAgentForJob);
 router.put("/jobs/:jobId/sign", signContract);
 router.delete("/jobs/:jobId", cancelJob);
 

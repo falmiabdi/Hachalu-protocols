@@ -141,54 +141,14 @@ const getJobDetails = async (req, res) => {
   }
 };
 
-// Select a delivery agent for the job and generate contract terms
-const selectAgentForJob = async (req, res) => {
-  try {
-    const { jobId } = req.params;
-    const { agentId } = req.body;
+// Generate the bilateral contract text (Gemini if available, else offline)
+async function generateContractText(job, poster, agent, finalProposedPrice) {
+  const client = getGeminiClient();
+  let contractText = "";
 
-    const job = await DeliveryJob.findById(jobId);
-    if (!job) {
-      return res.status(404).json({ success: false, message: "Job not found." });
-    }
-
-    if (job.status !== "posted") {
-      return res.status(400).json({ success: false, message: "Job is already assigned or cancelled." });
-    }
-
-    const applicant = job.applicants.find((a) => a.agentId.toString() === agentId);
-    if (!applicant) {
-      return res.status(400).json({ success: false, message: "Agent has not applied to this job." });
-    }
-
-    const agent = await User.findById(agentId);
-    if (!agent) {
-      return res.status(404).json({ success: false, message: "Agent user not found." });
-    }
-
-    const poster = await User.findById(job.postedBy);
-
-    // Update applicant status
-    applicant.status = "accepted";
-    job.selectedAgentId = agentId;
-    job.status = "accepted";
-    job.acceptedAt = new Date();
-
-    // Reject other applicants
-    job.applicants.forEach((a) => {
-      if (a.agentId.toString() !== agentId) {
-        a.status = "rejected";
-      }
-    });
-
-    // Generate contract content via Gemini if available, otherwise offline template
-    const finalProposedPrice = applicant.proposedPrice || job.payout;
-    const client = getGeminiClient();
-    let contractText = "";
-
-    if (client) {
-      try {
-        const prompt = `
+  if (client) {
+    try {
+      const prompt = `
           You are the legal notary and logistics architect of "StarGebeya" (A premium global artisan e-commerce multi-vendor platform).
           Develop a formal and culturally ground-breaking Logistics & Carriage Agreement contract between:
           
@@ -255,46 +215,135 @@ TERMS OF RESPONSIBILITIES:
       `.trim();
     }
 
-    job.contractContent = contractText;
-    job.trackingLogs.push({
-      timestamp: new Date(),
-      status: "accepted",
-      note: `Bilateral contract draft established. Awaiting digital signatures.`,
-      location: job.pickupLocation?.address || "Origin",
-      updatedBy: "system",
-    });
+  return contractText;
+}
 
-    // If order_delivery: update sub-order status to accepted/in_transit
-    if (job.jobType === "order_delivery" && job.orderRef && job.subOrderRef) {
-      const order = await Order.findById(job.orderRef);
-      if (order) {
-        const subOrder = order.subOrders.id(job.subOrderRef);
-        if (subOrder) {
-          subOrder.status = "accepted";
-          subOrder.deliveryAgent = agentId;
-          if (!subOrder.trackingInfo) subOrder.trackingInfo = {};
-          if (!Array.isArray(subOrder.trackingInfo.statusHistory)) {
-            subOrder.trackingInfo.statusHistory = [];
-          }
-          subOrder.trackingInfo.statusHistory.push({
-            status: "accepted",
-            timestamp: new Date(),
-            note: `Agent ${agent.userName} accepted bid application.`,
-          });
-          await order.save();
+// Shared assignment: set selected agent, generate + attach contract,
+// reject other applicants, and sync the linked sub-order. Returns the job.
+async function assignAgentToJob(job, agentId, finalProposedPrice) {
+  const agent = await User.findById(agentId);
+  if (!agent || agent.role !== "delivery_agent") {
+    const err = new Error("Delivery agent not found.");
+    err.statusCode = 404;
+    throw err;
+  }
+  const poster = await User.findById(job.postedBy);
+  const price = finalProposedPrice || job.payout;
+
+  job.selectedAgentId = agentId;
+  job.status = "accepted";
+  job.acceptedAt = new Date();
+  job.applicants.forEach((a) => {
+    a.status = a.agentId.toString() === agentId.toString() ? "accepted" : "rejected";
+  });
+
+  job.contractContent = await generateContractText(job, poster, agent, price);
+  job.trackingLogs.push({
+    timestamp: new Date(),
+    status: "accepted",
+    note: "Bilateral contract draft established. Awaiting digital signatures.",
+    location: job.pickupLocation?.address || "Origin",
+    updatedBy: "system",
+  });
+
+  // If order_delivery: reflect the assignment on the linked sub-order
+  if (job.jobType === "order_delivery" && job.orderRef && job.subOrderRef) {
+    const order = await Order.findById(job.orderRef);
+    if (order) {
+      const subOrder = order.subOrders.id(job.subOrderRef);
+      if (subOrder) {
+        subOrder.status = "accepted";
+        subOrder.deliveryAgent = agentId;
+        if (!subOrder.trackingInfo) subOrder.trackingInfo = {};
+        if (!Array.isArray(subOrder.trackingInfo.statusHistory)) {
+          subOrder.trackingInfo.statusHistory = [];
         }
+        subOrder.trackingInfo.statusHistory.push({
+          status: "accepted",
+          timestamp: new Date(),
+          note: `Agent ${agent.userName} assigned to this delivery.`,
+        });
+        await order.save();
       }
     }
+  }
 
-    await job.save();
+  await job.save();
+  notifyAgentOfSelection(agent, job);
+  return job;
+}
 
-    // Trigger mock notification
-    notifyAgentOfSelection(agent, job);
+// Accept an existing bid from an agent who applied.
+const selectAgentForJob = async (req, res) => {
+  try {
+    const { jobId } = req.params;
+    const { agentId } = req.body;
 
-    res.status(200).json({ success: true, data: job });
+    const job = await DeliveryJob.findById(jobId);
+    if (!job) return res.status(404).json({ success: false, message: "Job not found." });
+    if (job.postedBy.toString() !== req.user.id) {
+      return res.status(403).json({ success: false, message: "Only the poster can assign this job." });
+    }
+    if (job.status !== "posted") {
+      return res.status(400).json({ success: false, message: "Job is already assigned or cancelled." });
+    }
+
+    const applicant = job.applicants.find((a) => a.agentId.toString() === agentId);
+    if (!applicant) {
+      return res.status(400).json({ success: false, message: "Agent has not applied to this job." });
+    }
+
+    const updated = await assignAgentToJob(job, agentId, applicant.proposedPrice);
+    res.status(200).json({ success: true, data: updated });
   } catch (e) {
     console.error("[selectAgentForJob]", e);
-    res.status(500).json({ success: false, message: "Server error." });
+    res.status(e.statusCode || 500).json({ success: false, message: e.message || "Server error." });
+  }
+};
+
+// Invite a specific agent directly (no prior bid). Adds them as an
+// applicant and immediately assigns + generates the contract for signing.
+const inviteAgentForJob = async (req, res) => {
+  try {
+    const { jobId } = req.params;
+    const { agentId } = req.body;
+    if (!agentId) {
+      return res.status(400).json({ success: false, message: "agentId is required." });
+    }
+
+    const job = await DeliveryJob.findById(jobId);
+    if (!job) return res.status(404).json({ success: false, message: "Job not found." });
+    if (job.postedBy.toString() !== req.user.id) {
+      return res.status(403).json({ success: false, message: "Only the poster can invite an agent." });
+    }
+    if (job.status !== "posted") {
+      return res.status(400).json({ success: false, message: "Job is already assigned or cancelled." });
+    }
+
+    const agent = await User.findById(agentId);
+    if (!agent || agent.role !== "delivery_agent") {
+      return res.status(404).json({ success: false, message: "Delivery agent not found." });
+    }
+
+    // Record the invite as an applicant if not already present.
+    if (!job.applicants.some((a) => a.agentId.toString() === agentId.toString())) {
+      job.applicants.push({
+        agentId,
+        proposedPrice: job.payout,
+        message: "Direct invitation from poster.",
+        status: "applied",
+      });
+    }
+
+    const updated = await assignAgentToJob(job, agentId, job.payout);
+    res.status(200).json({
+      success: true,
+      message: "Agent invited and contract generated.",
+      data: updated,
+    });
+  } catch (e) {
+    console.error("[inviteAgentForJob]", e);
+    res.status(e.statusCode || 500).json({ success: false, message: e.message || "Server error." });
   }
 };
 
@@ -406,6 +455,7 @@ module.exports = {
   getMyPostedJobs,
   getJobDetails,
   selectAgentForJob,
+  inviteAgentForJob,
   cancelJob,
   signContract,
 };

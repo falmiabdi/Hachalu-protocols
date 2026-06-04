@@ -2,6 +2,35 @@ const Order = require("../../models/Order");
 const Cart = require("../../models/Cart");
 const Product = require("../../models/Product");
 const Shop = require("../../models/Shop");
+const PlatformConfig = require("../../models/PlatformConfig");
+
+/**
+ * Apply the platform selling commission to a paid order.
+ * Platform keeps platformFee% of each sub-order's product subtotal;
+ * the remainder (netPayout) is released to the seller from escrow on
+ * delivery. Mutates the order in place and returns the total commission.
+ */
+async function applyPlatformCommission(order) {
+  const config = await PlatformConfig.getConfig();
+  const feePercent = config.commissionSettings?.platformFee ?? 5;
+
+  let totalCommission = 0;
+  let totalNet = 0;
+
+  (order.subOrders || []).forEach((sub) => {
+    const base = Number(sub.subTotal || 0);
+    const commission = Math.round((base * feePercent) / 100);
+    sub.commission = commission;
+    sub.netPayout = base - commission;
+    totalCommission += commission;
+    totalNet += sub.netPayout;
+  });
+
+  order.platformFeePercent = feePercent;
+  order.platformCommission = totalCommission;
+  order.sellerNetTotal = totalNet;
+  return totalCommission;
+}
 
 const { initializeChapaPayment, verifyChapaPayment } = require("../../helpers/chapa");
 const { initializeTelebirrPayment } = require("../../helpers/telebirr");
@@ -266,6 +295,9 @@ const createOrder = async (req, res) => {
          orderUpdateDate,
        });
 
+      // Record the platform selling commission on the COD order too.
+      await applyPlatformCommission(newlyCreatedOrder);
+
       await newlyCreatedOrder.save();
 
       // Deduct products inventory stock directly
@@ -429,8 +461,14 @@ const capturePayment = async (req, res) => {
 
     order.paymentStatus = "paid";
     order.orderStatus = "processing";
+    // Funds collected → held in escrow until delivery confirmation.
+    order.escrowStatus = "held";
     if (payerId) order.payerId = payerId;
     if (paymentId && order.paymentMethod !== "chapa") order.paymentId = paymentId;
+
+    // Business rule: platform takes its selling commission (default 5%)
+    // from the order payment; the seller net is released on delivery.
+    await applyPlatformCommission(order);
 
     if (order.subOrders && order.subOrders.length > 0) {
       markSubOrdersProcessing(

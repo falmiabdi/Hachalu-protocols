@@ -49,6 +49,13 @@ const SubOrderSchema = new mongoose.Schema(
     subTotal: { type: Number, default: 0 },
     deliveryFee: { type: Number, default: 0 },
 
+    /* ── Platform commission split (computed when payment paid) ─
+       commission = platformFee% of subTotal (platform keeps).
+       netPayout  = subTotal - commission (released to seller from
+                    escrow upon delivery confirmation). */
+    commission: { type: Number, default: 0 },
+    netPayout: { type: Number, default: 0 },
+
     /* ── Sub-order status (tracks per-seller fulfillment) ────── */
     status: {
       type: String,
@@ -154,6 +161,14 @@ const OrderSchema = new mongoose.Schema(
 
     /* ── Financial Totals ────────────────────────────────────── */
     totalAmount: { type: Number, required: true },
+
+    /* ── Platform Commission (selling fee) ───────────────────────
+       platformFeePercent: rate applied at payment time (e.g. 5).
+       platformCommission: total platform cut across all sub-orders.
+       sellerNetTotal:     total released to sellers after commission. */
+    platformFeePercent: { type: Number, default: 0 },
+    platformCommission: { type: Number, default: 0 },
+    sellerNetTotal: { type: Number, default: 0 },
 
     /* ── Escrow System ───────────────────────────────────────── */
     /* held     → money collected but not yet released to seller(s)

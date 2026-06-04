@@ -14,6 +14,8 @@ const initialState = {
   jobDetails: null,
   // Agent's own delivery profile
   deliveryProfile: null,
+  // Directory of agents a poster can invite
+  availableAgents: [],
 };
 
 const BASE_URL = `${import.meta.env.VITE_API_URL}/api/delivery`;
@@ -69,6 +71,37 @@ export const selectAgentForJob = createAsyncThunk(
       const response = await axios.put(
         `${BASE_URL}/jobs/${jobId}/select-agent`,
         { agentId, proposedPrice, artisanSignature },
+        { withCredentials: true }
+      );
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+export const fetchAvailableAgents = createAsyncThunk(
+  "/delivery/fetchAvailableAgents",
+  async (params = {}, { rejectWithValue }) => {
+    try {
+      const query = new URLSearchParams(params).toString();
+      const response = await axios.get(`${BASE_URL}/agents?${query}`, {
+        withCredentials: true,
+      });
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+export const inviteAgent = createAsyncThunk(
+  "/delivery/inviteAgent",
+  async ({ jobId, agentId }, { rejectWithValue }) => {
+    try {
+      const response = await axios.put(
+        `${BASE_URL}/jobs/${jobId}/invite`,
+        { agentId },
         { withCredentials: true }
       );
       return response.data;
@@ -326,6 +359,10 @@ const deliveryTrackingSlice = createSlice({
       .addCase(fetchMyContracts.rejected, (state) => {
         state.isLoading = false;
         state.myContracts = [];
+      })
+      // Available agents (invite directory)
+      .addCase(fetchAvailableAgents.fulfilled, (state, action) => {
+        state.availableAgents = action.payload.data || [];
       })
       // Delivery profile
       .addCase(fetchMyDeliveryProfile.fulfilled, (state, action) => {

@@ -95,28 +95,32 @@ function CheckAuth({ isAuthenticated, user, children }) {
       }
     }
 
+    // Route protection is matched by PORTAL PREFIX (startsWith), not a loose
+    // substring — otherwise seller paths like "/seller/delivery-jobs" would
+    // match the "/delivery" delivery-agent guard and wrongly redirect.
+
     // Superadmin route protection
-    if (location.pathname.includes("/superadmin") && role !== "superadmin") {
+    if (location.pathname.startsWith("/superadmin") && role !== "superadmin") {
       return <Navigate to="/unauth-page" />;
     }
 
     // Admin route protection
-    if (location.pathname.includes("/admin") && role !== "admin" && role !== "superadmin") {
+    if (location.pathname.startsWith("/admin") && role !== "admin" && role !== "superadmin") {
       return <Navigate to="/unauth-page" />;
     }
 
     // Seller route protection
-    if (location.pathname.includes("/seller") && role !== "seller" && role !== "admin" && role !== "superadmin") {
+    if (location.pathname.startsWith("/seller") && role !== "seller" && role !== "admin" && role !== "superadmin") {
       return <Navigate to="/unauth-page" />;
     }
 
-    // Delivery agent route protection
-    if (location.pathname.includes("/delivery") && role !== "delivery_agent") {
+    // Delivery agent route protection (delivery PORTAL only, not "/seller/delivery-*")
+    if (location.pathname.startsWith("/delivery") && role !== "delivery_agent") {
       return <Navigate to="/unauth-page" />;
     }
 
     // Redirect administrative roles away from shopping views (consistent with legacy behavior)
-    if (location.pathname.includes("/shop")) {
+    if (location.pathname.startsWith("/shop")) {
       if (role === "admin" || role === "superadmin") {
         return <Navigate to={getDashboardRedirectPath(role)} />;
       }

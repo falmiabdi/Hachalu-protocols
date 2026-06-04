@@ -407,6 +407,43 @@ const updateDeliveryProfile = async (req, res) => {
   }
 };
 
+// List delivery agents a poster can invite directly. Optional filters:
+// serviceArea (city), vehicleType. Returns public-safe fields only.
+const listAgents = async (req, res) => {
+  try {
+    const { serviceArea, vehicleType } = req.query;
+    const query = { role: "delivery_agent", isBanned: { $ne: true } };
+    if (vehicleType) query["deliveryInfo.vehicleType"] = vehicleType;
+    if (serviceArea) query["deliveryInfo.serviceAreas"] = new RegExp(serviceArea, "i");
+
+    const agents = await User.find(query)
+      .select("userName email deliveryInfo.vehicleType deliveryInfo.rating deliveryInfo.completedJobs deliveryInfo.serviceAreas deliveryInfo.isAvailable deliveryInfo.verificationBadges")
+      .limit(100);
+
+    const data = agents.map((a) => {
+      const approved = (a.deliveryInfo?.verificationBadges || []).filter(
+        (b) => b.status === "approved"
+      );
+      return {
+        _id: a._id,
+        userName: a.userName,
+        vehicleType: a.deliveryInfo?.vehicleType || null,
+        rating: a.deliveryInfo?.rating || 0,
+        completedJobs: a.deliveryInfo?.completedJobs || 0,
+        serviceAreas: a.deliveryInfo?.serviceAreas || [],
+        isAvailable: a.deliveryInfo?.isAvailable !== false,
+        isVerified: approved.length > 0,
+        verifiedBadgeCount: approved.length,
+      };
+    });
+
+    res.status(200).json({ success: true, data });
+  } catch (e) {
+    console.error("[listAgents]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
 module.exports = {
   browseJobs,
   applyForJob,
@@ -418,4 +455,5 @@ module.exports = {
   getAgentPublicProfile,
   getMyDeliveryProfile,
   updateDeliveryProfile,
+  listAgents,
 };

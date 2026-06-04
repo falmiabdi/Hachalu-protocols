@@ -46,6 +46,15 @@ function ContractCard({ job, onChanged }) {
   const bothSigned = job.contractSignedByPoster && job.contractSignedByAgent;
   const next = NEXT_STATUS[job.status];
 
+  // For order-delivery jobs, chat in the shared order room (buyer + seller +
+  // agent). For direct jobs, chat with the poster only.
+  const chatContext =
+    job.jobType === "order_delivery" && job.orderRef && job.subOrderRef
+      ? { context: "order", orderId: job.orderRef, subOrderId: job.subOrderRef }
+      : { context: "job", jobId: job._id };
+  const chatLabel =
+    job.jobType === "order_delivery" ? "Message buyer & seller" : "Message poster";
+
   const handleSign = async () => {
     setSigning(true);
     try {
@@ -115,7 +124,7 @@ function ContractCard({ job, onChanged }) {
               </p>
             </div>
           </div>
-          <ChatDialog context={{ context: "job", jobId: job._id }} label="Message poster" />
+          <ChatDialog context={chatContext} label={chatLabel} />
         </div>
 
         {/* Signature status */}

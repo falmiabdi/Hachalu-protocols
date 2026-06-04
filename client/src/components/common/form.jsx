@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import {
@@ -18,13 +20,51 @@ function CommonForm({
   buttonText,
   isBtnDisabled,
 }) {
+  // Track which password fields are currently revealed (keyed by field name)
+  const [shownPasswords, setShownPasswords] = useState({});
+  const togglePassword = (name) =>
+    setShownPasswords((prev) => ({ ...prev, [name]: !prev[name] }));
+
+  function renderPasswordInput(getControlItem, value) {
+    const revealed = !!shownPasswords[getControlItem.name];
+    return (
+      <div className="relative">
+        <Input
+          name={getControlItem.name}
+          placeholder={getControlItem.placeholder}
+          id={getControlItem.name}
+          type={revealed ? "text" : "password"}
+          value={value}
+          className="pr-10"
+          onChange={(event) =>
+            setFormData({
+              ...formData,
+              [getControlItem.name]: event.target.value,
+            })
+          }
+        />
+        <button
+          type="button"
+          onClick={() => togglePassword(getControlItem.name)}
+          aria-label={revealed ? "Hide password" : "Show password"}
+          className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+        >
+          {revealed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </button>
+      </div>
+    );
+  }
+
   function renderInputsByComponentType(getControlItem) {
     let element = null;
     const value = formData[getControlItem.name] || "";
 
     switch (getControlItem.componentType) {
       case "input":
-        element = (
+        element =
+          getControlItem.type === "password"
+            ? renderPasswordInput(getControlItem, value)
+            : (
           <Input
             name={getControlItem.name}
             placeholder={getControlItem.placeholder}
@@ -87,7 +127,10 @@ function CommonForm({
         break;
 
       default:
-        element = (
+        element =
+          getControlItem.type === "password"
+            ? renderPasswordInput(getControlItem, value)
+            : (
           <Input
             name={getControlItem.name}
             placeholder={getControlItem.placeholder}

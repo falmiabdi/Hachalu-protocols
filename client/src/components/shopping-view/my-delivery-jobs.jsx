@@ -5,22 +5,27 @@ import {
   fetchJobDetails,
   selectAgentForJob,
   signContract,
+  fetchAvailableAgents,
+  inviteAgent,
 } from "@/store/delivery/tracking-slice";
 import PostDeliveryJob from "./post-delivery-job";
-import { Plus, CheckCircle, Clock, Truck, Shield, FileCheck, Loader2, PenLine } from "lucide-react";
+import { Plus, CheckCircle, Clock, Truck, Shield, FileCheck, Loader2, PenLine, UserPlus, Star, X } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
 import { ChatDialog } from "@/components/common/chat-panel";
+import VerifiedBadge from "@/components/common/verified-badge";
 
 export default function MyDeliveryJobs() {
   const dispatch = useDispatch();
   const { toast } = useToast();
-  const { myPostedJobs, jobDetails, isLoading } = useSelector(state => state.deliveryTracking);
-  
+  const { myPostedJobs, jobDetails, isLoading, availableAgents } = useSelector(state => state.deliveryTracking);
+
   const [showPostingForm, setShowPostingForm] = useState(false);
   const [activeJobId, setActiveJobId] = useState(null);
   const [artisanSignatureName, setArtisanSignatureName] = useState("");
   const [signingLoading, setSigningLoading] = useState(false);
   const [generatingContract, setGeneratingContract] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [invitingId, setInvitingId] = useState(null);
 
   useEffect(() => {
     dispatch(fetchMyPostedJobs());
@@ -61,6 +66,26 @@ export default function MyDeliveryJobs() {
       });
     } finally {
       setSigningLoading(false);
+    }
+  };
+
+  const openInviteModal = () => {
+    setInviteOpen(true);
+    dispatch(fetchAvailableAgents());
+  };
+
+  const handleInvite = async (agentId) => {
+    setInvitingId(agentId);
+    try {
+      await dispatch(inviteAgent({ jobId: activeJobId, agentId })).unwrap();
+      toast({ title: "Agent invited! Contract generated." });
+      setInviteOpen(false);
+      dispatch(fetchJobDetails(activeJobId));
+      dispatch(fetchMyPostedJobs());
+    } catch (err) {
+      toast({ title: "Failed to invite agent", variant: "destructive", description: err.message });
+    } finally {
+      setInvitingId(null);
     }
   };
 
@@ -190,6 +215,13 @@ export default function MyDeliveryJobs() {
                 <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 leading-relaxed">
                   Your dispatch task is published to StarGebeya's regional logistics network.
                 </p>
+                <button
+                  onClick={openInviteModal}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Invite a specific agent
+                </button>
               </div>
             )}
 
@@ -273,7 +305,17 @@ export default function MyDeliveryJobs() {
                   )}
                   {jobDetails.selectedAgentId && (
                     <ChatDialog
-                      context={{ context: "job", jobId: jobDetails._id }}
+                      context={
+                        jobDetails.jobType === "order_delivery" &&
+                        jobDetails.orderRef &&
+                        jobDetails.subOrderRef
+                          ? {
+                              context: "order",
+                              orderId: jobDetails.orderRef,
+                              subOrderId: jobDetails.subOrderRef,
+                            }
+                          : { context: "job", jobId: jobDetails._id }
+                      }
                       label="Message agent"
                     />
                   )}
@@ -318,6 +360,72 @@ export default function MyDeliveryJobs() {
           </div>
         )}
       </div>
+
+      {/* Invite a specific agent modal */}
+      {inviteOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between pb-3">
+              <div>
+                <h3 className="font-bold text-slate-900">Invite a Delivery Agent</h3>
+                <p className="text-[11px] text-slate-400">
+                  Send a direct contract to a specific agent — no bidding required.
+                </p>
+              </div>
+              <button onClick={() => setInviteOpen(false)} className="text-slate-400 hover:text-slate-700">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="max-h-[60vh] space-y-2 overflow-y-auto">
+              {(!availableAgents || availableAgents.length === 0) ? (
+                <p className="py-8 text-center text-xs text-slate-400">
+                  No delivery agents available right now.
+                </p>
+              ) : (
+                availableAgents.map((agent) => (
+                  <div
+                    key={agent._id}
+                    className="flex items-center justify-between rounded-xl border border-slate-200 p-3"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="rounded-full bg-blue-50 p-2 text-blue-600">
+                        <Truck className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-sm font-bold text-slate-800">{agent.userName}</span>
+                          {agent.isVerified && <VerifiedBadge size="sm" showLabel={false} />}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-500">
+                          <span className="inline-flex items-center gap-0.5">
+                            <Star className="h-3 w-3 text-amber-500" />
+                            {(agent.rating || 0).toFixed(1)}
+                          </span>
+                          <span>· {agent.completedJobs || 0} jobs</span>
+                          {agent.vehicleType && <span>· {agent.vehicleType}</span>}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => handleInvite(agent._id)}
+                      disabled={invitingId === agent._id}
+                      className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+                    >
+                      {invitingId === agent._id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <UserPlus className="h-3.5 w-3.5" />
+                      )}
+                      Invite
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -88,8 +88,8 @@ function MenuItems({ setOpen, onSelectCategoryClick }) {
             }}
             className={`flex items-center gap-3 px-4 py-3 rounded-lg cursor-pointer transition-all duration-300 transform hover:scale-102 hover:translate-x-1 ${
               isActive
-                ? "bg-[#f59e0b] text-[#0f172a] font-bold shadow-md animate-scale-hover"
-                : "text-gray-300 hover:bg-[#0f172a] hover:text-[#f59e0b]"
+                ? "bg-blue-600 text-white font-bold shadow-md animate-scale-hover"
+                : "text-slate-300 hover:bg-white/5 hover:text-[#f59e0b]"
             }`}
           >
             {menuItem.icon}
