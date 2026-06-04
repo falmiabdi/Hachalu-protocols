@@ -77,7 +77,7 @@ function ChangePasswordFirstTime() {
   return (
     <div className="flex items-center justify-center min-h-screen bg-gray-100 p-4">
       <Card className="w-full max-w-md shadow-lg">
-        <CardHeader className="bg-gradient-to-r from-[#171e2b] to-[#2d3e5f] text-white rounded-t-lg">
+        <CardHeader className="bg-gradient-to-r from-[#0f172a] to-[#2d3e5f] text-white rounded-t-lg">
           <CardTitle className="flex items-center gap-2">
             <CheckCircle2 className="w-5 h-5" />
             Welcome to SuitGebeya
@@ -154,7 +154,7 @@ function ChangePasswordFirstTime() {
             <Button
               type="submit"
               disabled={isLoading}
-              className="w-full bg-[#171e2b] hover:bg-[#2d3e5f] font-bold"
+              className="w-full bg-[#0f172a] hover:bg-[#2d3e5f] font-bold"
             >
               {isLoading ? "Changing Password..." : "Change Password & Continue"}
             </Button>

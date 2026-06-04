@@ -59,7 +59,7 @@ function JobDetailPanel({ job, onApply, onPay, onRate }) {
             ) : null}
             <Badge variant="secondary">{job.vehicleType}</Badge>
           </div>
-          <DialogTitle className="text-2xl font-black tracking-tight text-[#171e2b] sm:text-3xl">
+          <DialogTitle className="text-2xl font-black tracking-tight text-[#0f172a] sm:text-3xl">
             {job.title}
           </DialogTitle>
           <DialogDescription id={descriptionId} className="max-w-2xl text-sm leading-6">
@@ -112,7 +112,7 @@ function JobDetailPanel({ job, onApply, onPay, onRate }) {
               <ol className="space-y-3">
                 {job.timeline.map((event) => (
                   <li key={`${event.status}-${event.time}`} className="flex gap-3">
-                    <span className="mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#171e2b] text-white">
+                    <span className="mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#0f172a] text-white">
                       <PackageCheck className="h-3.5 w-3.5" />
                     </span>
                     <div className="min-w-0">

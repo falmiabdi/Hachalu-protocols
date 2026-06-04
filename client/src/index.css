@@ -6,8 +6,8 @@
    MULTI-VENDOR MARKETPLACE — GLOBAL COLOR SYSTEM
    60/30/10 Rule:
      60% Dominant  → White (#ffffff)       Page backgrounds, cards, forms
-     30% Secondary → Dark Navy (#171e2b)   Navbar, sidebar, footer, headers
-     10% Accent    → Warm Peach (#ddb3a3)  Buttons, badges, CTAs
+     30% Secondary → Dark Navy (#0f172a)   Navbar, sidebar, footer, headers
+     10% Accent    → Warm Peach (#f59e0b)  Buttons, badges, CTAs
    ============================================================= */
 
 @layer base {
@@ -15,8 +15,8 @@
     /* ── 60% Dominant: White backgrounds ────────────────────── */
     --background:           0 0% 100%;          /* #ffffff */
     --card:                 0 0% 100%;          /* #ffffff */
-    --card-foreground:      219 27% 13%;        /* #171e2b — text on white cards */
-    --foreground:           219 27% 13%;        /* #171e2b — base body text */
+    --card-foreground:      219 27% 13%;        /* #0f172a — text on white cards */
+    --foreground:           219 27% 13%;        /* #0f172a — base body text */
     --popover:              0 0% 100%;
     --popover-foreground:   219 27% 13%;
 
@@ -25,21 +25,21 @@
        We assign Warm Peach here so all CTA buttons get the
        brand accent automatically. Foreground is Dark Navy
        for WCAG AA contrast compliance. */
-    --primary:              13 42% 76%;         /* #ddb3a3 Warm Peach */
-    --primary-foreground:   219 27% 13%;        /* #171e2b — dark text on peach */
+    --primary:              221 83% 53%;        /* #2563eb blue-600 (primary CTA) */
+    --primary-foreground:   0 0% 100%;          /* white text on blue */
 
     /* ── 30% Secondary: Dark Navy (sidebars, footers, nav) ──── */
     /* Shadcn --secondary handles secondary buttons / muted zones */
-    --secondary:            219 27% 13%;        /* #171e2b Dark Navy */
-    --secondary-foreground: 0 0% 100%;          /* #ffffff — white text on navy */
+    --secondary:            222 47% 11%;        /* #0f172a slate-900 (dark zones) */
+    --secondary-foreground: 0 0% 100%;          /* white text on slate */
 
     /* ── Muted surfaces (light grey tones) ─────────────────── */
     --muted:                210 20% 96%;        /* near-white for subtle zones */
     --muted-foreground:     219 15% 45%;        /* medium-dark for helper text */
 
     /* ── Accent (Shadcn hover states / badges) ──────────────── */
-    --accent:               13 42% 76%;         /* Warm Peach also for hovers */
-    --accent-foreground:    219 27% 13%;        /* Dark Navy text on peach */
+    --accent:               38 92% 50%;         /* #f59e0b amber-500 (highlight) */
+    --accent-foreground:    222 47% 11%;        /* slate-900 text on amber */
 
     /* ── Destructive (error/delete actions) ─────────────────── */
     --destructive:          0 84.2% 60.2%;
@@ -48,7 +48,7 @@
     /* ── Borders, Inputs, Ring ───────────────────────────────── */
     --border:               219 15% 88%;        /* subtle navy-tinted border */
     --input:                219 15% 88%;
-    --ring:                 13 42% 76%;         /* Warm Peach focus ring */
+    --ring:                 221 83% 53%;        /* blue-600 focus ring */
 
     /* ── Border Radius ───────────────────────────────────────── */
     --radius:               0.5rem;
@@ -111,20 +111,20 @@
 
   /* 30% zone — Dark Navy sections (navbar, sidebar, footer) */
   .dark-zone {
-    background-color: #171e2b;
+    background-color: #0f172a;
     color: #ffffff;
   }
 
   /* 60% zone — White/light sections (main content, cards) */
   .light-zone {
     background-color: #ffffff;
-    color: #171e2b;
+    color: #0f172a;
   }
 
   /* 10% accent — Warm Peach CTA buttons */
   .accent-button {
-    background-color: #ddb3a3;
-    color: #171e2b;             /* Dark Navy text for WCAG AA contrast */
+    background-color: #f59e0b;
+    color: #0f172a;             /* Dark Navy text for WCAG AA contrast */
     font-weight: 600;
     border-radius: var(--radius);
     padding: 0.5rem 1.25rem;
@@ -137,19 +137,19 @@
   }
 
   .accent-button:hover {
-    background-color: #c9907a;  /* slightly darker peach on hover */
+    background-color: #d97706;  /* slightly darker peach on hover */
     transform: translateY(-1px);
   }
 
   .accent-button:active {
     transform: translateY(0);
-    background-color: #b87a64;
+    background-color: #b45309;
   }
 
   /* Peach badge — for status chips, tags */
   .peach-badge {
-    background-color: #ddb3a3;
-    color: #171e2b;
+    background-color: #f59e0b;
+    color: #0f172a;
     font-size: 0.75rem;
     font-weight: 600;
     padding: 0.2rem 0.6rem;
@@ -159,7 +159,7 @@
 
   /* Navy badge — for admin / role indicators */
   .navy-badge {
-    background-color: #171e2b;
+    background-color: #0f172a;
     color: #ffffff;
     font-size: 0.75rem;
     font-weight: 600;
@@ -173,9 +173,9 @@
   }
 
   .delivery-hero {
-    @apply grid gap-5 rounded-lg bg-[#171e2b] p-4 shadow-sm sm:p-6 lg:grid-cols-[1fr_420px] lg:items-end;
+    @apply grid gap-5 rounded-lg bg-[#0f172a] p-4 shadow-sm sm:p-6 lg:grid-cols-[1fr_420px] lg:items-end;
     background-image:
-      linear-gradient(135deg, rgba(221, 179, 163, 0.14), rgba(23, 30, 43, 0) 44%),
+      linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(23, 30, 43, 0) 44%),
       radial-gradient(circle at 85% 18%, rgba(255, 255, 255, 0.12), transparent 24%);
   }
 
@@ -203,7 +203,7 @@
   }
 
   .delivery-map-route {
-    @apply absolute left-[22%] top-[40%] h-1 w-[56%] -rotate-12 rounded-full bg-[#171e2b];
+    @apply absolute left-[22%] top-[40%] h-1 w-[56%] -rotate-12 rounded-full bg-[#0f172a];
     box-shadow: 0 0 0 6px rgba(23, 30, 43, 0.08);
   }
 
@@ -257,8 +257,8 @@
 
   /* ── Pulse: "In Transit" delivery status indicator ───────── */
   @keyframes pulseTransit {
-    0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(221,179,163,0.6); }
-    50%       { opacity: 0.8; box-shadow: 0 0 0 8px rgba(221,179,163,0); }
+    0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(245, 158, 11,0.6); }
+    50%       { opacity: 0.8; box-shadow: 0 0 0 8px rgba(245, 158, 11,0); }
   }
   .animate-pulse-transit {
     animation: pulseTransit 1.8s ease-in-out infinite;

@@ -23,10 +23,10 @@ function SuperAdminAdmins() {
     <div className="space-y-6 animate-fade-in">
       <div className="pb-4 border-b border-gray-100 flex flex-row justify-between items-center">
         <div>
-          <h1 className="text-3xl font-extrabold text-[#171e2b] tracking-tight">System Staff</h1>
+          <h1 className="text-3xl font-extrabold text-[#0f172a] tracking-tight">System Staff</h1>
           <p className="text-gray-400 font-semibold text-xs mt-1">Register administrative support agents and audit master authorization roles.</p>
         </div>
-        <Button className="bg-[#171e2b] text-[#ddb3a3] hover:bg-[#171e2b]/90 font-bold flex gap-2 items-center rounded-lg shadow-md accent-button">
+        <Button className="bg-[#0f172a] text-[#f59e0b] hover:bg-[#0f172a]/90 font-bold flex gap-2 items-center rounded-lg shadow-md accent-button">
           <UserPlus className="w-5 h-5" />
           <span>New Admin</span>
         </Button>
@@ -43,11 +43,11 @@ function SuperAdminAdmins() {
             >
               <CardContent className="p-6 flex flex-row items-center justify-between">
                 <div className="flex items-center gap-4">
-                  <div className="p-3 bg-[#171e2b]/5 text-[#171e2b] rounded-xl">
+                  <div className="p-3 bg-[#0f172a]/5 text-[#0f172a] rounded-xl">
                     <Key className="w-6 h-6 animate-pulse" />
                   </div>
                   <div>
-                    <h3 className="font-extrabold text-sm text-[#171e2b]">{admin.userName}</h3>
+                    <h3 className="font-extrabold text-sm text-[#0f172a]">{admin.userName}</h3>
                     <p className="text-xxs text-gray-400 font-semibold mt-1">{admin.email}</p>
                   </div>
                 </div>
@@ -55,7 +55,7 @@ function SuperAdminAdmins() {
                 <div className={`px-3 py-1 rounded-full text-xxs font-black uppercase ${
                   admin.role === "superadmin"
                     ? "bg-red-50 text-red-600 border border-red-100"
-                    : "bg-[#ddb3a3]/20 text-[#171e2b] border border-[#ddb3a3]/30"
+                    : "bg-[#f59e0b]/20 text-[#0f172a] border border-[#f59e0b]/30"
                 }`}>
                   {admin.role}
                 </div>

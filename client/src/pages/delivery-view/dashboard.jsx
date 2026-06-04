@@ -27,7 +27,7 @@ function DeliveryDashboard() {
   return (
     <div className="space-y-6 animate-fade-in">
       <div className="pb-4 border-b border-gray-100">
-        <h1 className="text-3xl font-extrabold text-[#171e2b] tracking-tight">Available Shipments</h1>
+        <h1 className="text-3xl font-extrabold text-[#0f172a] tracking-tight">Available Shipments</h1>
         <p className="text-gray-400 font-semibold text-xs mt-1">Browse, accept and pick up shipped packages across the marketplace.</p>
       </div>
 
@@ -45,11 +45,11 @@ function DeliveryDashboard() {
             >
               <CardContent className="p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
                 <div className="flex items-center gap-4">
-                  <div className="p-3 bg-[#ddb3a3]/10 text-[#171e2b] rounded-xl">
+                  <div className="p-3 bg-[#f59e0b]/10 text-[#0f172a] rounded-xl">
                     <Package className="w-6 h-6 animate-pulse" />
                   </div>
                   <div>
-                    <h3 className="font-extrabold text-sm text-[#171e2b]">Deliver to: {order.shippingAddress}</h3>
+                    <h3 className="font-extrabold text-sm text-[#0f172a]">Deliver to: {order.shippingAddress}</h3>
                     <p className="text-xxs text-gray-400 font-semibold mt-1">
                       Parent ID: #{order.parentOrder} • Sub ID: #{order.subOrderId}
                     </p>
@@ -59,11 +59,11 @@ function DeliveryDashboard() {
                 <div className="flex items-center gap-5">
                   <div className="text-right">
                     <span className="text-xxs font-extrabold text-gray-400 uppercase tracking-wider block">Payaout Fee</span>
-                    <span className="text-lg font-black text-[#171e2b]">${order.deliveryFee.toFixed(2)}</span>
+                    <span className="text-lg font-black text-[#0f172a]">${order.deliveryFee.toFixed(2)}</span>
                   </div>
                   <button
                     onClick={() => handleAcceptOrder(order.parentOrder, order.subOrderId)}
-                    className="bg-[#171e2b] text-[#ddb3a3] hover:bg-[#171e2b]/90 font-black text-xs px-4 py-2.5 rounded-lg flex items-center gap-2 shadow accent-button"
+                    className="bg-[#0f172a] text-[#f59e0b] hover:bg-[#0f172a]/90 font-black text-xs px-4 py-2.5 rounded-lg flex items-center gap-2 shadow accent-button"
                   >
                     <Truck className="w-4 h-4" />
                     <span>Accept Job</span>

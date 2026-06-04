@@ -34,7 +34,7 @@ export function AcceptApplicationModal({ agent, onConfirm }) {
         <div className="rounded-lg border bg-slate-50 p-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="font-black text-[#171e2b]">{agent.name}</p>
+              <p className="font-black text-[#0f172a]">{agent.name}</p>
               <p className="text-sm text-slate-500">{agent.vehicle} - {agent.jobs} completed jobs</p>
             </div>
             <Badge className="bg-emerald-600 hover:bg-emerald-600">

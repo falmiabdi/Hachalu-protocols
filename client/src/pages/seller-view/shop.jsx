@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/use-toast";
 import ProductImageUpload from "@/components/admin-view/image-upload";
+import VerifiedBadge from "@/components/common/verified-badge";
 
 function SellerShopProfile() {
   const dispatch = useDispatch();
@@ -154,9 +155,12 @@ function SellerShopProfile() {
     <div className="space-y-6 animate-fade-in p-6">
       <div className="pb-4 border-b border-gray-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold text-[#171e2b] tracking-tight">
-            Shop Settings & Branding
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-3xl font-extrabold text-[#0f172a] tracking-tight">
+              Shop Settings & Branding
+            </h1>
+            {shop?.verificationStatus === "verified" && <VerifiedBadge size="md" />}
+          </div>
           <p className="text-gray-400 font-semibold text-xs mt-1">
             Configure your professional public storefront banner, contact details, and location.
           </p>
@@ -192,7 +196,7 @@ function SellerShopProfile() {
           {/* LOGO & BANNER CARD */}
           <Card className="border border-gray-100 bg-white rounded-2xl shadow-sm overflow-hidden">
             <CardHeader className="border-b border-gray-50 bg-slate-50/50 py-4">
-              <CardTitle className="text-lg font-bold text-[#171e2b] flex items-center gap-2">
+              <CardTitle className="text-lg font-bold text-[#0f172a] flex items-center gap-2">
                 <ImageIcon className="w-5 h-5 text-orange-500" />
                 Store Branding Assets
               </CardTitle>
@@ -284,7 +288,7 @@ function SellerShopProfile() {
           {/* SOCIAL CHANNELS */}
           <Card className="border border-gray-100 bg-white rounded-2xl shadow-sm">
             <CardHeader className="border-b border-gray-50 bg-slate-50/50 py-4">
-              <CardTitle className="text-lg font-bold text-[#171e2b] flex items-center gap-2">
+              <CardTitle className="text-lg font-bold text-[#0f172a] flex items-center gap-2">
                 <Store className="w-5 h-5 text-orange-500" />
                 Customer Contact Channels
               </CardTitle>
@@ -340,7 +344,7 @@ function SellerShopProfile() {
           {/* PROFILE DETAILS CARD */}
           <Card className="border border-gray-100 bg-white rounded-2xl shadow-sm">
             <CardHeader className="border-b border-gray-50 bg-slate-50/50 py-4">
-              <CardTitle className="text-lg font-bold text-[#171e2b] flex items-center gap-2">
+              <CardTitle className="text-lg font-bold text-[#0f172a] flex items-center gap-2">
                 <Info className="w-5 h-5 text-orange-500" />
                 Storefront Profile Details
               </CardTitle>
@@ -425,7 +429,7 @@ function SellerShopProfile() {
           {/* PHYSICAL LOCATION CARD */}
           <Card className="border border-gray-100 bg-white rounded-2xl shadow-sm">
             <CardHeader className="border-b border-gray-50 bg-slate-50/50 py-4">
-              <CardTitle className="text-lg font-bold text-[#171e2b] flex items-center gap-2">
+              <CardTitle className="text-lg font-bold text-[#0f172a] flex items-center gap-2">
                 <MapPin className="w-5 h-5 text-orange-500" />
                 Physical Shop Location (Ethiopia)
               </CardTitle>

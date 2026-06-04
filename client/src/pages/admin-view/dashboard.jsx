@@ -42,7 +42,7 @@ function AdminDashboard() {
       title: "Total Sellers",
       value: 14,
       description: "Active suit vendors",
-      icon: <Store className="w-6 h-6 text-[#171e2b]" />,
+      icon: <Store className="w-6 h-6 text-[#0f172a]" />,
       bg: "bg-orange-50 border border-orange-100",
       action: () => navigate("/admin/sellers"),
       actionLabel: "Manage Sellers",
@@ -51,7 +51,7 @@ function AdminDashboard() {
       title: "Registered Users",
       value: 1245,
       description: "Students & buyers",
-      icon: <Users className="w-6 h-6 text-[#171e2b]" />,
+      icon: <Users className="w-6 h-6 text-[#0f172a]" />,
       bg: "bg-blue-50 border border-blue-100",
       action: () => navigate("/admin/users"),
       actionLabel: "View Users",
@@ -60,7 +60,7 @@ function AdminDashboard() {
       title: "Total Orders",
       value: 320,
       description: "Completed transactions",
-      icon: <ShoppingBag className="w-6 h-6 text-[#171e2b]" />,
+      icon: <ShoppingBag className="w-6 h-6 text-[#0f172a]" />,
       bg: "bg-emerald-50 border border-emerald-100",
       action: () => navigate("/admin/orders"),
       actionLabel: "View Orders",
@@ -70,7 +70,7 @@ function AdminDashboard() {
   return (
     <div className="space-y-8 animate-fade-in p-6">
       <div className="flex flex-col gap-2">
-        <h1 className="text-3xl font-extrabold text-[#171e2b] tracking-tight">Admin Dashboard</h1>
+        <h1 className="text-3xl font-extrabold text-[#0f172a] tracking-tight">Admin Dashboard</h1>
         <p className="text-gray-500 font-semibold text-sm">Overview of SuitGebeya marketplace operations and platform management.</p>
       </div>
 
@@ -84,9 +84,9 @@ function AdminDashboard() {
               <div className="p-2 bg-white rounded-lg shadow-sm">{card.icon}</div>
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-black text-[#171e2b]">{card.value}</div>
+              <div className="text-3xl font-black text-[#0f172a]">{card.value}</div>
               <p className="text-xs font-medium text-gray-400 mt-1 mb-4">{card.description}</p>
-              <Button onClick={card.action} variant="outline" size="sm" className="w-full justify-between bg-white/50 hover:bg-white border-0 shadow-sm font-bold text-[#171e2b]">
+              <Button onClick={card.action} variant="outline" size="sm" className="w-full justify-between bg-white/50 hover:bg-white border-0 shadow-sm font-bold text-[#0f172a]">
                 {card.actionLabel}
                 <ArrowRight className="w-4 h-4 ml-2 text-gray-400" />
               </Button>
@@ -97,7 +97,7 @@ function AdminDashboard() {
 
       <div className="bg-white border border-gray-100 p-6 rounded-2xl shadow-sm space-y-6">
         <div className="flex flex-col gap-2 border-b border-gray-100 pb-4">
-          <h2 className="text-xl font-extrabold text-[#171e2b] tracking-tight">Featured Banner Management</h2>
+          <h2 className="text-xl font-extrabold text-[#0f172a] tracking-tight">Featured Banner Management</h2>
           <p className="text-gray-500 font-semibold text-xs">Upload promotional banners for the graduation season homepage carousel.</p>
         </div>
         
@@ -110,7 +110,7 @@ function AdminDashboard() {
           imageLoadingState={imageLoadingState}
           isCustomStyling={true}
         />
-        <Button onClick={handleUploadFeatureImage} className="w-full bg-[#171e2b] text-white hover:bg-black font-bold h-12">
+        <Button onClick={handleUploadFeatureImage} className="w-full bg-[#0f172a] text-white hover:bg-black font-bold h-12">
           Upload Banner Image
         </Button>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 mt-5">

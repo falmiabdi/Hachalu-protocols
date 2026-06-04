@@ -5,6 +5,7 @@ const {
   logoutUser,
   authMiddleware,
   changePasswordFirstTime,
+  changePassword,
 } = require("../../controllers/auth/auth-controller");
 
 const router = express.Router();
@@ -38,6 +39,13 @@ router.post("/logout", logoutUser);
  * Body: { newPassword, confirmPassword }
  */
 router.post("/change-password-first-time", authMiddleware, changePasswordFirstTime);
+
+/*
+ * POST /api/auth/change-password
+ * Authenticated password change (verifies current password).
+ * Body: { currentPassword, newPassword, confirmPassword }
+ */
+router.post("/change-password", authMiddleware, changePassword);
 
 const Shop = require("../../models/Shop");
 

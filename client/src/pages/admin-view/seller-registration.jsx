@@ -91,7 +91,7 @@ function SellerRegistration() {
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-3xl font-bold text-[#171e2b]">Register New Seller</h1>
+          <h1 className="text-3xl font-bold text-[#0f172a]">Register New Seller</h1>
           <p className="text-gray-600 mt-1">Create a seller account and send login credentials</p>
         </div>
         <Button
@@ -128,7 +128,7 @@ function SellerRegistration() {
 
       {/* Registration Form */}
       <Card className="max-w-2xl">
-        <CardHeader className="bg-gradient-to-r from-[#171e2b] to-[#2d3e5f] text-white rounded-t-lg">
+        <CardHeader className="bg-gradient-to-r from-[#0f172a] to-[#2d3e5f] text-white rounded-t-lg">
           <CardTitle>Seller Registration Form</CardTitle>
           <CardDescription className="text-gray-200">
             Enter seller details. A login email will be sent automatically.
@@ -200,7 +200,7 @@ function SellerRegistration() {
               <Button
                 type="submit"
                 disabled={isLoading}
-                className="flex-1 bg-[#171e2b] hover:bg-[#2d3e5f] font-bold"
+                className="flex-1 bg-[#0f172a] hover:bg-[#2d3e5f] font-bold"
               >
                 {isLoading ? "Registering Seller..." : "Register Seller"}
               </Button>

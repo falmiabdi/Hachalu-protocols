@@ -101,7 +101,7 @@ function SellerOrders() {
     <div className="space-y-6 animate-fade-in">
       <div className="flex flex-col gap-3 border-b border-gray-100 pb-4 md:flex-row md:items-end md:justify-between">
         <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-[#171e2b]">
+          <h1 className="text-3xl font-extrabold tracking-tight text-[#0f172a]">
             Customer Orders
           </h1>
           <p className="mt-1 text-xs font-semibold text-gray-400">
@@ -127,10 +127,10 @@ function SellerOrders() {
         </div>
       ) : !orders || orders.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-lg border border-dashed bg-white p-16 shadow-sm">
-          <div className="mb-4 rounded-full bg-[#ddb3a3]/10 p-4 text-[#ddb3a3]">
+          <div className="mb-4 rounded-full bg-[#f59e0b]/10 p-4 text-[#f59e0b]">
             <ReceiptText className="h-12 w-12" />
           </div>
-          <h2 className="text-lg font-bold text-[#171e2b]">No Orders Placed</h2>
+          <h2 className="text-lg font-bold text-[#0f172a]">No Orders Placed</h2>
           <p className="mt-1 max-w-sm text-center text-sm font-medium text-gray-400">
             Customer purchases from your shop will appear here.
           </p>
@@ -149,12 +149,12 @@ function SellerOrders() {
               >
                 <CardContent className="flex flex-col gap-5 p-5 md:flex-row md:items-center md:justify-between">
                   <div className="flex items-start gap-4">
-                    <div className="rounded-lg bg-[#171e2b]/5 p-3 text-[#171e2b]">
+                    <div className="rounded-lg bg-[#0f172a]/5 p-3 text-[#0f172a]">
                       <Package className="h-6 w-6" />
                     </div>
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-extrabold text-[#171e2b]">
+                        <span className="text-sm font-extrabold text-[#0f172a]">
                           Order #{orderId.slice(-8).toUpperCase()}
                         </span>
                         <Badge
@@ -231,7 +231,7 @@ function SellerOrders() {
               <div className="mt-6 space-y-5">
                 <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
                   <p className="text-xs font-black uppercase text-gray-500">Payment</p>
-                  <div className="mt-2 grid gap-2 text-sm font-semibold text-[#171e2b]">
+                  <div className="mt-2 grid gap-2 text-sm font-semibold text-[#0f172a]">
                     <p>Method: {selectedOrder.paymentMethod || "N/A"}</p>
                     <p>Status: {selectedOrder.paymentStatus || "N/A"}</p>
                     <p>Payment ID: {selectedOrder.paymentId || "N/A"}</p>
@@ -242,7 +242,7 @@ function SellerOrders() {
 
                 <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
                   <p className="text-xs font-black uppercase text-gray-500">Delivery address</p>
-                  <p className="mt-2 flex items-start gap-2 text-sm font-semibold text-[#171e2b]">
+                  <p className="mt-2 flex items-start gap-2 text-sm font-semibold text-[#0f172a]">
                     <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" />
                     <span>
                       {selectedOrder.addressInfo?.address || "No address provided"}
@@ -258,7 +258,7 @@ function SellerOrders() {
                       key={`${item.productId || item.title}-${index}`}
                       className="rounded-lg border border-gray-200 bg-white p-4"
                     >
-                      <p className="font-bold text-[#171e2b]">{item.title || "Product"}</p>
+                      <p className="font-bold text-[#0f172a]">{item.title || "Product"}</p>
                       <p className="mt-1 text-sm font-semibold text-gray-500">
                         Qty {item.quantity || 1} x {money(item.price)}
                       </p>

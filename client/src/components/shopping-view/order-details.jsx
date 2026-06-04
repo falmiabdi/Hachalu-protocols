@@ -1,8 +1,58 @@
 import { DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { Loader2 } from "lucide-react";
-import { useId } from "react";
+import { Loader2, Truck } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import axios from "axios";
+import { API_BASE_URL } from "@/lib/api";
+import { ChatDialog } from "@/components/common/chat-panel";
+import VerifiedBadge from "@/components/common/verified-badge";
+
+// Shows the delivery agent assigned to a sub-order + a live chat button.
+function AgentContact({ orderId, subOrder }) {
+  const agentId = subOrder?.deliveryAgent;
+  const [agent, setAgent] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!agentId) return;
+    axios
+      .get(`${API_BASE_URL}/api/delivery/agents/${agentId}/public`, { withCredentials: true })
+      .then((res) => active && setAgent(res.data?.data))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [agentId]);
+
+  if (!agentId) return null;
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <div className="flex items-center gap-3">
+        <div className="rounded-full bg-blue-50 p-2 text-blue-600">
+          <Truck className="h-4 w-4" />
+        </div>
+        <div>
+          <div className="flex items-center gap-1.5">
+            <p className="text-sm font-bold text-slate-800">
+              {agent?.userName || "Your delivery agent"}
+            </p>
+            {agent?.isVerified && <VerifiedBadge size="sm" showLabel={false} />}
+          </div>
+          <p className="text-[11px] text-slate-500">
+            {subOrder.shopName ? `${subOrder.shopName} · ` : ""}
+            {agent?.vehicleType || "agent"} · status {subOrder.status}
+          </p>
+        </div>
+      </div>
+      <ChatDialog
+        context={{ context: "order", orderId, subOrderId: subOrder._id }}
+        label="Message agent"
+      />
+    </div>
+  );
+}
 
 function formatAmount(value) {
   const amount = Number(value || 0);
@@ -83,6 +133,23 @@ function ShoppingOrderDetails({ orderDetails, loading = false }) {
             <Label>{orderDetails?.orderStatus || "N/A"}</Label>
           </div>
         </div>
+
+        {/* Assigned delivery agent(s) + contact */}
+        {Array.isArray(orderDetails?.subOrders) &&
+          orderDetails.subOrders.some((s) => s.deliveryAgent) && (
+            <>
+              <Separator />
+              <div className="grid gap-3">
+                <div className="text-base font-bold">Delivery</div>
+                {orderDetails.subOrders
+                  .filter((s) => s.deliveryAgent)
+                  .map((s) => (
+                    <AgentContact key={s._id} orderId={orderDetails._id} subOrder={s} />
+                  ))}
+              </div>
+            </>
+          )}
+
         <Separator />
         <div className="grid gap-3">
           <div className="font-bold text-base">Items</div>

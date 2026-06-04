@@ -60,7 +60,7 @@ function SuperAdminShops() {
   return (
     <div className="space-y-6 animate-fade-in p-6">
       <div className="pb-4 border-b border-gray-100">
-        <h1 className="text-3xl font-extrabold text-[#171e2b] tracking-tight">Shop Approvals</h1>
+        <h1 className="text-3xl font-extrabold text-[#0f172a] tracking-tight">Shop Approvals</h1>
         <p className="text-gray-400 font-semibold text-xs mt-1">
           Review pending seller registrations and verify shop details before they can list products.
         </p>
@@ -77,7 +77,7 @@ function SuperAdminShops() {
           <div className="p-4 bg-emerald-100 rounded-full text-emerald-600 mb-4">
             <ClipboardList className="w-12 h-12" />
           </div>
-          <h2 className="text-[#171e2b] font-bold text-lg">All Clear!</h2>
+          <h2 className="text-[#0f172a] font-bold text-lg">All Clear!</h2>
           <p className="text-gray-400 font-medium text-sm mt-1 max-w-sm text-center">
             No pending shop approvals at this time. All registered sellers have been reviewed.
           </p>
@@ -102,7 +102,7 @@ function SuperAdminShops() {
                       <Store className="w-5 h-5" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <h3 className="font-bold text-sm text-[#171e2b] truncate">
+                      <h3 className="font-bold text-sm text-[#0f172a] truncate">
                         {shop.shopName || "Unnamed Shop"}
                       </h3>
                       <p className="text-xs text-gray-500 mt-1">
@@ -125,7 +125,7 @@ function SuperAdminShops() {
             {selectedShop ? (
               <Card className="border-gray-200 bg-white rounded-xl shadow-md">
                 <CardHeader className="border-b bg-gray-50 p-6">
-                  <h2 className="text-xl font-bold text-[#171e2b]">{selectedShop.shopName}</h2>
+                  <h2 className="text-xl font-bold text-[#0f172a]">{selectedShop.shopName}</h2>
                   <p className="text-sm text-gray-600 mt-2">
                     Seller: <span className="font-semibold">{selectedShop.sellerId?.userName}</span>
                   </p>
@@ -137,7 +137,7 @@ function SuperAdminShops() {
                 <CardContent className="p-6 space-y-6">
                   {/* Shop Details */}
                   <div className="space-y-4">
-                    <h3 className="font-bold text-sm text-[#171e2b]">Shop Information</h3>
+                    <h3 className="font-bold text-sm text-[#0f172a]">Shop Information</h3>
 
                     <div>
                       <label className="text-xs font-semibold text-gray-600 flex items-center gap-1">
@@ -164,7 +164,7 @@ function SuperAdminShops() {
 
                   {/* Seller Info */}
                   <div className="space-y-4 border-t pt-4">
-                    <h3 className="font-bold text-sm text-[#171e2b]">Seller Information</h3>
+                    <h3 className="font-bold text-sm text-[#0f172a]">Seller Information</h3>
 
                     <div>
                       <label className="text-xs font-semibold text-gray-600">Business Name</label>
@@ -188,7 +188,7 @@ function SuperAdminShops() {
 
                   {/* Rejection Reason (if rejecting) */}
                   <div className="space-y-4 border-t pt-4">
-                    <h3 className="font-bold text-sm text-[#171e2b]">Action</h3>
+                    <h3 className="font-bold text-sm text-[#0f172a]">Action</h3>
 
                     <div>
                       <label className="text-xs font-semibold text-gray-600">

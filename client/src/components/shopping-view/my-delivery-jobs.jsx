@@ -281,6 +281,20 @@ export default function MyDeliveryJobs() {
               </div>
             )}
             
+            {/* Delivery proof uploaded by the agent */}
+            {jobDetails.deliveryProof && (
+              <div className="mt-6">
+                <h3 className="mb-3 font-sans text-sm font-bold uppercase tracking-wide text-slate-800">
+                  Proof of Delivery
+                </h3>
+                <img
+                  src={jobDetails.deliveryProof}
+                  alt="Delivery proof"
+                  className="max-h-64 rounded-xl border border-slate-200 object-cover"
+                />
+              </div>
+            )}
+
             {/* Display tracking logs if any */}
             {jobDetails.trackingLogs && jobDetails.trackingLogs.length > 0 && (
               <div className="mt-6">

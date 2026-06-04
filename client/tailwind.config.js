@@ -18,6 +18,17 @@ module.exports = {
     },
     extend: {
       colors: {
+        /* ── Brand tokens — 60/30/10 Blue · Slate · Amber ──────── */
+        brand: {
+          primary: "#2563eb",        // blue-600  — 10% primary CTA
+          "primary-dark": "#1d4ed8", // blue-700  — hover/active
+          "primary-light": "#3b82f6",// blue-500
+          secondary: "#0f172a",      // slate-900 — 30% nav/sidebar/dark zones
+          "secondary-light": "#1e293b", // slate-800
+          accent: "#f59e0b",         // amber-500 — 10% highlight
+          "accent-dark": "#d97706",  // amber-600
+          dark: "#0f172a",           // alias used by legacy `text-brand-dark`
+        },
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",

@@ -35,10 +35,10 @@ function SuperAdminConfig() {
     <div className="space-y-6 animate-fade-in">
       <div className="pb-4 border-b border-gray-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold text-[#171e2b] tracking-tight">Platform Configuration</h1>
+          <h1 className="text-3xl font-extrabold text-[#0f172a] tracking-tight">Platform Configuration</h1>
           <p className="text-gray-400 font-semibold text-xs mt-1">Control transaction percentages, seasonal modes, and global variables.</p>
         </div>
-        <Button onClick={handleSave} className="bg-[#171e2b] text-white hover:bg-black font-bold flex gap-2 items-center rounded-lg shadow-md accent-button">
+        <Button onClick={handleSave} className="bg-[#0f172a] text-white hover:bg-black font-bold flex gap-2 items-center rounded-lg shadow-md accent-button">
           <Save className="w-4 h-4" />
           <span>Save Changes</span>
         </Button>
@@ -47,7 +47,7 @@ function SuperAdminConfig() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <Card className="bg-white border border-gray-100 rounded-2xl shadow-sm">
           <CardHeader className="border-b border-slate-50 pb-4">
-            <CardTitle className="text-sm font-extrabold text-[#171e2b] flex items-center gap-2">
+            <CardTitle className="text-sm font-extrabold text-[#0f172a] flex items-center gap-2">
               <Percent className="w-5 h-5 text-gray-500" />
               <span>Fees & Revenue Split</span>
             </CardTitle>
@@ -58,7 +58,7 @@ function SuperAdminConfig() {
               <input
                 type="number"
                 defaultValue={values.commissionFeePercentage}
-                className="mt-2 w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-500 font-bold text-[#171e2b]"
+                className="mt-2 w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-500 font-bold text-[#0f172a]"
               />
               <p className="text-xxs text-gray-400 font-medium mt-1">The share percentage kept by SuitGebeya from vendor suit sales.</p>
             </div>
@@ -67,7 +67,7 @@ function SuperAdminConfig() {
 
         <Card className="bg-white border border-gray-100 rounded-2xl shadow-sm">
           <CardHeader className="border-b border-slate-50 pb-4">
-            <CardTitle className="text-sm font-extrabold text-[#171e2b] flex items-center gap-2">
+            <CardTitle className="text-sm font-extrabold text-[#0f172a] flex items-center gap-2">
               <Zap className="w-5 h-5 text-gray-500" />
               <span>Seasonal Controls</span>
             </CardTitle>
@@ -75,7 +75,7 @@ function SuperAdminConfig() {
           <CardContent className="p-6 space-y-6">
             <div className="flex items-center justify-between">
               <div>
-                <label className="text-sm font-extrabold text-[#171e2b] block">Graduation Season Mode</label>
+                <label className="text-sm font-extrabold text-[#0f172a] block">Graduation Season Mode</label>
                 <p className="text-xs text-gray-400 font-medium mt-1">Boosts graduation suits to homepage and lowers commission slightly to encourage volume.</p>
               </div>
               <Switch defaultChecked={values.graduationSeasonActive} />
@@ -83,7 +83,7 @@ function SuperAdminConfig() {
             
             <div className="flex items-center justify-between pt-4 border-t border-gray-100">
               <div>
-                <label className="text-sm font-extrabold text-[#171e2b] block">System Maintenance</label>
+                <label className="text-sm font-extrabold text-[#0f172a] block">System Maintenance</label>
                 <p className="text-xs text-gray-400 font-medium mt-1">Temporarily block checkout for upgrades.</p>
               </div>
               <Switch defaultChecked={values.maintenanceMode} />
@@ -93,7 +93,7 @@ function SuperAdminConfig() {
 
         <Card className="bg-white border border-gray-100 rounded-2xl shadow-sm md:col-span-2">
           <CardHeader className="border-b border-slate-50 pb-4">
-            <CardTitle className="text-sm font-extrabold text-[#171e2b] flex items-center gap-2">
+            <CardTitle className="text-sm font-extrabold text-[#0f172a] flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-gray-500" />
               <span>Escrow Security & Payouts</span>
             </CardTitle>
@@ -104,7 +104,7 @@ function SuperAdminConfig() {
               <input
                 type="number"
                 defaultValue={values.escrowHoldDays}
-                className="mt-2 w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-500 font-bold text-[#171e2b]"
+                className="mt-2 w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-500 font-bold text-[#0f172a]"
               />
               <p className="text-xxs text-gray-400 font-medium mt-1">Number of days before a tailor can claim order earnings after customer confirms delivery.</p>
             </div>

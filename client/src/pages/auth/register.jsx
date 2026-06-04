@@ -121,7 +121,7 @@ function AuthRegister() {
   return (
     <div className="mx-auto w-full max-w-md space-y-6">
       <div className="text-center">
-        <h1 className="text-3xl font-extrabold tracking-tight text-[#171e2b]">
+        <h1 className="text-3xl font-extrabold tracking-tight text-[#0f172a]">
           Create Your StarGebeya Account
         </h1>
         <p className="mt-2 text-sm text-gray-600">

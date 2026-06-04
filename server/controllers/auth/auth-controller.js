@@ -468,6 +468,47 @@ const changePasswordFirstTime = async (req, res) => {
   }
 };
 
+/* ─────────────────────────────────────────────────────────────
+   CHANGE PASSWORD (any authenticated user)
+   Verifies the current password before setting a new one.
+   Body: { currentPassword, newPassword, confirmPassword }
+───────────────────────────────────────────────────────────── */
+const changePassword = async (req, res) => {
+  try {
+    const { currentPassword, newPassword, confirmPassword } = req.body;
+    const userId = req.user?.id;
+
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      return res.status(400).json({ success: false, message: "All password fields are required." });
+    }
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({ success: false, message: "New passwords do not match." });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({ success: false, message: "Password must be at least 8 characters long." });
+    }
+
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found." });
+    }
+
+    const matches = await bcrypt.compare(currentPassword, user.password);
+    if (!matches) {
+      return res.status(401).json({ success: false, message: "Current password is incorrect." });
+    }
+
+    user.password = await bcrypt.hash(newPassword, 12);
+    user.requiresPasswordChange = false;
+    await user.save();
+
+    return res.status(200).json({ success: true, message: "Password changed successfully." });
+  } catch (e) {
+    console.error("[changePassword]", e);
+    res.status(500).json({ success: false, message: "Failed to change password. Please try again." });
+  }
+};
+
 module.exports = {
   registerUser,
   loginUser,
@@ -476,5 +517,6 @@ module.exports = {
   requireRole,
   requireVerifiedSeller,
   changePasswordFirstTime,
+  changePassword,
   JWT_SECRET,
 };

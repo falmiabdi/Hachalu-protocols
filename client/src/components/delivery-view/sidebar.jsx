@@ -52,8 +52,8 @@ function MenuItems({ setOpen }) {
             }}
             className={`flex items-center gap-3 px-4 py-3 rounded-lg cursor-pointer transition-all duration-300 transform hover:scale-102 hover:translate-x-1 ${
               isActive
-                ? "bg-[#ddb3a3] text-[#171e2b] font-bold shadow-md animate-scale-hover"
-                : "text-gray-300 hover:bg-[#171e2b] hover:text-[#ddb3a3]"
+                ? "bg-[#f59e0b] text-[#0f172a] font-bold shadow-md animate-scale-hover"
+                : "text-gray-300 hover:bg-[#0f172a] hover:text-[#f59e0b]"
             }`}
           >
             {menuItem.icon}
@@ -72,10 +72,10 @@ function DeliverySideBar({ open, setOpen }) {
     <>
       {/* Mobile Sidebar */}
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="left" className="w-64 bg-[#171e2b] border-r border-[#ddb3a3]/20 p-6 dark-zone">
-          <SheetHeader className="border-b border-[#ddb3a3]/10 pb-4">
+        <SheetContent side="left" className="w-64 bg-[#0f172a] border-r border-[#f59e0b]/20 p-6 dark-zone">
+          <SheetHeader className="border-b border-[#f59e0b]/10 pb-4">
             <SheetTitle className="flex items-center gap-2 text-white font-extrabold tracking-wider text-xl">
-              <Truck className="text-[#ddb3a3] w-6 h-6 animate-bounce" />
+              <Truck className="text-[#f59e0b] w-6 h-6 animate-bounce" />
               <span>Delivery Agent</span>
             </SheetTitle>
           </SheetHeader>
@@ -84,18 +84,18 @@ function DeliverySideBar({ open, setOpen }) {
       </Sheet>
 
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex flex-col w-64 bg-[#171e2b] border-r border-[#ddb3a3]/20 p-6 dark-zone animate-slide-in-left">
+      <aside className="hidden lg:flex flex-col w-64 bg-[#0f172a] border-r border-[#f59e0b]/20 p-6 dark-zone animate-slide-in-left">
         <div
           onClick={() => navigate("/delivery/dashboard")}
-          className="flex items-center gap-3 cursor-pointer border-b border-[#ddb3a3]/10 pb-5"
+          className="flex items-center gap-3 cursor-pointer border-b border-[#f59e0b]/10 pb-5"
         >
-          <Truck className="text-[#ddb3a3] w-7 h-7" />
+          <Truck className="text-[#f59e0b] w-7 h-7" />
           <h1 className="text-white font-extrabold tracking-wider text-xl">
             Delivery Agent
           </h1>
         </div>
         <MenuItems />
-        <div className="mt-auto pt-6 border-t border-[#ddb3a3]/10 flex flex-col gap-2">
+        <div className="mt-auto pt-6 border-t border-[#f59e0b]/10 flex flex-col gap-2">
           <div className="text-xs text-gray-500 font-semibold uppercase tracking-wider px-2">
             Status
           </div>

@@ -20,7 +20,7 @@ import suit6 from "@/assets/suit (6).png";
 // ─── Static Data ───────────────────────────────────────────────────────────────
 
 const HERO_SLIDES = [
-  { img: suit3, label: "White Prestige Tuxedo", tag: "Featured",    price: "from ETB 14,500", accent: "#c9a84c" },
+  { img: suit3, label: "White Prestige Tuxedo", tag: "Featured",    price: "from ETB 14,500", accent: "#f59e0b" },
   { img: suit4, label: "Mint Slim 3-Piece",     tag: "Trending",    price: "from ETB 11,200", accent: "#6dcea0" },
   { img: suit5, label: "Royal Blue Tuxedo",     tag: "Best Seller", price: "from ETB 16,800", accent: "#7ba8ff" },
   { img: suit6, label: "Forest Emerald Tuxedo", tag: "New Arrival", price: "from ETB 15,300", accent: "#5ec48a" },
@@ -34,7 +34,7 @@ const TICKER_ITEMS = [
 ];
 
 const TALL_CATEGORIES = [
-  { id: "mens_suits",         label: "Men's Suits", tag: "Premium",  tagColor: "#c9a84c", img: suit2 },
+  { id: "mens_suits",         label: "Men's Suits", tag: "Premium",  tagColor: "#f59e0b", img: suit2 },
   { id: "mens_suits",         label: "Tuxedos",     tag: "Formal",   tagColor: "#7ba8ff", img: suit5 },
   { id: "traditional_formal", label: "Graduation",  tag: "Ceremony", tagColor: "#f0d080", img: suit3 },
 ];
@@ -126,7 +126,7 @@ function ShoppingHome() {
   const stunningAccessories = productList?.slice(10, 15) || [];
 console.log('Product list for homepage', productList);
   return (
-    <div className="flex flex-col min-h-screen bg-[#0b0f1a]">
+    <div className="flex flex-col min-h-screen bg-[#0f172a]">
 
       {/* ═══════════════════════════════════════
           1. HERO — split left/right layout
@@ -134,14 +134,14 @@ console.log('Product list for homepage', productList);
       <section className="grid grid-cols-1 lg:grid-cols-2 min-h-[700px]">
 
         {/* Left: headline, CTAs, stats */}
-        <div className="relative flex flex-col justify-center overflow-hidden bg-gradient-to-br from-[#0b0f1a] to-[#111827] px-8 py-16 md:px-16">
+        <div className="relative flex flex-col justify-center overflow-hidden bg-gradient-to-br from-[#0f172a] to-[#111827] px-8 py-16 md:px-16">
           {/* decorative bg circle */}
-          <div className="pointer-events-none absolute -left-24 -top-24 h-96 w-96 rounded-full bg-[#c9a84c]/5" />
+          <div className="pointer-events-none absolute -left-24 -top-24 h-96 w-96 rounded-full bg-[#f59e0b]/5" />
 
           {/* "New Collection" badge */}
-          <div className="mb-7 flex w-fit items-center gap-2 rounded-full border border-[#c9a84c]/30 bg-[#c9a84c]/10 px-4 py-1.5">
-            <span className="animate-pulse-dot h-2 w-2 rounded-full bg-[#c9a84c]" />
-            <span className="text-xs font-semibold uppercase tracking-widest text-[#c9a84c]">
+          <div className="mb-7 flex w-fit items-center gap-2 rounded-full border border-[#f59e0b]/30 bg-[#f59e0b]/10 px-4 py-1.5">
+            <span className="animate-pulse-dot h-2 w-2 rounded-full bg-[#f59e0b]" />
+            <span className="text-xs font-semibold uppercase tracking-widest text-[#f59e0b]">
               New Collection 2026
             </span>
           </div>
@@ -150,7 +150,7 @@ console.log('Product list for homepage', productList);
           <h1 className="font-playfair mb-6 font-black leading-none tracking-tight text-white"
               style={{ fontSize: "clamp(40px, 5.5vw, 68px)" }}>
             Dress<br />
-            <span className="italic text-[#c9a84c]">Your Best</span><br />
+            <span className="italic text-[#f59e0b]">Your Best</span><br />
             Moment.
           </h1>
 
@@ -164,7 +164,7 @@ console.log('Product list for homepage', productList);
           <div className="mb-12 flex flex-wrap gap-4">
             <button
               onClick={() => handleNavigateToListingPage("mens_suits")}
-              className="flex items-center gap-2.5 rounded bg-gradient-to-r from-[#c9a84c] to-[#f0d080] px-9 py-4 text-sm font-bold uppercase tracking-widest text-[#0b0f1a] transition-all hover:brightness-110 active:scale-95"
+              className="flex items-center gap-2.5 rounded bg-gradient-to-r from-[#f59e0b] to-[#f0d080] px-9 py-4 text-sm font-bold uppercase tracking-widest text-[#0f172a] transition-all hover:brightness-110 active:scale-95"
             >
               Shop Now <ArrowRight className="h-4 w-4" />
             </button>
@@ -182,7 +182,7 @@ console.log('Product list for homepage', productList);
               <Fragment key={i}>
                 {i > 0 && <div className="mx-8 h-10 w-px bg-white/10" />}
                 <div>
-                  <div className="font-playfair text-3xl font-bold text-[#c9a84c]">{s.val}</div>
+                  <div className="font-playfair text-3xl font-bold text-[#f59e0b]">{s.val}</div>
                   <div className="mt-0.5 text-xs uppercase tracking-widest text-white/35">{s.lbl}</div>
                 </div>
               </Fragment>
@@ -204,11 +204,11 @@ console.log('Product list for homepage', productList);
                 className="h-full w-full object-cover object-top"
               />
               {/* Left-edge fade matching the dark left panel */}
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0b0f1a]/25 to-transparent" />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0f172a]/25 to-transparent" />
 
               {/* Floating product chip */}
               <div
-                className="animate-float absolute bottom-16 left-8 rounded-xl border bg-[#0b0f1a]/85 px-5 py-3.5 backdrop-blur-md"
+                className="animate-float absolute bottom-16 left-8 rounded-xl border bg-[#0f172a]/85 px-5 py-3.5 backdrop-blur-md"
                 style={{ borderColor: slide.accent + "55" }}
               >
                 <div
@@ -224,8 +224,8 @@ console.log('Product list for homepage', productList);
           ))}
 
           {/* Slide counter */}
-          <div className="absolute right-6 top-6 flex items-center gap-1.5 rounded-full bg-[#0b0f1a]/60 px-3.5 py-1.5 backdrop-blur-sm">
-            <span className="text-sm font-bold text-[#c9a84c]">
+          <div className="absolute right-6 top-6 flex items-center gap-1.5 rounded-full bg-[#0f172a]/60 px-3.5 py-1.5 backdrop-blur-sm">
+            <span className="text-sm font-bold text-[#f59e0b]">
               {String(currentSlide + 1).padStart(2, "0")}
             </span>
             <span className="text-xs text-white/30">
@@ -243,7 +243,7 @@ console.log('Product list for homepage', productList);
                 className="h-1 rounded-full transition-all duration-300"
                 style={{
                   width: i === currentSlide ? 28 : 12,
-                  background: i === currentSlide ? "#c9a84c" : "rgba(255,255,255,0.3)",
+                  background: i === currentSlide ? "#f59e0b" : "rgba(255,255,255,0.3)",
                 }}
               />
             ))}
@@ -254,10 +254,10 @@ console.log('Product list for homepage', productList);
       {/* ═══════════════════════════════════════
           2. TICKER STRIP — scrolling marquee
       ═══════════════════════════════════════ */}
-      <div className="overflow-hidden bg-[#c9a84c] py-3">
+      <div className="overflow-hidden bg-[#f59e0b] py-3">
         <div className="animate-ticker">
           {[...TICKER_ITEMS, ...TICKER_ITEMS].map((item, i) => (
-            <span key={i} className="px-10 text-xs font-bold uppercase tracking-widest text-[#0b0f1a]">
+            <span key={i} className="px-10 text-xs font-bold uppercase tracking-widest text-[#0f172a]">
               {item}
             </span>
           ))}
@@ -267,10 +267,10 @@ console.log('Product list for homepage', productList);
       {/* ═══════════════════════════════════════
           3. CATEGORY GRID — image-backed cards
       ═══════════════════════════════════════ */}
-      <section className="bg-[#0b0f1a] px-4 py-16 md:px-16">
+      <section className="bg-[#0f172a] px-4 py-16 md:px-16">
         <div className="mb-10 flex items-end justify-between">
           <div>
-            <p className="mb-2.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#c9a84c]">
+            <p className="mb-2.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#f59e0b]">
               Browse by Style
             </p>
             <h2 className="font-playfair text-4xl font-bold leading-tight text-white">
@@ -298,7 +298,7 @@ console.log('Product list for homepage', productList);
                 alt={cat.label}
                 className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#0b0f1a]/95 via-[#0b0f1a]/25 to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0f172a]/95 via-[#0f172a]/25 to-transparent" />
               <div className="absolute bottom-0 left-0 right-0 p-5">
                 <div
                   className="mb-1.5 text-xs font-semibold uppercase tracking-widest"
@@ -327,7 +327,7 @@ console.log('Product list for homepage', productList);
                   alt={cat.label}
                   className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#0b0f1a]/90 via-[#0b0f1a]/15 to-transparent" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0f172a]/90 via-[#0f172a]/15 to-transparent" />
                 <div className="absolute bottom-0 left-0 right-0 p-4">
                   <div
                     className="mb-1 text-[10px] font-semibold uppercase tracking-widest"
@@ -378,8 +378,8 @@ console.log('Product list for homepage', productList);
         <div className="mx-auto grid max-w-5xl grid-cols-2 gap-6 md:grid-cols-4">
           {TRUST.map(({ label, sub, Icon }) => (
             <div key={label} className="flex items-center gap-4">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#c9a84c]/25 bg-[#c9a84c]/10">
-                <Icon className="h-5 w-5 text-[#c9a84c]" />
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#f59e0b]/25 bg-[#f59e0b]/10">
+                <Icon className="h-5 w-5 text-[#f59e0b]" />
               </div>
               <div>
                 <div className="text-sm font-semibold text-white">{label}</div>
@@ -413,7 +413,7 @@ function ProductRowSection({ title, products, handleGetProductDetails, handleAdd
     <section className={`border-t border-slate-100 py-16 ${bg}`}>
       <div className="container mx-auto px-4 md:px-8">
         <div className="mb-8 flex items-end justify-between border-b border-slate-200 pb-4">
-          <h2 className="text-2xl font-extrabold uppercase tracking-tight text-[#0a1128] md:text-3xl">
+          <h2 className="text-2xl font-extrabold uppercase tracking-tight text-[#0f172a] md:text-3xl">
             {title}
           </h2>
           <Button
@@ -438,7 +438,7 @@ function ProductRowSection({ title, products, handleGetProductDetails, handleAdd
         </div>
 
         <div className="mt-2 text-center sm:hidden">
-          <Button onClick={onViewAll} variant="outline" className="w-full border-slate-300 text-[#0a1128]">
+          <Button onClick={onViewAll} variant="outline" className="w-full border-slate-300 text-[#0f172a]">
             View All {title}
           </Button>
         </div>

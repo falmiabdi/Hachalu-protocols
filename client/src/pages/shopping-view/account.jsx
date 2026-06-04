@@ -3,6 +3,7 @@ import accImg from "@/assets/suit (1).png";
 import Address from "@/components/shopping-view/address";
 import ShoppingOrders from "@/components/shopping-view/orders";
 import MyDeliveryJobs from "@/components/shopping-view/my-delivery-jobs";
+import ChangePassword from "@/components/shopping-view/change-password";
 
 function ShoppingAccount() {
   return (
@@ -20,6 +21,7 @@ function ShoppingAccount() {
               <TabsTrigger value="orders">Orders</TabsTrigger>
               <TabsTrigger value="address">Address</TabsTrigger>
               <TabsTrigger value="delivery-jobs">Delivery Jobs</TabsTrigger>
+              <TabsTrigger value="security">Security</TabsTrigger>
             </TabsList>
             <TabsContent value="orders">
               <ShoppingOrders />
@@ -29,6 +31,9 @@ function ShoppingAccount() {
             </TabsContent>
             <TabsContent value="delivery-jobs">
               <MyDeliveryJobs />
+            </TabsContent>
+            <TabsContent value="security">
+              <ChangePassword />
             </TabsContent>
           </Tabs>
         </div>

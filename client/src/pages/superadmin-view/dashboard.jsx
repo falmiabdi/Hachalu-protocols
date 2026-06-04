@@ -63,7 +63,7 @@ function SuperAdminDashboard() {
     <div className="space-y-6 animate-fade-in">
       <div className="pb-4 border-b border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold text-[#171e2b] tracking-tight">SuitGebeya Core Control</h1>
+          <h1 className="text-3xl font-extrabold text-[#0f172a] tracking-tight">SuitGebeya Core Control</h1>
           <p className="text-gray-400 font-semibold text-xs mt-1">Supervise multi-vendor shop approvals, transaction splits, and system roles.</p>
         </div>
         <div className="flex items-center gap-2 px-3 py-1 bg-red-100 text-red-700 rounded-lg text-xxs font-black uppercase tracking-wider">
@@ -82,7 +82,7 @@ function SuperAdminDashboard() {
               <div className="p-2 bg-white rounded-lg shadow-sm">{card.icon}</div>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-black text-[#171e2b]">{card.value}</div>
+              <div className="text-2xl font-black text-[#0f172a]">{card.value}</div>
               <p className="text-xs font-medium text-gray-400 mt-1">{card.description}</p>
             </CardContent>
           </Card>
@@ -127,7 +127,7 @@ function SuperAdminDashboard() {
           </div>
           <button
             onClick={() => navigate("/superadmin/config")}
-            className="bg-[#171e2b] hover:bg-black text-white font-extrabold text-xs px-4 py-2.5 rounded-lg flex items-center gap-2 shadow transition-colors"
+            className="bg-[#0f172a] hover:bg-black text-white font-extrabold text-xs px-4 py-2.5 rounded-lg flex items-center gap-2 shadow transition-colors"
           >
             <span>Platform Config</span>
             <ArrowRight className="w-4 h-4" />

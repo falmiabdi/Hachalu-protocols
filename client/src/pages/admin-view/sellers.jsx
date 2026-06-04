@@ -91,7 +91,7 @@ function DetailItem({ icon: Icon, label, value }) {
         {Icon ? <Icon className="h-4 w-4" /> : null}
         {label}
       </p>
-      <p className="break-words text-sm font-semibold text-[#171e2b]">{value || "Not provided"}</p>
+      <p className="break-words text-sm font-semibold text-[#0f172a]">{value || "Not provided"}</p>
     </div>
   );
 }
@@ -359,7 +359,7 @@ function AdminSellers() {
     <div className="space-y-6 p-6 animate-fade-in">
       <div className="flex flex-col gap-4 border-b border-gray-100 pb-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-[#171e2b]">
+          <h1 className="text-3xl font-extrabold tracking-tight text-[#0f172a]">
             Seller Management
           </h1>
           <p className="mt-1 text-xs font-semibold text-gray-400">
@@ -378,7 +378,7 @@ function AdminSellers() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <div className="rounded-lg border border-gray-200 bg-white p-4">
           <p className="text-xs font-bold uppercase text-gray-500">Total sellers</p>
-          <p className="mt-2 text-2xl font-black text-[#171e2b]">{sellers.length}</p>
+          <p className="mt-2 text-2xl font-black text-[#0f172a]">{sellers.length}</p>
         </div>
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
           <p className="text-xs font-bold uppercase text-amber-700">Awaiting review</p>
@@ -405,7 +405,7 @@ function AdminSellers() {
         <select
           value={joinDateSort}
           onChange={(e) => setJoinDateSort(e.target.value)}
-          className="h-10 rounded-md border border-input bg-background px-3 text-sm font-semibold text-[#171e2b] ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="h-10 rounded-md border border-input bg-background px-3 text-sm font-semibold text-[#0f172a] ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           aria-label="Sort sellers by join date"
         >
           <option value="newest">Newest joined first</option>
@@ -420,7 +420,7 @@ function AdminSellers() {
       ) : sellers.length === 0 ? (
         <div className="rounded-lg border border-dashed border-gray-300 bg-white p-12 text-center">
           <Store className="mx-auto h-10 w-10 text-gray-300" />
-          <h2 className="mt-4 text-lg font-bold text-[#171e2b]">No sellers registered yet</h2>
+          <h2 className="mt-4 text-lg font-bold text-[#0f172a]">No sellers registered yet</h2>
           <p className="mt-1 text-sm text-gray-500">Create the first seller account to begin onboarding.</p>
         </div>
       ) : (
@@ -461,7 +461,7 @@ function AdminSellers() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="truncate text-sm font-extrabold text-[#171e2b]">
+                      <h3 className="truncate text-sm font-extrabold text-[#0f172a]">
                         {seller.shopName || "Unnamed shop"}
                       </h3>
                       <Eye className="h-4 w-4 shrink-0 text-gray-400" />
@@ -512,7 +512,7 @@ function AdminSellers() {
                   <div className="flex items-end gap-4">
                     <AssetPreview src={selectedSeller.logo} label="Logo" className="h-16 w-16 shrink-0" />
                     <div>
-                      <h2 className="text-xl font-black text-[#171e2b]">{selectedSeller.shopName}</h2>
+                      <h2 className="text-xl font-black text-[#0f172a]">{selectedSeller.shopName}</h2>
                       <p className="mt-1 text-sm font-semibold text-gray-500">
                         {selectedSeller.sellerId?.sellerInfo?.businessName || selectedSeller.sellerId?.userName}
                       </p>
@@ -691,7 +691,7 @@ function AdminSellers() {
               ) : null}
             </div>
             <Button
-              className="w-full bg-[#171e2b] text-white"
+              className="w-full bg-[#0f172a] text-white"
               onClick={handleCreateSeller}
               disabled={isCreating}
             >

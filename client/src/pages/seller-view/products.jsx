@@ -140,7 +140,7 @@ function SellerProducts() {
       <div className="space-y-6 animate-fade-in">
         <div className="flex flex-row justify-between items-center pb-4 border-b border-gray-100">
           <div>
-            <h1 className="text-3xl font-extrabold text-[#171e2b] tracking-tight">Shop Inventory</h1>
+            <h1 className="text-3xl font-extrabold text-[#0f172a] tracking-tight">Shop Inventory</h1>
             <p className="text-gray-400 font-semibold text-xs mt-1">
               Manage and add products for your storefront.
               {selectedFilters.length > 0 && ` (Filtered by ${selectedFilters.length} categories)`}
@@ -154,7 +154,7 @@ function SellerProducts() {
               setImageFile(null);
               setOpenCreateProductsDialog(true);
             }}
-            className="bg-[#171e2b] text-[#ddb3a3] hover:bg-[#171e2b]/90 font-bold flex gap-2 items-center rounded-lg shadow-md accent-button"
+            className="bg-[#0f172a] text-[#f59e0b] hover:bg-[#0f172a]/90 font-bold flex gap-2 items-center rounded-lg shadow-md accent-button"
           >
             <PlusCircle className="w-5 h-5" />
             <span>Add Product</span>
@@ -169,10 +169,10 @@ function SellerProducts() {
           </div>
         ) : filteredProducts.length === 0 ? (
           <div className="flex flex-col items-center justify-center p-16 bg-white border border-dashed rounded-xl shadow-sm">
-            <div className="p-4 bg-[#ddb3a3]/10 rounded-full text-[#ddb3a3] mb-4">
+            <div className="p-4 bg-[#f59e0b]/10 rounded-full text-[#f59e0b] mb-4">
               <ShoppingBag className="w-12 h-12" />
             </div>
-            <h2 className="text-[#171e2b] font-bold text-lg">No Products Found</h2>
+            <h2 className="text-[#0f172a] font-bold text-lg">No Products Found</h2>
             <p className="text-gray-400 font-medium text-sm mt-1 max-w-sm text-center">
               {selectedFilters.length > 0
                 ? "Try clearing some category filters in the sidebar to view all products."
@@ -204,10 +204,10 @@ function SellerProducts() {
                     )}
                   </div>
                   <CardContent className="p-4">
-                    <h3 className="font-bold text-[#171e2b] truncate text-base">{product.title}</h3>
+                    <h3 className="font-bold text-[#0f172a] truncate text-base">{product.title}</h3>
                     <p className="text-gray-400 text-xxs font-bold uppercase tracking-wider mt-1">{product.category}</p>
                     <div className="flex justify-between items-center mt-4">
-                      <span className="text-[#171e2b] font-black text-lg">${product.price.toFixed(2)}</span>
+                      <span className="text-[#0f172a] font-black text-lg">${product.price.toFixed(2)}</span>
                       <div className={`px-2 py-0.5 rounded text-xxs font-bold border ${
                         product.totalStock > 10
                           ? "bg-emerald-50 text-emerald-600 border-emerald-100"

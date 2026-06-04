@@ -39,7 +39,7 @@ function SellerPayments() {
   return (
     <div className="space-y-6 animate-fade-in">
       <div className="border-b border-gray-100 pb-4">
-        <h1 className="text-3xl font-extrabold tracking-tight text-[#171e2b]">
+        <h1 className="text-3xl font-extrabold tracking-tight text-[#0f172a]">
           Payment Management
         </h1>
         <p className="mt-1 text-xs font-semibold text-gray-400">
@@ -100,7 +100,7 @@ function SellerPayments() {
 
           <Card className="rounded-lg border-gray-200 bg-white shadow-sm">
             <CardHeader>
-              <CardTitle className="text-lg font-extrabold text-[#171e2b]">
+              <CardTitle className="text-lg font-extrabold text-[#0f172a]">
                 Payment Activity
               </CardTitle>
             </CardHeader>
@@ -116,7 +116,7 @@ function SellerPayments() {
                     className="flex flex-col gap-3 rounded-lg border border-gray-100 p-4 md:flex-row md:items-center md:justify-between"
                   >
                     <div>
-                      <p className="font-extrabold text-[#171e2b]">
+                      <p className="font-extrabold text-[#0f172a]">
                         Order #{(order.orderId || order._id || "").slice(-8).toUpperCase()}
                       </p>
                       <p className="mt-1 text-xs font-semibold text-gray-500">
@@ -126,7 +126,7 @@ function SellerPayments() {
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
                       <Badge variant="outline">{order.paymentStatus || "pending"}</Badge>
-                      <p className="text-lg font-black text-[#171e2b]">
+                      <p className="text-lg font-black text-[#0f172a]">
                         {money(order.mySubOrder?.subTotal)}
                       </p>
                     </div>

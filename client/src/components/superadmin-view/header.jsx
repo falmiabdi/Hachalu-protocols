@@ -18,7 +18,7 @@ function SuperAdminHeader({ setOpen }) {
     <header className="flex items-center justify-between px-6 py-4 bg-white border-b border-gray-100 shadow-sm animate-fade-in">
       <Button
         onClick={() => setOpen(true)}
-        className="lg:hidden bg-[#171e2b] text-[#ddb3a3] hover:bg-[#171e2b]/90 border-0 flex gap-2 items-center rounded-lg shadow-sm"
+        className="lg:hidden bg-[#0f172a] text-[#f59e0b] hover:bg-[#0f172a]/90 border-0 flex gap-2 items-center rounded-lg shadow-sm"
       >
         <AlignJustify className="w-5 h-5" />
         <span className="sr-only">Toggle Menu</span>
@@ -26,7 +26,7 @@ function SuperAdminHeader({ setOpen }) {
 
       <div className="flex flex-1 items-center gap-3 ml-4 lg:ml-0">
         <ShieldAlert className="w-6 h-6 text-red-600 hidden lg:block animate-pulse" />
-        <h2 className="text-[#171e2b] font-bold text-lg hidden md:block">
+        <h2 className="text-[#0f172a] font-bold text-lg hidden md:block">
           System Control Panel
         </h2>
       </div>
@@ -35,12 +35,12 @@ function SuperAdminHeader({ setOpen }) {
         <LanguageSwitcher />
         <div className="flex items-center gap-3 border-r border-gray-150 pr-5">
           <Avatar className="h-9 w-9 border-2 border-red-500 hover:scale-105 transition-transform cursor-pointer">
-            <AvatarFallback className="bg-[#171e2b] text-red-400 font-bold text-sm">
+            <AvatarFallback className="bg-[#0f172a] text-red-400 font-bold text-sm">
               {user?.userName ? user.userName.substring(0, 2).toUpperCase() : <User className="w-4 h-4" />}
             </AvatarFallback>
           </Avatar>
           <div className="hidden sm:flex flex-col text-left">
-            <span className="text-[#171e2b] font-bold text-sm leading-tight">
+            <span className="text-[#0f172a] font-bold text-sm leading-tight">
               {user?.userName || "Super Admin"}
             </span>
             <span className="text-red-500 font-semibold text-xs leading-none">

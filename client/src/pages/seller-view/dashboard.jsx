@@ -21,6 +21,7 @@ import { fetchSellerDashboard } from "@/store/seller/shop-slice";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import VerifiedBadge from "@/components/common/verified-badge";
 
 const money = (value) =>
   new Intl.NumberFormat("en-US", {
@@ -129,10 +130,10 @@ function SellerDashboard() {
   const deliveredOrders = countStatus(breakdown, "delivered");
   const completedOrders = countStatus(breakdown, "completed");
   const payableRevenue = stats.totalRevenue || 0;
-  const estimatedPendingPayout = recentOrders.reduce(
-    (sum, order) => sum + Number(order.mySubOrder?.subTotal || 0),
-    0
-  );
+  const snapshot = stats.paymentSnapshot || {};
+  const estimatedPendingPayout =
+    snapshot.estimatedPendingPayout ??
+    recentOrders.reduce((sum, order) => sum + Number(order.mySubOrder?.subTotal || 0), 0);
 
   const statCards = [
     {
@@ -154,7 +155,7 @@ function SellerDashboard() {
       value: stats.totalOrders || 0,
       description: "Customer sub-orders for this shop",
       icon: TrendingUp,
-      className: "border-orange-100 bg-orange-50",
+      className: "border-amber-100 bg-amber-50",
     },
   ];
 
@@ -190,10 +191,13 @@ function SellerDashboard() {
     <div className="space-y-6 animate-fade-in">
       <div className="flex flex-col gap-3 border-b border-gray-100 pb-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="text-xs font-black uppercase tracking-wide text-orange-600">Seller portal</p>
-          <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-[#171e2b]">
-            Welcome back, {user?.userName || "Seller"}
-          </h1>
+          <p className="text-xs font-black uppercase tracking-wide text-blue-600">Seller portal</p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <h1 className="text-3xl font-extrabold tracking-tight text-[#0f172a]">
+              Welcome back, {user?.userName || "Seller"}
+            </h1>
+            {verificationStatus === "verified" && <VerifiedBadge size="md" />}
+          </div>
           <p className="mt-1 text-sm font-semibold text-gray-500">
             Manage products, orders, shop verification, and payment activity from one place.
           </p>
@@ -206,7 +210,7 @@ function SellerDashboard() {
           <Button
             onClick={() => navigate("/seller/products")}
             disabled={verificationStatus !== "verified"}
-            className="bg-[#171e2b] text-[#ddb3a3] hover:bg-[#171e2b]/90"
+            className="bg-blue-600 text-white hover:bg-blue-700"
           >
             <PackagePlus className="mr-2 h-4 w-4" />
             Add Product
@@ -226,11 +230,11 @@ function SellerDashboard() {
                   {card.title}
                 </CardTitle>
                 <div className="rounded-lg bg-white p-2 shadow-sm">
-                  <Icon className="h-5 w-5 text-[#171e2b]" />
+                  <Icon className="h-5 w-5 text-[#0f172a]" />
                 </div>
               </CardHeader>
               <CardContent>
-                <div className="text-3xl font-black text-[#171e2b]">{card.value}</div>
+                <div className="text-3xl font-black text-[#0f172a]">{card.value}</div>
                 <p className="mt-1 text-xs font-semibold text-gray-500">{card.description}</p>
               </CardContent>
             </Card>
@@ -241,7 +245,7 @@ function SellerDashboard() {
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.3fr_0.7fr]">
         <Card className="rounded-lg border-gray-200 bg-white shadow-sm">
           <CardHeader>
-            <CardTitle className="text-lg font-extrabold text-[#171e2b]">
+            <CardTitle className="text-lg font-extrabold text-[#0f172a]">
               Order Status Pipeline
             </CardTitle>
           </CardHeader>
@@ -265,7 +269,7 @@ function SellerDashboard() {
                     <Icon className="h-5 w-5" />
                   </div>
                   <p className="text-xs font-black uppercase text-gray-400">{item.label}</p>
-                  <p className="mt-1 text-2xl font-black text-[#171e2b]">{item.value}</p>
+                  <p className="mt-1 text-2xl font-black text-[#0f172a]">{item.value}</p>
                 </button>
               );
             })}
@@ -274,7 +278,7 @@ function SellerDashboard() {
 
         <Card className="rounded-lg border-gray-200 bg-white shadow-sm">
           <CardHeader>
-            <CardTitle className="text-lg font-extrabold text-[#171e2b]">
+            <CardTitle className="text-lg font-extrabold text-[#0f172a]">
               Payment Snapshot
             </CardTitle>
           </CardHeader>
@@ -283,9 +287,22 @@ function SellerDashboard() {
               <p className="text-xs font-black uppercase text-emerald-700">Total tracked revenue</p>
               <p className="mt-2 text-2xl font-black text-emerald-900">{money(payableRevenue)}</p>
             </div>
-            <div className="rounded-lg border border-amber-100 bg-amber-50 p-4">
-              <p className="text-xs font-black uppercase text-amber-700">Recent payout estimate</p>
-              <p className="mt-2 text-2xl font-black text-amber-900">{money(estimatedPendingPayout)}</p>
+            {snapshot.platformCommission != null && (
+              <div className="rounded-lg border border-slate-100 bg-slate-50 p-4">
+                <p className="text-xs font-black uppercase text-slate-500">
+                  Platform commission ({snapshot.platformFeePercent}%)
+                </p>
+                <p className="mt-2 text-2xl font-black text-slate-700">
+                  − {money(snapshot.platformCommission)}
+                </p>
+              </div>
+            )}
+            <div className="rounded-lg border border-blue-100 bg-blue-50 p-4">
+              <p className="text-xs font-black uppercase text-blue-700">Estimated pending payout</p>
+              <p className="mt-2 text-2xl font-black text-blue-900">{money(estimatedPendingPayout)}</p>
+              <p className="mt-1 text-[11px] font-semibold text-blue-700/70">
+                Net of commission, on delivered orders awaiting escrow release.
+              </p>
             </div>
             <Button
               variant="outline"
@@ -308,12 +325,12 @@ function SellerDashboard() {
               type="button"
               disabled={action.disabled}
               onClick={() => navigate(action.path)}
-              className="rounded-lg border border-gray-200 bg-white p-5 text-left shadow-sm transition hover:border-orange-200 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60"
+              className="rounded-lg border border-gray-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-200 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <div className="mb-4 inline-flex rounded-lg bg-[#171e2b] p-3 text-[#ddb3a3]">
+              <div className="mb-4 inline-flex rounded-lg bg-[#0f172a] p-3 text-[#f59e0b]">
                 <Icon className="h-5 w-5" />
               </div>
-              <h3 className="font-extrabold text-[#171e2b]">{action.title}</h3>
+              <h3 className="font-extrabold text-[#0f172a]">{action.title}</h3>
               <p className="mt-2 text-sm font-medium leading-6 text-gray-500">{action.text}</p>
             </button>
           );

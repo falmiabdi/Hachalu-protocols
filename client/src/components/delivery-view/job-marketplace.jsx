@@ -33,10 +33,26 @@ export default function JobMarketplace() {
   const [updatingLogJobId, setUpdatingLogJobId] = useState(null);
   const [logLoading, setLogLoading] = useState(false);
 
+  // Marketplace filters (wired to browseJobs query params)
+  const [filters, setFilters] = useState({ serviceArea: "", vehicleType: "", riskLevel: "" });
+
   useEffect(() => {
     dispatch(browseJobs());
     dispatch(fetchMyContracts());
   }, [dispatch]);
+
+  const applyFilters = (e) => {
+    e?.preventDefault();
+    const params = Object.fromEntries(
+      Object.entries(filters).filter(([, v]) => v)
+    );
+    dispatch(browseJobs(params));
+  };
+
+  const clearFilters = () => {
+    setFilters({ serviceArea: "", vehicleType: "", riskLevel: "" });
+    dispatch(browseJobs());
+  };
 
   const handleOpenBidModal = (jobId) => {
     setBiddingJobId(jobId);
@@ -179,6 +195,56 @@ export default function JobMarketplace() {
           <Globe className="w-5 h-5 text-amber-700" />
           Open Freight Board ({availableJobs?.length || 0})
         </h3>
+
+        {/* Filter & search bar */}
+        <form
+          onSubmit={applyFilters}
+          className="flex flex-wrap items-end gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm"
+        >
+          <div className="flex-1 min-w-[150px]">
+            <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+              City (departure / destination)
+            </label>
+            <input
+              value={filters.serviceArea}
+              onChange={(e) => setFilters((f) => ({ ...f, serviceArea: e.target.value }))}
+              placeholder="e.g. Addis Ababa"
+              className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-blue-500"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">Vehicle</label>
+            <select
+              value={filters.vehicleType}
+              onChange={(e) => setFilters((f) => ({ ...f, vehicleType: e.target.value }))}
+              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-blue-500"
+            >
+              <option value="">Any</option>
+              {["motorcycle", "bicycle", "car", "van", "truck"].map((v) => (
+                <option key={v} value={v}>{v}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">Risk</label>
+            <select
+              value={filters.riskLevel}
+              onChange={(e) => setFilters((f) => ({ ...f, riskLevel: e.target.value }))}
+              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-blue-500"
+            >
+              <option value="">Any</option>
+              {["low", "medium", "high"].map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
+            </select>
+          </div>
+          <button type="submit" className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700">
+            Filter
+          </button>
+          <button type="button" onClick={clearFilters} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50">
+            Clear
+          </button>
+        </form>
 
         <div className="space-y-4">
           {(!availableJobs || availableJobs.length === 0) ? (
