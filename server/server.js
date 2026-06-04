@@ -3,9 +3,14 @@ const path = require("path");
 
 dotenv.config({ path: path.resolve(__dirname, ".env") });
 const express = require("express");
+const http = require("http");
 const mongoose = require("mongoose");
 const cookieParser = require("cookie-parser");
 const cors = require("cors");
+const jwt = require("jsonwebtoken");
+const { Server } = require("socket.io");
+const { JWT_SECRET } = require("./controllers/auth/auth-controller");
+const { setIO } = require("./helpers/socket");
 
 /* ── Existing Routes (unchanged) ──────────────────────────── */
 const authRouter = require("./routes/auth/auth-routes");
@@ -34,23 +39,23 @@ if (!mongoUri) {
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// Shared CORS origin check — reused by Express and Socket.io
+const corsOrigin = (origin, callback) => {
+  const allowedPatterns = [
+    /^http:\/\/localhost/,
+    /^http:\/\/127\.0\.0\.1/,
+    /\.vercel\.app$/,
+  ];
+  if (!origin || allowedPatterns.some((pattern) => pattern.test(origin))) {
+    callback(null, true);
+  } else {
+    callback(new Error("Not allowed by CORS"));
+  }
+};
+
 app.use(
   cors({
-    origin: (origin, callback) => {
-      const allowedPatterns = [
-        /^http:\/\/localhost/,
-        /^http:\/\/127\.0\.0\.1/,
-        /\.vercel\.app$/,
-      ];
-      if (
-        !origin ||
-        allowedPatterns.some((pattern) => pattern.test(origin))
-      ) {
-        callback(null, true);
-      } else {
-        callback(new Error("Not allowed by CORS"));
-      }
-    },
+    origin: corsOrigin,
     methods: ["GET", "POST", "DELETE", "PUT"],
     allowedHeaders: [
       "Content-Type",
@@ -100,6 +105,48 @@ app.use("/api/superadmin", superadminRouter);
 // All delivery endpoints live under /api/delivery/*
 app.use("/api/delivery", deliveryRouter);
 
+/* ── Real-time Chat ───────────────────────────────────────── */
+// REST history under /api/chat/*, live delivery via Socket.io
+app.use("/api/chat", require("./routes/chat/chat-routes"));
+
+/* ── HTTP + Socket.io Server ──────────────────────────────── */
+const httpServer = http.createServer(app);
+const io = new Server(httpServer, {
+  cors: {
+    origin: corsOrigin,
+    methods: ["GET", "POST"],
+    credentials: true,
+  },
+});
+
+// Authenticate every socket using the same JWT cookie as the REST API.
+io.use((socket, next) => {
+  try {
+    const rawCookie = socket.handshake.headers.cookie || "";
+    const match = rawCookie.match(/(?:^|;\s*)token=([^;]+)/);
+    const token = match ? decodeURIComponent(match[1]) : null;
+    if (!token) return next(new Error("Unauthorized"));
+    socket.user = jwt.verify(token, JWT_SECRET); // { id, userName, role, ... }
+    next();
+  } catch (e) {
+    next(new Error("Unauthorized"));
+  }
+});
+
+io.on("connection", (socket) => {
+  // Personal room for unread pings / cross-page notifications
+  socket.join(`user:${socket.user.id}`);
+
+  socket.on("conversation:join", (conversationId) => {
+    if (conversationId) socket.join(`conv:${conversationId}`);
+  });
+  socket.on("conversation:leave", (conversationId) => {
+    if (conversationId) socket.leave(`conv:${conversationId}`);
+  });
+});
+
+setIO(io);
+
 mongoose
   .connect(mongoUri)
   .then(async () => {
@@ -113,8 +160,8 @@ mongoose
       console.error("[syncShopIndexes]", err.message);
     }
 
-    app.listen(PORT, () =>
-      console.log(`Server is now running on port ${PORT}`)
+    httpServer.listen(PORT, () =>
+      console.log(`Server (HTTP + Socket.io) is now running on port ${PORT}`)
     );
   })
   .catch((error) => {

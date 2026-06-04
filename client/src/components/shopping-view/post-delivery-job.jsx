@@ -14,6 +14,8 @@ export default function PostDeliveryJob({ onClose, onSuccess }) {
   const [departure, setDeparture] = useState("");
   const [destination, setDestination] = useState("");
   const [durationDays, setDurationDays] = useState(7);
+  const [distanceKm, setDistanceKm] = useState(0);
+  const [payout, setPayout] = useState(0);
   const [agentLiabilityPercent, setAgentLiabilityPercent] = useState(50);
   const [unreachableReceiverPlan, setUnreachableReceiverPlan] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("chapa");
@@ -33,8 +35,10 @@ export default function PostDeliveryJob({ onClose, onSuccess }) {
           itemTitle,
           itemType,
           itemDescription,
-          pickupLocation: { address: departure },
-          deliveryLocation: { address: destination },
+          pickupLocation: { address: departure, city: departure },
+          deliveryLocation: { address: destination, city: destination },
+          distanceKm: Number(distanceKm) || 0,
+          payout: Number(payout) || 0,
           estimatedDays: durationDays,
           agentLiabilityPercent,
           unreachableReceiverPlan,
@@ -121,7 +125,7 @@ export default function PostDeliveryJob({ onClose, onSuccess }) {
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+<div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Departure (Origin)</label>
             <input
@@ -140,6 +144,31 @@ export default function PostDeliveryJob({ onClose, onSuccess }) {
               className="w-full text-sm px-3.5 py-2 border border-slate-200 rounded-lg bg-slate-50/50"
               value={destination}
               onChange={(e) => setDestination(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Distance (km)</label>
+            <input
+              type="number"
+              min={1}
+              className="w-full text-sm px-3.5 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 bg-slate-50/50 font-mono"
+              value={distanceKm}
+              onChange={(e) => setDistanceKm(Number(e.target.value))}
+              placeholder="e.g. 125"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Payout (ETB)</label>
+            <input
+              type="number"
+              min={1}
+              className="w-full text-sm px-3.5 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 bg-slate-50/50 font-mono"
+              value={payout}
+              onChange={(e) => setPayout(Number(e.target.value))}
+              placeholder="e.g. 500"
             />
           </div>
         </div>

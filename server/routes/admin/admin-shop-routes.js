@@ -8,6 +8,13 @@ const {
   getPendingShops,
 } = require("../../controllers/admin/admin-shop-controller");
 const { registerSeller, getAllSellers } = require("../../controllers/admin/seller-registration-controller");
+const {
+  getAllUsers,
+  updateUserRole,
+  setBanStatus,
+  deleteUser,
+  resetUserPassword,
+} = require("../../controllers/admin/user-management-controller");
 
 const router = express.Router();
 
@@ -64,5 +71,12 @@ router.post("/sellers/register", registerSeller);
  * Returns all registered sellers with their shop info.
  */
 router.get("/sellers", getAllSellers);
+
+/* ── USER MANAGEMENT ─────────────────────────────────────────── */
+router.get("/users", getAllUsers);
+router.put("/users/:userId/role", updateUserRole);
+router.put("/users/:userId/ban", setBanStatus);
+router.put("/users/:userId/reset-password", resetUserPassword);
+router.delete("/users/:userId", deleteUser);
 
 module.exports = router;

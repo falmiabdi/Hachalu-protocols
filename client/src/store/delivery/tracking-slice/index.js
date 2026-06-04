@@ -12,6 +12,8 @@ const initialState = {
   earningsStats: null,
   // Job Detail
   jobDetails: null,
+  // Agent's own delivery profile
+  deliveryProfile: null,
 };
 
 const BASE_URL = `${import.meta.env.VITE_API_URL}/api/delivery`;
@@ -67,6 +69,22 @@ export const selectAgentForJob = createAsyncThunk(
       const response = await axios.put(
         `${BASE_URL}/jobs/${jobId}/select-agent`,
         { agentId, proposedPrice, artisanSignature },
+        { withCredentials: true }
+      );
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+export const signContract = createAsyncThunk(
+  "/delivery/signContract",
+  async ({ jobId, signature }, { rejectWithValue }) => {
+    try {
+      const response = await axios.put(
+        `${BASE_URL}/jobs/${jobId}/sign`,
+        { signature },
         { withCredentials: true }
       );
       return response.data;
@@ -153,6 +171,36 @@ export const updateJobStatus = createAsyncThunk(
   }
 );
 
+export const submitDeliveryProof = createAsyncThunk(
+  "/delivery/submitDeliveryProof",
+  async ({ jobId, deliveryProof }, { rejectWithValue }) => {
+    try {
+      const response = await axios.post(
+        `${BASE_URL}/jobs/${jobId}/proof`,
+        { deliveryProof },
+        { withCredentials: true }
+      );
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+export const fetchAgentPublicProfile = createAsyncThunk(
+  "/delivery/fetchAgentPublicProfile",
+  async (agentId, { rejectWithValue }) => {
+    try {
+      const response = await axios.get(`${BASE_URL}/agents/${agentId}/public`, {
+        withCredentials: true,
+      });
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
 export const fetchAgentEarnings = createAsyncThunk(
   "/delivery/fetchAgentEarnings",
   async (_, { rejectWithValue }) => {
@@ -168,6 +216,34 @@ export const fetchAgentEarnings = createAsyncThunk(
 );
 
 // ─── VERIFICATION ACTIONS ───────────────────────────────────────────────────────
+
+export const fetchMyDeliveryProfile = createAsyncThunk(
+  "/delivery/fetchMyDeliveryProfile",
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await axios.get(`${BASE_URL}/profile`, {
+        withCredentials: true,
+      });
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+export const updateDeliveryProfile = createAsyncThunk(
+  "/delivery/updateDeliveryProfile",
+  async (profileData, { rejectWithValue }) => {
+    try {
+      const response = await axios.put(`${BASE_URL}/profile`, profileData, {
+        withCredentials: true,
+      });
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
 
 export const requestBadge = createAsyncThunk(
   "/delivery/requestBadge",
@@ -250,6 +326,15 @@ const deliveryTrackingSlice = createSlice({
       .addCase(fetchMyContracts.rejected, (state) => {
         state.isLoading = false;
         state.myContracts = [];
+      })
+      // Delivery profile
+      .addCase(fetchMyDeliveryProfile.fulfilled, (state, action) => {
+        state.deliveryProfile = action.payload.data;
+      })
+      .addCase(updateDeliveryProfile.fulfilled, (state, action) => {
+        if (state.deliveryProfile) {
+          state.deliveryProfile.deliveryInfo = action.payload.data.deliveryInfo;
+        }
       })
       // Earnings
       .addCase(fetchAgentEarnings.pending, (state) => {

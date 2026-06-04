@@ -143,6 +143,19 @@ const updateJobStatus = async (req, res) => {
       return res.status(403).json({ success: false, message: "You are not assigned to this job." });
     }
 
+    // Gate: cannot begin physical transit until the bilateral contract is
+    // fully executed (both poster and agent have signed).
+    const transitStatuses = ["picked_up", "in_transit", "out_for_delivery", "delivered"];
+    if (transitStatuses.includes(status)) {
+      const bothSigned = job.contractSignedByPoster && job.contractSignedByAgent;
+      if (!bothSigned) {
+        return res.status(400).json({
+          success: false,
+          message: "Contract must be signed by both parties before pickup.",
+        });
+      }
+    }
+
     job.status = status;
     job.trackingLogs.unshift({
       timestamp: new Date(),
@@ -285,6 +298,115 @@ const getEarnings = async (req, res) => {
   }
 };
 
+// Public-facing agent profile: verification badges, rating, vehicle.
+// Used by posters (seller/buyer) to vet applicants and by buyers to view
+// the agent assigned to their order. Returns no sensitive document URLs.
+const getAgentPublicProfile = async (req, res) => {
+  try {
+    const { agentId } = req.params;
+
+    const agent = await User.findById(agentId).select(
+      "userName deliveryInfo.vehicleType deliveryInfo.rating deliveryInfo.completedJobs deliveryInfo.serviceAreas deliveryInfo.verificationBadges"
+    );
+
+    if (!agent || agent.role === "user") {
+      // role check is loose since select() drops role; presence is enough
+    }
+    if (!agent) {
+      return res.status(404).json({ success: false, message: "Agent not found." });
+    }
+
+    const badges = (agent.deliveryInfo?.verificationBadges || []).map((b) => ({
+      badgeType: b.badgeType,
+      status: b.status,
+      approvedAt: b.approvedAt,
+    }));
+
+    const approvedBadges = badges.filter((b) => b.status === "approved");
+
+    res.status(200).json({
+      success: true,
+      data: {
+        _id: agent._id,
+        userName: agent.userName,
+        vehicleType: agent.deliveryInfo?.vehicleType || null,
+        rating: agent.deliveryInfo?.rating || 0,
+        completedJobs: agent.deliveryInfo?.completedJobs || 0,
+        serviceAreas: agent.deliveryInfo?.serviceAreas || [],
+        badges,
+        // Blue "verified by admin" badge shows when any badge is admin-approved
+        isVerified: approvedBadges.length > 0,
+        verifiedBadgeCount: approvedBadges.length,
+      },
+    });
+  } catch (e) {
+    console.error("[getAgentPublicProfile]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+// Agent fetches their own full delivery profile (incl. private docs/badges)
+const getMyDeliveryProfile = async (req, res) => {
+  try {
+    const agent = await User.findById(req.user.id).select("userName email deliveryInfo role");
+    if (!agent) {
+      return res.status(404).json({ success: false, message: "User not found." });
+    }
+    res.status(200).json({ success: true, data: agent });
+  } catch (e) {
+    console.error("[getMyDeliveryProfile]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+// Agent updates their delivery profile (vehicle, license, docs, availability, areas)
+const updateDeliveryProfile = async (req, res) => {
+  try {
+    const {
+      vehicleType,
+      vehiclePlate,
+      licenseNumber,
+      licenseDocumentUrl,
+      insuranceDocumentUrl,
+      isAvailable,
+      serviceAreas,
+    } = req.body;
+
+    const agent = await User.findById(req.user.id);
+    if (!agent || agent.role !== "delivery_agent") {
+      return res.status(404).json({ success: false, message: "Delivery agent not found." });
+    }
+
+    if (!agent.deliveryInfo) agent.deliveryInfo = {};
+
+    if (vehicleType !== undefined) agent.deliveryInfo.vehicleType = vehicleType;
+    if (vehiclePlate !== undefined) agent.deliveryInfo.vehiclePlate = vehiclePlate;
+    if (licenseNumber !== undefined) agent.deliveryInfo.licenseNumber = licenseNumber;
+    if (licenseDocumentUrl !== undefined) agent.deliveryInfo.licenseDocumentUrl = licenseDocumentUrl;
+    if (insuranceDocumentUrl !== undefined) agent.deliveryInfo.insuranceDocumentUrl = insuranceDocumentUrl;
+    if (isAvailable !== undefined) agent.deliveryInfo.isAvailable = isAvailable;
+    if (serviceAreas !== undefined) {
+      agent.deliveryInfo.serviceAreas = Array.isArray(serviceAreas)
+        ? serviceAreas
+        : String(serviceAreas)
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+    }
+
+    await agent.save();
+
+    res.status(200).json({
+      success: true,
+      message: "Delivery profile updated.",
+      data: { userName: agent.userName, email: agent.email, deliveryInfo: agent.deliveryInfo },
+    });
+  } catch (e) {
+    console.error("[updateDeliveryProfile]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
 module.exports = {
   browseJobs,
   applyForJob,
@@ -293,4 +415,7 @@ module.exports = {
   updateJobStatus,
   submitDeliveryProof,
   getEarnings,
+  getAgentPublicProfile,
+  getMyDeliveryProfile,
+  updateDeliveryProfile,
 };

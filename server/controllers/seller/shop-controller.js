@@ -2,6 +2,7 @@ const Shop = require("../../models/Shop");
 const Product = require("../../models/Product");
 const Order = require("../../models/Order");
 const User = require("../../models/User");
+const PlatformConfig = require("../../models/PlatformConfig");
 const { imageUploadUtil } = require("../../helpers/cloudinary");
 
 function getShopIdMatchValues(shopId) {
@@ -230,6 +231,32 @@ const getSellerDashboard = async (req, res) => {
       mySubOrder: getSellerSubOrder(order, shopId),
     }));
 
+    /* ── Commission / payout snapshot ────────────────────────────
+       Platform takes platformFee% of each sale. The pending payout
+       is the net (after-commission) revenue from delivered/completed
+       sub-orders whose escrow is awaiting release. Display-only — no
+       money is actually moved here. */
+    const config = await PlatformConfig.getConfig();
+    const platformFeePercent = config.commissionSettings?.platformFee ?? 5;
+
+    const releasableAgg = await Order.aggregate([
+      { $unwind: "$subOrders" },
+      {
+        $match: {
+          "subOrders.shopId": { $in: shopIdMatchValues },
+          "subOrders.status": { $in: ["delivered", "completed"] },
+        },
+      },
+      { $group: { _id: null, gross: { $sum: "$subOrders.subTotal" } } },
+    ]);
+
+    const grossRevenue = metrics.totalRevenue || 0;
+    const platformCommission = Math.round((grossRevenue * platformFeePercent) / 100);
+    const netRevenue = grossRevenue - platformCommission;
+    const pendingGross = releasableAgg[0]?.gross || 0;
+    const estimatedPendingPayout =
+      pendingGross - Math.round((pendingGross * platformFeePercent) / 100);
+
     res.status(200).json({
       success: true,
       data: {
@@ -242,6 +269,13 @@ const getSellerDashboard = async (req, res) => {
         totalRevenue: metrics.totalRevenue,
         orderStatusBreakdown,
         recentOrders: recentOrdersMapped,
+        paymentSnapshot: {
+          platformFeePercent,
+          grossRevenue,
+          platformCommission,
+          netRevenue,
+          estimatedPendingPayout,
+        },
       },
     });
   } catch (e) {

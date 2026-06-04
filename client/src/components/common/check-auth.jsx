@@ -61,8 +61,10 @@ function CheckAuth({ isAuthenticated, user, children }) {
   if (isAuthenticated) {
     const role = user?.role;
 
-    // Seller-specific checks
+// Seller-specific checks
     if (role === "seller") {
+      const verificationStatus = user?.verificationStatus;
+      
       // Force password change on first login
       if (user?.requiresPasswordChange) {
         if (location.pathname !== "/seller/change-password") {
@@ -76,26 +78,19 @@ function CheckAuth({ isAuthenticated, user, children }) {
       }
 
       // Force shop profile completion for unverified sellers (after password is set)
-      const verificationStatus = user?.verificationStatus;
       if (
         !user?.requiresPasswordChange &&
         verificationStatus === "pending" &&
         location.pathname !== "/seller/shop" &&
-        location.pathname !== "/seller/change-password"
+        location.pathname !== "/seller/change-password" &&
+        !location.pathname.includes("/seller/delivery-jobs") &&
+        !location.pathname.includes("/seller/delivery-tracking")
       ) {
         return <Navigate to="/seller/shop" />;
       }
 
-      // Allow rejected sellers to edit and resubmit
-      if (verificationStatus === "rejected" && location.pathname !== "/seller/shop") {
-        // Allow dashboard view but redirect products to shop page
-        if (location.pathname.includes("/seller/products")) {
-          return <Navigate to="/seller/shop" />;
-        }
-      }
-
       // Block unverified sellers from uploading products
-      if (verificationStatus !== "verified" && location.pathname.includes("/seller/products")) {
+      if (verificationStatus !== "verified" && location.pathname.includes("/seller/products") && location.pathname !== "/seller/shop") {
         return <Navigate to="/seller/shop" />;
       }
     }

@@ -32,6 +32,8 @@ import SellerProducts from "./pages/seller-view/products";
 import SellerOrders from "./pages/seller-view/orders";
 import SellerShopProfile from "./pages/seller-view/shop";
 import SellerPayments from "./pages/seller-view/payments";
+import SellerDeliveryJobs from "./pages/seller-view/delivery-jobs";
+import SellerDeliveryTracking from "./pages/seller-view/delivery-tracking";
 import ChangePasswordFirstTime from "./pages/seller-view/change-password-first-time";
 
 import SuperAdminLayout from "./components/superadmin-view/layout";
@@ -44,6 +46,7 @@ import DeliveryLayout from "./components/delivery-view/layout";
 import DeliveryJobsPage from "./pages/delivery-view/jobs";
 import DeliveryMyActiveOrders from "./pages/delivery-view/my-orders";
 import DeliveryEarnings from "./pages/delivery-view/earnings";
+import DeliveryProfile from "./pages/delivery-view/profile";
 
 function App() {
   const { user, isAuthenticated, isLoading } = useSelector(
@@ -122,6 +125,8 @@ function App() {
           <Route path="orders" element={<SellerOrders />} />
           <Route path="payments" element={<SellerPayments />} />
           <Route path="shop" element={<SellerShopProfile />} />
+          <Route path="delivery-jobs" element={<SellerDeliveryJobs />} />
+          <Route path="delivery-tracking" element={<SellerDeliveryTracking />} />
         </Route>
 
         {/* SuperAdmin Route Group */}
@@ -152,6 +157,7 @@ function App() {
           <Route path="jobs" element={<DeliveryJobsPage />} />
           <Route path="my-orders" element={<DeliveryMyActiveOrders />} />
           <Route path="earnings" element={<DeliveryEarnings />} />
+          <Route path="profile" element={<DeliveryProfile />} />
         </Route>
 
         <Route

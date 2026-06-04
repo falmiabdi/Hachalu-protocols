@@ -48,6 +48,13 @@ const UserSchema = new mongoose.Schema(
       default: false,
     },
 
+    /* ── Account Ban Flag (admin moderation) ───────────────────── */
+    /* When true, the user is blocked from logging in. */
+    isBanned: {
+      type: Boolean,
+      default: false,
+    },
+
     /* ── Seller Profile (role === 'seller') ─────────────────── */
     sellerInfo: {
       businessName: { type: String, trim: true },

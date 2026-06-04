@@ -332,10 +332,80 @@ const cancelJob = async (req, res) => {
   }
 };
 
+// Sign the bilateral delivery contract (poster or selected agent)
+const signContract = async (req, res) => {
+  try {
+    const { jobId } = req.params;
+    const { signature } = req.body;
+    const userId = req.user.id;
+
+    const job = await DeliveryJob.findById(jobId);
+    if (!job) {
+      return res.status(404).json({ success: false, message: "Job not found." });
+    }
+
+    if (!job.contractContent) {
+      return res.status(400).json({ success: false, message: "No contract has been generated for this job yet." });
+    }
+
+    const isPoster = job.postedBy.toString() === userId;
+    const isAgent = job.selectedAgentId && job.selectedAgentId.toString() === userId;
+
+    if (!isPoster && !isAgent) {
+      return res.status(403).json({ success: false, message: "You are not a party to this contract." });
+    }
+
+    const now = new Date();
+    const sigValue = signature || `${req.user.userName || "Party"} (e-signed ${now.toISOString()})`;
+
+    if (!job.signatures) job.signatures = {};
+
+    if (isPoster) {
+      if (job.contractSignedByPoster) {
+        return res.status(400).json({ success: false, message: "You have already signed this contract." });
+      }
+      job.contractSignedByPoster = true;
+      job.signatures.posterSignature = sigValue;
+      job.signatures.signedAtPoster = now;
+    } else {
+      if (job.contractSignedByAgent) {
+        return res.status(400).json({ success: false, message: "You have already signed this contract." });
+      }
+      job.contractSignedByAgent = true;
+      job.signatures.agentSignature = sigValue;
+      job.signatures.signedAtAgent = now;
+    }
+
+    const bothSigned = job.contractSignedByPoster && job.contractSignedByAgent;
+
+    job.trackingLogs.push({
+      timestamp: now,
+      status: job.status,
+      note: bothSigned
+        ? "Contract fully executed — both parties have signed. Pickup may begin."
+        : `Contract signed by ${isPoster ? "poster" : "agent"}. Awaiting counter-signature.`,
+      location: job.pickupLocation?.address || "Origin",
+      updatedBy: isPoster ? "poster" : "agent",
+    });
+
+    await job.save();
+
+    res.status(200).json({
+      success: true,
+      message: bothSigned ? "Contract fully executed." : "Signature recorded.",
+      data: job,
+    });
+  } catch (e) {
+    console.error("[signContract]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
 module.exports = {
   createJob,
   getMyPostedJobs,
   getJobDetails,
   selectAgentForJob,
   cancelJob,
+  signContract,
 };

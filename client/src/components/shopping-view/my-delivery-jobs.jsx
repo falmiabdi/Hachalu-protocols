@@ -4,10 +4,12 @@ import {
   fetchMyPostedJobs,
   fetchJobDetails,
   selectAgentForJob,
+  signContract,
 } from "@/store/delivery/tracking-slice";
 import PostDeliveryJob from "./post-delivery-job";
-import { Plus, CheckCircle, Clock, Truck, Shield, FileCheck, Loader2 } from "lucide-react";
+import { Plus, CheckCircle, Clock, Truck, Shield, FileCheck, Loader2, PenLine } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
+import { ChatDialog } from "@/components/common/chat-panel";
 
 export default function MyDeliveryJobs() {
   const dispatch = useDispatch();
@@ -38,6 +40,28 @@ export default function MyDeliveryJobs() {
   const handlePostSuccess = () => {
     setShowPostingForm(false);
     dispatch(fetchMyPostedJobs());
+  };
+
+  const handleSignContract = async () => {
+    setSigningLoading(true);
+    try {
+      await dispatch(
+        signContract({
+          jobId: activeJobId,
+          signature: artisanSignatureName || undefined,
+        })
+      ).unwrap();
+      toast({ title: "Contract signed." });
+      dispatch(fetchJobDetails(activeJobId));
+    } catch (err) {
+      toast({
+        title: "Failed to sign",
+        variant: "destructive",
+        description: err.message,
+      });
+    } finally {
+      setSigningLoading(false);
+    }
   };
 
   const handleAcceptBid = async (app) => {
@@ -217,6 +241,42 @@ export default function MyDeliveryJobs() {
                   <div className="flex-1 text-[10px] p-2 bg-white border border-slate-200 rounded">
                     <strong>Agent Signature:</strong> {jobDetails.signatures?.agentSignature || "Pending..."}
                   </div>
+                </div>
+
+                {/* Poster signing + live chat with the assigned agent */}
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  {!jobDetails.contractSignedByPoster ? (
+                    <>
+                      <input
+                        value={artisanSignatureName}
+                        onChange={(e) => setArtisanSignatureName(e.target.value)}
+                        placeholder="Type your full name to sign"
+                        className="flex-1 min-w-[180px] rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-blue-500"
+                      />
+                      <button
+                        onClick={handleSignContract}
+                        disabled={signingLoading}
+                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-white font-bold text-xs flex items-center gap-1.5 disabled:opacity-60"
+                      >
+                        {signingLoading ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <PenLine className="w-3.5 h-3.5" />
+                        )}
+                        Sign Contract
+                      </button>
+                    </>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
+                      <CheckCircle className="w-4 h-4" /> You have signed
+                    </span>
+                  )}
+                  {jobDetails.selectedAgentId && (
+                    <ChatDialog
+                      context={{ context: "job", jobId: jobDetails._id }}
+                      label="Message agent"
+                    />
+                  )}
                 </div>
               </div>
             )}

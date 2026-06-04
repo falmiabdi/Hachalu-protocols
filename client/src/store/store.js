@@ -2,6 +2,7 @@ import { configureStore } from "@reduxjs/toolkit";
 import authReducer from "./auth-slice";
 import adminProductsSlice from "./admin/products-slice";
 import adminOrderSlice from "./admin/order-slice";
+import adminUsersSlice from "./admin/users-slice";
 
 import shopProductsSlice from "./shop/products-slice";
 import shopCartSlice from "./shop/cart-slice";
@@ -16,6 +17,7 @@ import sellerProductsSlice from "./seller/products-slice";
 import sellerShopSlice from "./seller/shop-slice";
 import superadminPlatformSlice from "./superadmin/platform-slice";
 import deliveryTrackingSlice from "./delivery/tracking-slice";
+import chatSlice from "./chat/chat-slice";
 
 const store = configureStore({
   reducer: {
@@ -23,6 +25,7 @@ const store = configureStore({
 
     adminProducts: adminProductsSlice,
     adminOrder: adminOrderSlice,
+    adminUsers: adminUsersSlice,
 
     shopProducts: shopProductsSlice,
     shopCart: shopCartSlice,
@@ -38,6 +41,7 @@ const store = configureStore({
     sellerShop: sellerShopSlice,
     superadminPlatform: superadminPlatformSlice,
     deliveryTracking: deliveryTrackingSlice,
+    chat: chatSlice,
   },
 });
 

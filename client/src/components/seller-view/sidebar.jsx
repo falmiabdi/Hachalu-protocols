@@ -7,6 +7,8 @@ import {
   Menu,
   ListFilter,
   WalletCards,
+  Truck,
+  Navigation,
 } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useSelector } from "react-redux";
@@ -39,6 +41,18 @@ const sellerSidebarMenuItems = [
     label: "Orders",
     path: "/seller/orders",
     icon: <ReceiptText className="w-5 h-5" />,
+  },
+  {
+    id: "delivery-jobs",
+    label: "Delivery Jobs",
+    path: "/seller/delivery-jobs",
+    icon: <Truck className="w-5 h-5" />,
+  },
+  {
+    id: "delivery-agents",
+    label: "Track Agents",
+    path: "/seller/delivery-tracking",
+    icon: <Navigation className="w-5 h-5" />,
   },
   {
     id: "payments",

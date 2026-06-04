@@ -228,6 +228,14 @@ const loginUser = async (req, res) => {
       });
     }
 
+    /* ── 1b. Ban check ────────────────────────────────────────── */
+    if (checkUser.isBanned) {
+      return res.status(403).json({
+        success: false,
+        message: "This account has been suspended. Contact support.",
+      });
+    }
+
     /* ── 2. Password check ────────────────────────────────────── */
     const checkPasswordMatch = await bcrypt.compare(password, checkUser.password);
     if (!checkPasswordMatch) {
@@ -468,4 +476,5 @@ module.exports = {
   requireRole,
   requireVerifiedSeller,
   changePasswordFirstTime,
+  JWT_SECRET,
 };

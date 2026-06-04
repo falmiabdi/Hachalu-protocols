@@ -19,7 +19,7 @@ const notifyAgentOfNewJob = async (agent, job) => {
 
 const notifyPosterOfApplication = async (poster, agent, job) => {
   const subject = `New Bid Application on Job: ${job.itemTitle}`;
-  const body = `Hi ${poster.userName},\n\nDelivery agent ${agent.name} has applied to transport your package. Code proposal bid: ${job.payout} ETB. Log in to review their profile and accept the bid.`;
+  const body = `Hi ${poster.userName},\n\nDelivery agent ${agent.userName || agent.name} has applied to transport your package. Code proposal bid: ${job.payout} ETB. Log in to review their profile and accept the bid.`;
   sendEmail(poster.email, subject, body);
 };
 

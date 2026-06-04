@@ -5,6 +5,7 @@ import { CheckCircle2, Navigation } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/use-toast";
+import { ChatDialog } from "@/components/common/chat-panel";
 
 function DeliveryMyActiveOrders() {
   const dispatch = useDispatch();
@@ -56,12 +57,16 @@ function DeliveryMyActiveOrders() {
                   <div>
                     <h3 className="font-extrabold text-sm text-slate-900">{job.itemTitle}</h3>
                     <p className="text-xs text-slate-500 font-medium mt-1">
-                      Dest: {job.destination} • Status: <span className="text-amber-600 font-bold uppercase">{job.status.replace("_", " ")}</span>
+                      Dest: {job.deliveryLocation?.address} • Status: <span className="text-amber-600 font-bold uppercase">{job.status.replace("_", " ")}</span>
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-3">
+                  <ChatDialog
+                    context={{ context: "job", jobId: job._id }}
+                    label="Message poster"
+                  />
                   {job.status !== "delivered" && (
                     <button
                       onClick={() => handleUpdateStatus(job._id, "delivered")}
