@@ -355,6 +355,57 @@ const updateSubOrderStatus = async (req, res) => {
       });
     }
 
+    if (status === "shipped") {
+      try {
+        const DeliveryJob = require("../../models/DeliveryJob");
+        const distanceKm = Math.floor(Math.random() * 80) + 10;
+        const requiredVehicleType = subOrder.items.length > 5 ? "car" : "motorcycle";
+
+        const deliveryJob = new DeliveryJob({
+          postedBy: shop.sellerId,
+          posterType: "seller",
+          jobType: "order_delivery",
+          orderRef: order._id,
+          subOrderRef: subOrder._id,
+          pickupLocation: {
+            address: shop.location?.address || "Shop Origin",
+            city: shop.location?.city || "Addis Ababa",
+          },
+          deliveryLocation: {
+            address: order.addressInfo?.address || "Customer Destination",
+            city: order.addressInfo?.city || "Addis Ababa",
+          },
+          distanceKm,
+          payout: subOrder.deliveryFee || 500,
+          payoutMethod: order.paymentMethod === "cod" ? "cod" : "telebirr",
+          requiredVehicleType,
+          status: "posted",
+          itemTitle: `Order #${order._id.toString().substring(0, 8).toUpperCase()} sub-order shipment`,
+          itemType: "general",
+          itemDescription: `Delivery of ${subOrder.items.length} product(s) from shop: ${shop.shopName}.`,
+          contractTerms: {
+            liability: "50% liability on damage",
+            agentLiabilityPercent: 50,
+            unreachablePlan: "Return to shop or local StarGebeya delivery center.",
+          },
+          trackingLogs: [
+            {
+              timestamp: new Date(),
+              status: "posted",
+              note: `Sub-order marked shipped. Auto-posted logistics job to delivery marketplace.`,
+              location: shop.location?.address || "Shop Origin",
+              updatedBy: "system",
+            },
+          ],
+        });
+
+        await deliveryJob.save();
+        console.log(`[Auto-Job] DeliveryJob created for order: ${order._id}`);
+      } catch (autoErr) {
+        console.error("Auto-job creation failed:", autoErr.message);
+      }
+    }
+
     await order.save();
     res.status(200).json({
       success: true,

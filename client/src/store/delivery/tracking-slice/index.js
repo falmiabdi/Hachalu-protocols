@@ -3,75 +3,185 @@ import axios from "axios";
 
 const initialState = {
   isLoading: false,
-  availableOrders: [],
-  activeOrders: [],
+  // Posted jobs (for sellers/users)
+  myPostedJobs: [],
+  // For Delivery Agents
+  availableJobs: [],
+  myApplications: [],
+  myContracts: [],
   earningsStats: null,
+  // Job Detail
+  jobDetails: null,
 };
 
 const BASE_URL = `${import.meta.env.VITE_API_URL}/api/delivery`;
 
-export const fetchAvailableOrders = createAsyncThunk(
-  "/delivery/fetchAvailableOrders",
-  async (params = {}) => {
-    const query = new URLSearchParams(params).toString();
-    const response = await axios.get(`${BASE_URL}/available?${query}`, {
-      withCredentials: true,
-    });
-    return response?.data;
-  }
-);
+// ─── POSTER ACTIONS ─────────────────────────────────────────────────────────────
 
-export const selfAssignOrder = createAsyncThunk(
-  "/delivery/selfAssignOrder",
-  async ({ orderId, subOrderId }) => {
-    const response = await axios.post(
-      `${BASE_URL}/assign`,
-      { orderId, subOrderId },
-      {
-        headers: {
-          "Content-Type": "application/json",
-        },
+export const createDeliveryJob = createAsyncThunk(
+  "/delivery/createDeliveryJob",
+  async (jobData, { rejectWithValue }) => {
+    try {
+      const response = await axios.post(`${BASE_URL}/jobs`, jobData, {
         withCredentials: true,
-      }
-    );
-    return response?.data;
+      });
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
   }
 );
 
-export const fetchMyActiveOrders = createAsyncThunk(
-  "/delivery/fetchMyActiveOrders",
-  async () => {
-    const response = await axios.get(`${BASE_URL}/my-orders`, {
-      withCredentials: true,
-    });
-    return response?.data;
-  }
-);
-
-export const updateDeliveryTracking = createAsyncThunk(
-  "/delivery/updateDeliveryTracking",
-  async ({ orderId, subOrderId, status, currentLocation, note }) => {
-    const response = await axios.put(
-      `${BASE_URL}/tracking`,
-      { orderId, subOrderId, status, currentLocation, note },
-      {
-        headers: {
-          "Content-Type": "application/json",
-        },
+export const fetchMyPostedJobs = createAsyncThunk(
+  "/delivery/fetchMyPostedJobs",
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await axios.get(`${BASE_URL}/jobs/my-posted`, {
         withCredentials: true,
-      }
-    );
-    return response?.data;
+      });
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+export const fetchJobDetails = createAsyncThunk(
+  "/delivery/fetchJobDetails",
+  async (jobId, { rejectWithValue }) => {
+    try {
+      const response = await axios.get(`${BASE_URL}/jobs/${jobId}`, {
+        withCredentials: true,
+      });
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+export const selectAgentForJob = createAsyncThunk(
+  "/delivery/selectAgentForJob",
+  async ({ jobId, agentId, proposedPrice, artisanSignature }, { rejectWithValue }) => {
+    try {
+      const response = await axios.put(
+        `${BASE_URL}/jobs/${jobId}/select-agent`,
+        { agentId, proposedPrice, artisanSignature },
+        { withCredentials: true }
+      );
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+// ─── AGENT ACTIONS ──────────────────────────────────────────────────────────────
+
+export const browseJobs = createAsyncThunk(
+  "/delivery/browseJobs",
+  async (params = {}, { rejectWithValue }) => {
+    try {
+      const query = new URLSearchParams(params).toString();
+      const response = await axios.get(`${BASE_URL}/jobs/browse?${query}`, {
+        withCredentials: true,
+      });
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+export const applyForJob = createAsyncThunk(
+  "/delivery/applyForJob",
+  async ({ jobId, proposedPrice, proposalText, agentSignature }, { rejectWithValue }) => {
+    try {
+      const response = await axios.post(
+        `${BASE_URL}/jobs/${jobId}/apply`,
+        { proposedPrice, proposalText, agentSignature },
+        { withCredentials: true }
+      );
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+export const fetchMyApplications = createAsyncThunk(
+  "/delivery/fetchMyApplications",
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await axios.get(`${BASE_URL}/jobs/my-applications`, {
+        withCredentials: true,
+      });
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+export const fetchMyContracts = createAsyncThunk(
+  "/delivery/fetchMyContracts",
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await axios.get(`${BASE_URL}/jobs/my-contracts`, {
+        withCredentials: true,
+      });
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+export const updateJobStatus = createAsyncThunk(
+  "/delivery/updateJobStatus",
+  async ({ jobId, status, note, location }, { rejectWithValue }) => {
+    try {
+      const response = await axios.put(
+        `${BASE_URL}/jobs/${jobId}/status`,
+        { status, note, location },
+        { withCredentials: true }
+      );
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
   }
 );
 
 export const fetchAgentEarnings = createAsyncThunk(
   "/delivery/fetchAgentEarnings",
-  async () => {
-    const response = await axios.get(`${BASE_URL}/earnings`, {
-      withCredentials: true,
-    });
-    return response?.data;
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await axios.get(`${BASE_URL}/earnings`, {
+        withCredentials: true,
+      });
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+// ─── VERIFICATION ACTIONS ───────────────────────────────────────────────────────
+
+export const requestBadge = createAsyncThunk(
+  "/delivery/requestBadge",
+  async ({ badgeType, documentUrl }, { rejectWithValue }) => {
+    try {
+      const response = await axios.post(
+        `${BASE_URL}/verification/badge`,
+        { badgeType, documentUrl },
+        { withCredentials: true }
+      );
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
   }
 );
 
@@ -81,31 +191,67 @@ const deliveryTrackingSlice = createSlice({
   reducers: {},
   extraReducers: (builder) => {
     builder
-      // Available orders queue
-      .addCase(fetchAvailableOrders.pending, (state) => {
+      // Fetch Posted Jobs
+      .addCase(fetchMyPostedJobs.pending, (state) => {
         state.isLoading = true;
       })
-      .addCase(fetchAvailableOrders.fulfilled, (state, action) => {
+      .addCase(fetchMyPostedJobs.fulfilled, (state, action) => {
         state.isLoading = false;
-        state.availableOrders = action.payload.data || [];
+        state.myPostedJobs = action.payload.data || [];
       })
-      .addCase(fetchAvailableOrders.rejected, (state) => {
+      .addCase(fetchMyPostedJobs.rejected, (state) => {
         state.isLoading = false;
-        state.availableOrders = [];
+        state.myPostedJobs = [];
       })
-      // My active transit orders
-      .addCase(fetchMyActiveOrders.pending, (state) => {
+      // Fetch Job Details
+      .addCase(fetchJobDetails.pending, (state) => {
         state.isLoading = true;
       })
-      .addCase(fetchMyActiveOrders.fulfilled, (state, action) => {
+      .addCase(fetchJobDetails.fulfilled, (state, action) => {
         state.isLoading = false;
-        state.activeOrders = action.payload.data || [];
+        state.jobDetails = action.payload.data;
       })
-      .addCase(fetchMyActiveOrders.rejected, (state) => {
+      .addCase(fetchJobDetails.rejected, (state) => {
         state.isLoading = false;
-        state.activeOrders = [];
+        state.jobDetails = null;
       })
-      // Agent earnings
+      // Browse Jobs
+      .addCase(browseJobs.pending, (state) => {
+        state.isLoading = true;
+      })
+      .addCase(browseJobs.fulfilled, (state, action) => {
+        state.isLoading = false;
+        state.availableJobs = action.payload.data || [];
+      })
+      .addCase(browseJobs.rejected, (state) => {
+        state.isLoading = false;
+        state.availableJobs = [];
+      })
+      // Fetch My Applications
+      .addCase(fetchMyApplications.pending, (state) => {
+        state.isLoading = true;
+      })
+      .addCase(fetchMyApplications.fulfilled, (state, action) => {
+        state.isLoading = false;
+        state.myApplications = action.payload.data || [];
+      })
+      .addCase(fetchMyApplications.rejected, (state) => {
+        state.isLoading = false;
+        state.myApplications = [];
+      })
+      // Fetch My Contracts
+      .addCase(fetchMyContracts.pending, (state) => {
+        state.isLoading = true;
+      })
+      .addCase(fetchMyContracts.fulfilled, (state, action) => {
+        state.isLoading = false;
+        state.myContracts = action.payload.data || [];
+      })
+      .addCase(fetchMyContracts.rejected, (state) => {
+        state.isLoading = false;
+        state.myContracts = [];
+      })
+      // Earnings
       .addCase(fetchAgentEarnings.pending, (state) => {
         state.isLoading = true;
       })

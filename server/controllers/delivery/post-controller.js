@@ -1,0 +1,341 @@
+const DeliveryJob = require("../../models/DeliveryJob");
+const User = require("../../models/User");
+const Order = require("../../models/Order");
+const Shop = require("../../models/Shop");
+const { notifyAgentOfSelection } = require("../../helpers/notification-helper");
+
+let GoogleGenAI;
+try {
+  GoogleGenAI = require("@google/genai").GoogleGenAI;
+} catch (e) {
+  console.log("Optional @google/genai package not found. Offline templates will be used.");
+}
+
+const getGeminiClient = () => {
+  const key = process.env.GEMINI_API_KEY;
+  if (GoogleGenAI && key && key !== "MY_GEMINI_API_KEY" && key.trim() !== "") {
+    try {
+      return new GoogleGenAI({
+        apiKey: key,
+      });
+    } catch (err) {
+      console.error("Failed to initialize GoogleGenAI:", err);
+    }
+  }
+  return null;
+};
+
+// Auto-determine vehicle based on weight (kg)
+const determineVehicleType = (weight) => {
+  if (!weight || weight <= 5) return "bicycle";
+  if (weight <= 20) return "motorcycle";
+  if (weight <= 200) return "car";
+  if (weight <= 1000) return "van";
+  return "truck";
+};
+
+// Create a new job manually (direct_job)
+const createJob = async (req, res) => {
+  try {
+    const {
+      itemTitle,
+      itemType,
+      itemDescription,
+      pickupLocation,
+      deliveryLocation,
+      distanceKm,
+      payout,
+      payoutMethod,
+      requiredVehicleType,
+      weightCapacity,
+      riskLevel,
+      insuranceRequired,
+      estimatedDays,
+      deliveryWindow,
+      contractTerms,
+      agentLiabilityPercent,
+      unreachableReceiverPlan
+    } = req.body;
+
+    if (!itemTitle || !pickupLocation || !deliveryLocation) {
+      return res.status(400).json({ success: false, message: "Missing required fields." });
+    }
+
+    const job = new DeliveryJob({
+      postedBy: req.user.id,
+      posterType: req.user.role === "seller" ? "seller" : "user",
+      jobType: "direct_job",
+      itemTitle,
+      itemType: itemType || "general",
+      itemDescription: itemDescription || "",
+      pickupLocation,
+      deliveryLocation,
+      distanceKm: Number(distanceKm) || Math.floor(Math.random() * 50) + 5,
+      payout: Number(payout) || Math.floor(Math.random() * 500) + 150,
+      payoutMethod: payoutMethod || "cod",
+      requiredVehicleType: requiredVehicleType || determineVehicleType(weightCapacity),
+      weightCapacity: Number(weightCapacity) || 0,
+      riskLevel: riskLevel || "low",
+      insuranceRequired: insuranceRequired || false,
+      estimatedDays: Number(estimatedDays) || 1,
+      deliveryWindow,
+      contractTerms: {
+        liability: contractTerms?.liability || `${agentLiabilityPercent || 50}% liability on damage`,
+        agentLiabilityPercent: agentLiabilityPercent || 50,
+        unreachablePlan: unreachableReceiverPlan || contractTerms?.unreachablePlan || "Hold at local hub",
+        customsHandling: contractTerms?.customsHandling || "",
+        pickupDeadline: contractTerms?.pickupDeadline,
+        deliveryDeadline: contractTerms?.deliveryDeadline,
+      },
+      status: "posted",
+      trackingLogs: [
+        {
+          timestamp: new Date(),
+          status: "posted",
+          note: "Direct cargo delivery job posted on marketplace.",
+          location: pickupLocation.address || "Origin",
+          updatedBy: "poster",
+        },
+      ],
+    });
+
+    await job.save();
+
+    res.status(201).json({ success: true, data: job });
+  } catch (e) {
+    console.error("[createJob]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+// Get jobs posted by the logged-in user (seller or buyer)
+const getMyPostedJobs = async (req, res) => {
+  try {
+    const jobs = await DeliveryJob.find({ postedBy: req.user.id })
+      .sort({ createdAt: -1 })
+      .populate("applicants.agentId", "userName email deliveryInfo");
+
+    res.status(200).json({ success: true, data: jobs });
+  } catch (e) {
+    console.error("[getMyPostedJobs]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+// Get details of a single job
+const getJobDetails = async (req, res) => {
+  try {
+    const job = await DeliveryJob.findById(req.params.jobId)
+      .populate("postedBy", "userName email sellerInfo")
+      .populate("applicants.agentId", "userName email deliveryInfo")
+      .populate("selectedAgentId", "userName email deliveryInfo");
+
+    if (!job) {
+      return res.status(404).json({ success: false, message: "Job not found." });
+    }
+
+    res.status(200).json({ success: true, data: job });
+  } catch (e) {
+    console.error("[getJobDetails]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+// Select a delivery agent for the job and generate contract terms
+const selectAgentForJob = async (req, res) => {
+  try {
+    const { jobId } = req.params;
+    const { agentId } = req.body;
+
+    const job = await DeliveryJob.findById(jobId);
+    if (!job) {
+      return res.status(404).json({ success: false, message: "Job not found." });
+    }
+
+    if (job.status !== "posted") {
+      return res.status(400).json({ success: false, message: "Job is already assigned or cancelled." });
+    }
+
+    const applicant = job.applicants.find((a) => a.agentId.toString() === agentId);
+    if (!applicant) {
+      return res.status(400).json({ success: false, message: "Agent has not applied to this job." });
+    }
+
+    const agent = await User.findById(agentId);
+    if (!agent) {
+      return res.status(404).json({ success: false, message: "Agent user not found." });
+    }
+
+    const poster = await User.findById(job.postedBy);
+
+    // Update applicant status
+    applicant.status = "accepted";
+    job.selectedAgentId = agentId;
+    job.status = "accepted";
+    job.acceptedAt = new Date();
+
+    // Reject other applicants
+    job.applicants.forEach((a) => {
+      if (a.agentId.toString() !== agentId) {
+        a.status = "rejected";
+      }
+    });
+
+    // Generate contract content via Gemini if available, otherwise offline template
+    const finalProposedPrice = applicant.proposedPrice || job.payout;
+    const client = getGeminiClient();
+    let contractText = "";
+
+    if (client) {
+      try {
+        const prompt = `
+          You are the legal notary and logistics architect of "StarGebeya" (A premium global artisan e-commerce multi-vendor platform).
+          Develop a formal and culturally ground-breaking Logistics & Carriage Agreement contract between:
+          
+          ARTISAN (POSTER): ${poster.userName}
+          DELIVERY AGENT (STARGEBEYA VERIFIED - License ${agent.deliveryInfo?.licenseNumber || "N/A"}): ${agent.userName}
+          
+          CARGO UNDER DISCUSSION:
+          - Item: ${job.itemTitle}
+          - Category: ${job.itemType.toUpperCase()}
+          - Specifications: ${job.itemDescription}
+          
+          FULFILLMENT ROUTE DETAILS:
+          - Departure: ${job.pickupLocation?.address || "Origin"}
+          - Global Destination: ${job.deliveryLocation?.address || "Destination"}
+          - Expected Transit Period: ${job.estimatedDays} days
+          
+          FINANCIALS:
+          - Carriage Service Fee: ${finalProposedPrice} Birr / USD
+          - Payment Gateway Security Escrow: Enabled via ${job.payoutMethod.toUpperCase()}
+          
+          VITAL BINDING RESTRICTIONS & RESPONSIBILITIES:
+          - CRASH/DAMAGE CLAUSE: The driver carries an absolute liability to pay ${job.contractTerms?.liability || "50%"} of calculated damages should physical accidents or severe drop crashes destroy the payload.
+          - ABSENT RECIPIENT PLAN (Contingency Hand-over rules): ${job.contractTerms?.unreachablePlan || "Hold at local hub"}
+          
+          Write a concise, professional, elegant legal-binding agreement in clear sections:
+          1. SCOPE OF SERVICES & TRANSIT ROUTE (Gondar, Addis Ababa, Custom Checkpoints, Global ports where applicable)
+          2. LIABILITY & STRUCTURAL INTEGRITY (including the ${job.contractTerms?.liability || "50%"} crash reimbursement split)
+          3. CONTINGENCY DISPATCH (Unreachable client handbook instructions: "${job.contractTerms?.unreachablePlan || "Hold at local hub"}")
+          4. BILLING PROTOCOLS & ESCROW REL_METHOD (${job.payoutMethod.toUpperCase()})
+          
+          Ensure it is written in high professional layout. Keep it structurally clean (max 500 words).
+        `;
+
+        const result = await client.models.generateContent({
+          model: "gemini-3.5-flash",
+          contents: prompt,
+        });
+        contractText = result.text || "";
+      } catch (gemErr) {
+        console.error("Gemini contract generation failed, falling back to offline template:", gemErr);
+      }
+    }
+
+    if (!contractText) {
+      contractText = `
+STARGEBEYA ARTISAN LOGISTICS CONTRACT AGREEMENT
+Reference Code: SG-CONT-${job._id.toString().substring(0, 8).toUpperCase()}
+
+PARTIES INVOLVED:
+- Poster/Artisan: ${poster.userName}
+- Selected Agent: ${agent.userName} (License No: ${agent.deliveryInfo?.licenseNumber || "N/A"})
+
+CARGO UNDER SPECIFICATION:
+- Description: ${job.itemTitle} (Category: ${job.itemType.toUpperCase()})
+- Packaging notes: ${job.itemDescription}
+
+TERMS OF RESPONSIBILITIES:
+1. ROUTE SUMMARY: Scheduled departure from "${job.pickupLocation?.address || "Origin"}" reaching destination "${job.deliveryLocation?.address || "Destination"}" within ${job.estimatedDays} days.
+2. DISPATCH FEES: Total cargo freight fee of ${finalProposedPrice} ETB/USD secured in StarGebeya system escrow.
+3. PHYSICAL HARM Clause: Under verified damage of fragile materials, the Delivery Agent holds a firm liability of: "${job.contractTerms?.liability || "50%"}".
+4. ABSENT CONTACT CLAUSE: If the consignee is unreachable at target location, the agent MUST immediately execute the designated contingency:
+   ==> "${job.contractTerms?.unreachablePlan || "Hold at local hub"}"
+5. GOVERNING CODES: Handled under standard StarGebeya Global artisan logistics ruleset.
+      `.trim();
+    }
+
+    job.contractContent = contractText;
+    job.trackingLogs.push({
+      timestamp: new Date(),
+      status: "accepted",
+      note: `Bilateral contract draft established. Awaiting digital signatures.`,
+      location: job.pickupLocation?.address || "Origin",
+      updatedBy: "system",
+    });
+
+    // If order_delivery: update sub-order status to accepted/in_transit
+    if (job.jobType === "order_delivery" && job.orderRef && job.subOrderRef) {
+      const order = await Order.findById(job.orderRef);
+      if (order) {
+        const subOrder = order.subOrders.id(job.subOrderRef);
+        if (subOrder) {
+          subOrder.status = "accepted";
+          subOrder.deliveryAgent = agentId;
+          if (!subOrder.trackingInfo) subOrder.trackingInfo = {};
+          if (!Array.isArray(subOrder.trackingInfo.statusHistory)) {
+            subOrder.trackingInfo.statusHistory = [];
+          }
+          subOrder.trackingInfo.statusHistory.push({
+            status: "accepted",
+            timestamp: new Date(),
+            note: `Agent ${agent.userName} accepted bid application.`,
+          });
+          await order.save();
+        }
+      }
+    }
+
+    await job.save();
+
+    // Trigger mock notification
+    notifyAgentOfSelection(agent, job);
+
+    res.status(200).json({ success: true, data: job });
+  } catch (e) {
+    console.error("[selectAgentForJob]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+// Cancel a posted job
+const cancelJob = async (req, res) => {
+  try {
+    const job = await DeliveryJob.findById(req.params.jobId);
+    if (!job) {
+      return res.status(404).json({ success: false, message: "Job not found." });
+    }
+
+    if (job.postedBy.toString() !== req.user.id) {
+      return res.status(403).json({ success: false, message: "Unauthorized action." });
+    }
+
+    if (["accepted", "picked_up", "in_transit", "delivered"].includes(job.status)) {
+      return res.status(400).json({ success: false, message: "Cannot cancel job that is in progress or completed." });
+    }
+
+    job.status = "cancelled";
+    job.trackingLogs.push({
+      timestamp: new Date(),
+      status: "cancelled",
+      note: "Job deleted/cancelled by poster.",
+      location: job.pickupLocation?.address || "Origin",
+      updatedBy: "poster",
+    });
+
+    await job.save();
+
+    res.status(200).json({ success: true, message: "Job successfully cancelled." });
+  } catch (e) {
+    console.error("[cancelJob]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+module.exports = {
+  createJob,
+  getMyPostedJobs,
+  getJobDetails,
+  selectAgentForJob,
+  cancelJob,
+};

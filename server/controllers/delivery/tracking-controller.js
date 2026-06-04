@@ -1,327 +1,296 @@
-const Order = require("../../models/Order");
+const DeliveryJob = require("../../models/DeliveryJob");
 const User = require("../../models/User");
+const Order = require("../../models/Order");
+const PlatformConfig = require("../../models/PlatformConfig");
 
-const DELIVERY_POSTED_STATUSES = ["processing", "shipped"];
-
-/* ─────────────────────────────────────────────────────────────
-   DELIVERY AGENT — GET AVAILABLE ORDERS
-   Returns orders with status 'shipped' that haven't been
-   assigned to a delivery agent yet (deliveryAgent === null).
-   Delivery agents pick from this list to accept assignments.
-───────────────────────────────────────────────────────────── */
-const getAvailableOrders = async (req, res) => {
+// Browse jobs on the marketplace
+const browseJobs = async (req, res) => {
   try {
-    const { page = 1, limit = 20 } = req.query;
+    const { vehicleType, serviceArea, riskLevel, page = 1, limit = 20 } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    // Find parent orders containing paid/COD unassigned sub-orders posted for delivery.
-    const orders = await Order.find({
-      $or: [{ paymentStatus: "paid" }, { paymentMethod: "cod" }],
-      subOrders: {
-        $elemMatch: {
-          status: { $in: DELIVERY_POSTED_STATUSES },
-          deliveryAgent: null,
-        },
-      },
-    })
-      .select("subOrders addressInfo orderDate totalAmount")
-      .sort({ orderDate: 1 }) // Oldest first — FIFO queue
+    const match = { status: "posted" };
+
+    if (vehicleType) {
+      match.requiredVehicleType = vehicleType;
+    }
+    if (serviceArea) {
+      match["$or"] = [
+        { "pickupLocation.city": new RegExp(serviceArea, "i") },
+        { "deliveryLocation.city": new RegExp(serviceArea, "i") },
+      ];
+    }
+    if (riskLevel) {
+      match.riskLevel = riskLevel;
+    }
+
+    const jobs = await DeliveryJob.find(match)
+      .sort({ postedAt: -1 })
       .skip(skip)
       .limit(parseInt(limit))
-      .lean();
+      .populate("postedBy", "userName email sellerInfo");
 
-    // Expose only the unassigned sub-orders within each parent
-    const available = orders.map((order) => ({
-      orderId: order._id,
-      orderDate: order.orderDate,
-      deliveryAddress: order.addressInfo,
-      subOrders: order.subOrders.filter(
-        (s) => DELIVERY_POSTED_STATUSES.includes(s.status) && !s.deliveryAgent
-      ),
-    }));
-
-    const total = await Order.countDocuments({
-      $or: [{ paymentStatus: "paid" }, { paymentMethod: "cod" }],
-      subOrders: {
-        $elemMatch: {
-          status: { $in: DELIVERY_POSTED_STATUSES },
-          deliveryAgent: null,
-        },
-      },
-    });
+    const total = await DeliveryJob.countDocuments(match);
 
     res.status(200).json({
       success: true,
-      data: available,
+      data: jobs,
       pagination: { total, page: parseInt(page), limit: parseInt(limit) },
     });
   } catch (e) {
-    console.error("[getAvailableOrders]", e);
+    console.error("[browseJobs]", e);
     res.status(500).json({ success: false, message: "Server error." });
   }
 };
 
-/* ─────────────────────────────────────────────────────────────
-   DELIVERY AGENT — ACCEPT / ASSIGN ORDER
-   Delivery agent self-assigns a shipped sub-order.
-   Sets deliveryAgent to the agent's user ID and advances
-   status to 'in_transit'.
-
-   Body: { orderId, subOrderId }
-───────────────────────────────────────────────────────────── */
-const assignOrder = async (req, res) => {
+// Apply to a delivery job (place a bid)
+const applyForJob = async (req, res) => {
   try {
-    const { orderId, subOrderId } = req.body;
+    const { jobId } = req.params;
+    const { proposedPrice, message } = req.body;
     const agentId = req.user.id;
 
-    const order = await Order.findById(orderId);
-    if (!order) {
-      return res.status(404).json({ success: false, message: "Order not found." });
+    const job = await DeliveryJob.findById(jobId);
+    if (!job) {
+      return res.status(404).json({ success: false, message: "Job not found." });
     }
 
-    const subOrder = order.subOrders.id(subOrderId);
-    if (!subOrder) {
-      return res.status(404).json({ success: false, message: "Sub-order not found." });
+    if (job.status !== "posted") {
+      return res.status(400).json({ success: false, message: "Job is no longer accepting bids." });
     }
 
-    // Prevent double-assignment
-    if (subOrder.deliveryAgent) {
-      return res.status(409).json({
-        success: false,
-        message: "This order is already assigned to a delivery agent.",
-      });
+    // Check if agent already applied
+    const hasApplied = job.applicants.some((a) => a.agentId.toString() === agentId);
+    if (hasApplied) {
+      return res.status(400).json({ success: false, message: "You have already applied to this job." });
     }
 
-    if (!DELIVERY_POSTED_STATUSES.includes(subOrder.status)) {
-      return res.status(400).json({
-        success: false,
-        message: `Cannot assign order with status '${subOrder.status}'. Only posted delivery jobs can be accepted.`,
-      });
-    }
-
-    // Assign agent and advance status to in_transit
-    subOrder.deliveryAgent = agentId;
-    subOrder.status = "in_transit";
-
-    // Log the assignment in tracking history
-    if (!subOrder.trackingInfo) subOrder.trackingInfo = {};
-    if (!Array.isArray(subOrder.trackingInfo.statusHistory)) {
-      subOrder.trackingInfo.statusHistory = [];
-    }
-    subOrder.trackingInfo.statusHistory.push({
-      status: "in_transit",
-      timestamp: new Date(),
-      note: `Delivery job accepted by delivery agent (ID: ${agentId}).`,
+    job.applicants.push({
+      agentId,
+      proposedPrice: Number(proposedPrice) || job.payout,
+      message: message || "",
+      status: "applied",
     });
 
-    order.orderUpdateDate = new Date();
-    await order.save();
+    job.status = "posted"; // Keep status posted, so other agents can see it
+    await job.save();
 
-    res.status(200).json({
-      success: true,
-      message: "Order accepted. Status set to in_transit.",
-      data: subOrder,
-    });
+    res.status(200).json({ success: true, message: "Application bid submitted successfully." });
   } catch (e) {
-    console.error("[assignOrder]", e);
+    console.error("[applyForJob]", e);
     res.status(500).json({ success: false, message: "Server error." });
   }
 };
 
-/* ─────────────────────────────────────────────────────────────
-   DELIVERY AGENT — GET MY ACTIVE ORDERS
-   Lists all sub-orders currently assigned to this agent
-   with status 'in_transit'. These are the agent's active runs.
-───────────────────────────────────────────────────────────── */
-const getMyActiveOrders = async (req, res) => {
+// Retrieve applications submitted by the agent
+const getMyApplications = async (req, res) => {
   try {
-    const agentId = req.user.id;
+    const jobs = await DeliveryJob.find({
+      "applicants.agentId": req.user.id,
+    }).sort({ createdAt: -1 });
 
-    const orders = await Order.find({
-      subOrders: {
-        $elemMatch: {
-          deliveryAgent: agentId,
-          status: "in_transit",
-        },
-      },
-    })
-      .select("subOrders addressInfo userId orderDate")
-      .lean();
-
-    // Return only this agent's in_transit sub-orders
-    const result = orders.map((order) => ({
-      orderId: order._id,
-      orderDate: order.orderDate,
-      deliveryAddress: order.addressInfo,
-      buyerUserId: order.userId,
-      mySubOrder: order.subOrders.find(
-        (s) =>
-          s.deliveryAgent?.toString() === agentId &&
-          s.status === "in_transit"
-      ),
-    }));
+    // Map each job to return only this agent's application info alongside job details
+    const result = jobs.map((job) => {
+      const myApp = job.applicants.find((a) => a.agentId.toString() === req.user.id);
+      return {
+        jobId: job._id,
+        itemTitle: job.itemTitle,
+        itemType: job.itemType,
+        pickupLocation: job.pickupLocation,
+        deliveryLocation: job.deliveryLocation,
+        payout: job.payout,
+        jobStatus: job.status,
+        myApplication: myApp,
+      };
+    });
 
     res.status(200).json({ success: true, data: result });
   } catch (e) {
-    console.error("[getMyActiveOrders]", e);
+    console.error("[getMyApplications]", e);
     res.status(500).json({ success: false, message: "Server error." });
   }
 };
 
-/* ─────────────────────────────────────────────────────────────
-   DELIVERY AGENT — UPDATE TRACKING STATUS
-   Agents update their sub-order's tracking as they move.
-   Allowed transitions for agents:
-     in_transit → delivered
-
-   When set to 'delivered':
-     - escrowStatus on the parent order moves to 'released'
-     - payoutDate is set to now + escrowHoldDays from PlatformConfig
-     - Parent orderStatus advances to 'delivered'
-   
-   Body: { orderId, subOrderId, status, currentLocation?, note? }
-───────────────────────────────────────────────────────────── */
-const updateTracking = async (req, res) => {
+// Retrieve active contracts for this agent
+const getMyContracts = async (req, res) => {
   try {
-    const agentId = req.user.id;
-    const { orderId, subOrderId, status, currentLocation, note } = req.body;
-
-    // Agents can only set these statuses
-    const agentAllowedStatuses = ["in_transit", "delivered"];
-    if (!agentAllowedStatuses.includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message: `Delivery agents can only set status to: ${agentAllowedStatuses.join(", ")}.`,
-      });
-    }
-
-    const order = await Order.findById(orderId);
-    if (!order) {
-      return res.status(404).json({ success: false, message: "Order not found." });
-    }
-
-    const subOrder = order.subOrders.id(subOrderId);
-    if (!subOrder) {
-      return res.status(404).json({ success: false, message: "Sub-order not found." });
-    }
-
-    // Security: only the assigned agent can update this sub-order
-    if (subOrder.deliveryAgent?.toString() !== agentId) {
-      return res.status(403).json({
-        success: false,
-        message: "You are not assigned to this delivery.",
-      });
-    }
-
-    // Update status and tracking
-    subOrder.status = status;
-    if (currentLocation) subOrder.trackingInfo.currentLocation = currentLocation;
-
-    // Append to tracking history log
-    subOrder.trackingInfo.statusHistory.push({
-      status,
-      location: currentLocation || "",
-      timestamp: new Date(),
-      note: note || `Status updated to '${status}' by delivery agent.`,
-    });
-
-    // ── Escrow release on delivery confirmation ────────────── //
-    if (status === "delivered") {
-      // Check if ALL sub-orders in this parent order are now delivered
-      const allDelivered = order.subOrders.every(
-        (s) => s.status === "delivered" || s.status === "completed"
-      );
-
-      if (allDelivered) {
-        // Fetch escrow hold period from platform config
-        const PlatformConfig = require("../../models/PlatformConfig");
-        const config = await PlatformConfig.getConfig();
-        const holdDays = config.commissionSettings.escrowHoldDays || 3;
-
-        order.orderStatus = "delivered";
-        order.escrowStatus = "released";
-        order.payoutDate = new Date(
-          Date.now() + holdDays * 24 * 60 * 60 * 1000
-        );
-      }
-    }
-
-    order.orderUpdateDate = new Date();
-    await order.save();
-
-    res.status(200).json({
-      success: true,
-      message: `Tracking updated to '${status}'.`,
-      data: subOrder,
-    });
-  } catch (e) {
-    console.error("[updateTracking]", e);
-    res.status(500).json({ success: false, message: "Server error." });
-  }
-};
-
-/* ─────────────────────────────────────────────────────────────
-   DELIVERY AGENT — GET EARNINGS HISTORY
-   Returns all delivered sub-orders for this agent with
-   estimated earnings (deliveryFee from each sub-order).
-───────────────────────────────────────────────────────────── */
-const getAgentEarnings = async (req, res) => {
-  try {
-    const agentId = req.user.id;
-
-    const orders = await Order.find({
-      subOrders: {
-        $elemMatch: {
-          deliveryAgent: agentId,
-          status: { $in: ["delivered", "completed"] },
-        },
-      },
+    const jobs = await DeliveryJob.find({
+      selectedAgentId: req.user.id,
     })
-      .select("subOrders orderDate")
-      .lean();
+      .sort({ acceptedAt: -1 })
+      .populate("postedBy", "userName email sellerInfo");
 
-    let totalEarnings = 0;
-    const earningsHistory = [];
+    res.status(200).json({ success: true, data: jobs });
+  } catch (e) {
+    console.error("[getMyContracts]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
 
-    for (const order of orders) {
-      for (const sub of order.subOrders) {
-        if (
-          sub.deliveryAgent?.toString() === agentId &&
-          ["delivered", "completed"].includes(sub.status)
-        ) {
-          totalEarnings += sub.deliveryFee || 0;
-          earningsHistory.push({
-            orderId: order._id,
-            subOrderId: sub._id,
-            orderDate: order.orderDate,
-            shopName: sub.shopName,
-            deliveryFee: sub.deliveryFee || 0,
-            status: sub.status,
+// Update delivery job status
+const updateJobStatus = async (req, res) => {
+  try {
+    const { jobId } = req.params;
+    const { status, note, location } = req.body;
+    const agentId = req.user.id;
+
+    const job = await DeliveryJob.findById(jobId);
+    if (!job) {
+      return res.status(404).json({ success: false, message: "Job not found." });
+    }
+
+    if (job.selectedAgentId?.toString() !== agentId) {
+      return res.status(403).json({ success: false, message: "You are not assigned to this job." });
+    }
+
+    job.status = status;
+    job.trackingLogs.unshift({
+      timestamp: new Date(),
+      status,
+      note: note || `Status updated to ${status} by agent.`,
+      location: location || job.pickupLocation?.address || "Global Transit",
+      updatedBy: "agent",
+    });
+
+    // ── Sync with Orders/SubOrders if jobType === 'order_delivery' ──────────── //
+    if (job.jobType === "order_delivery" && job.orderRef && job.subOrderRef) {
+      const order = await Order.findById(job.orderRef);
+      if (order) {
+        const subOrder = order.subOrders.id(job.subOrderRef);
+        if (subOrder) {
+          subOrder.status = status;
+          if (location) subOrder.trackingInfo.currentLocation = location;
+          subOrder.trackingInfo.statusHistory.push({
+            status,
+            location: location || job.pickupLocation?.address || "Global Transit",
+            timestamp: new Date(),
+            note: note || `Shipment status updated to '${status}' by delivery agent.`,
           });
+
+          // If delivered, check if we need to release escrow on parent order
+          if (status === "delivered") {
+            const allDelivered = order.subOrders.every(
+              (s) => s.status === "delivered" || s.status === "completed"
+            );
+
+            if (allDelivered) {
+              const config = await PlatformConfig.getConfig();
+              const holdDays = config.commissionSettings.escrowHoldDays || 3;
+
+              order.orderStatus = "delivered";
+              order.escrowStatus = "released";
+              order.payoutDate = new Date(Date.now() + holdDays * 24 * 60 * 60 * 1000);
+            }
+          }
+          await order.save();
         }
       }
     }
+
+    // ── Release escrow balance to agent if status === 'delivered' ──────────── //
+    if (status === "delivered") {
+      job.completedAt = new Date();
+
+      // Deduct commission fee
+      const config = await PlatformConfig.getConfig();
+      const deliveryFeePercent = config.commissionSettings.deliveryFeePercent || 10;
+      const commission = (job.payout * deliveryFeePercent) / 100;
+      const earnings = job.payout - commission;
+
+      // Update agent's completed jobs and monthly earnings
+      await User.findByIdAndUpdate(agentId, {
+        $inc: {
+          "deliveryInfo.completedJobs": 1,
+          "deliveryInfo.monthlyEarnings": earnings,
+        },
+      });
+    }
+
+    await job.save();
+
+    res.status(200).json({ success: true, data: job });
+  } catch (e) {
+    console.error("[updateJobStatus]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+// Submit proof of delivery
+const submitDeliveryProof = async (req, res) => {
+  try {
+    const { jobId } = req.params;
+    const { deliveryProof } = req.body; // base64 or cloudinary url
+
+    const job = await DeliveryJob.findById(jobId);
+    if (!job) {
+      return res.status(404).json({ success: false, message: "Job not found." });
+    }
+
+    if (job.selectedAgentId?.toString() !== req.user.id) {
+      return res.status(403).json({ success: false, message: "Unauthorized action." });
+    }
+
+    job.deliveryProof = deliveryProof;
+    await job.save();
+
+    res.status(200).json({ success: true, message: "Delivery proof uploaded.", data: job });
+  } catch (e) {
+    console.error("[submitDeliveryProof]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+// Retrieve earnings history
+const getEarnings = async (req, res) => {
+  try {
+    const agentId = req.user.id;
+
+    // Fetch completed jobs for this agent
+    const completedJobs = await DeliveryJob.find({
+      selectedAgentId: agentId,
+      status: "delivered",
+    }).sort({ completedAt: -1 });
+
+    const config = await PlatformConfig.getConfig();
+    const deliveryFeePercent = config.commissionSettings.deliveryFeePercent || 10;
+
+    let totalEarnings = 0;
+    const history = completedJobs.map((job) => {
+      const commission = (job.payout * deliveryFeePercent) / 100;
+      const netEarnings = job.payout - commission;
+      totalEarnings += netEarnings;
+
+      return {
+        jobId: job._id,
+        itemTitle: job.itemTitle,
+        itemType: job.itemType,
+        completedAt: job.completedAt,
+        grossPayout: job.payout,
+        netPayout: netEarnings,
+        payoutMethod: job.payoutMethod,
+      };
+    });
 
     res.status(200).json({
       success: true,
       data: {
         totalEarnings,
-        totalDeliveries: earningsHistory.length,
-        history: earningsHistory.sort(
-          (a, b) => new Date(b.orderDate) - new Date(a.orderDate)
-        ),
+        totalDeliveries: completedJobs.length,
+        history,
       },
     });
   } catch (e) {
-    console.error("[getAgentEarnings]", e);
+    console.error("[getEarnings]", e);
     res.status(500).json({ success: false, message: "Server error." });
   }
 };
 
 module.exports = {
-  getAvailableOrders,
-  assignOrder,
-  getMyActiveOrders,
-  updateTracking,
-  getAgentEarnings,
+  browseJobs,
+  applyForJob,
+  getMyApplications,
+  getMyContracts,
+  updateJobStatus,
+  submitDeliveryProof,
+  getEarnings,
 };

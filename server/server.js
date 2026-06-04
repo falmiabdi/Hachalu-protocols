@@ -104,6 +104,9 @@ mongoose
   .connect(mongoUri)
   .then(async () => {
     console.log("MongoDB connected");
+    if (!process.env.GEMINI_API_KEY) {
+      console.warn("[WARN] GEMINI_API_KEY not set - using offline contract templates");
+    }
     try {
       await syncShopIndexes();
     } catch (err) {

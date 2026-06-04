@@ -2,6 +2,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import accImg from "@/assets/suit (1).png";
 import Address from "@/components/shopping-view/address";
 import ShoppingOrders from "@/components/shopping-view/orders";
+import MyDeliveryJobs from "@/components/shopping-view/my-delivery-jobs";
 
 function ShoppingAccount() {
   return (
@@ -18,12 +19,16 @@ function ShoppingAccount() {
             <TabsList>
               <TabsTrigger value="orders">Orders</TabsTrigger>
               <TabsTrigger value="address">Address</TabsTrigger>
+              <TabsTrigger value="delivery-jobs">Delivery Jobs</TabsTrigger>
             </TabsList>
             <TabsContent value="orders">
               <ShoppingOrders />
             </TabsContent>
             <TabsContent value="address">
               <Address />
+            </TabsContent>
+            <TabsContent value="delivery-jobs">
+              <MyDeliveryJobs />
             </TabsContent>
           </Tabs>
         </div>

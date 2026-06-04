@@ -77,10 +77,23 @@ const UserSchema = new mongoose.Schema(
 
     /* ── Delivery Agent Profile (role === 'delivery_agent') ──── */
     deliveryInfo: {
-      vehicleType: { type: String }, // e.g. 'motorcycle', 'bicycle', 'car'
+      vehicleType: { type: String, enum: ['motorcycle', 'bicycle', 'car', 'van', 'truck'] },
+      vehiclePlate: { type: String },
       licenseNumber: { type: String, trim: true },
-      /* Toggles agent's availability to accept new orders */
+      licenseDocumentUrl: { type: String },
+      insuranceDocumentUrl: { type: String },
       isAvailable: { type: Boolean, default: true },
+      serviceAreas: [String], // Cities agent can work in
+      verificationBadges: [{
+        badgeType: { type: String, enum: ['identity', 'vehicle', 'license', 'insurance', 'background', 'stargebeya'] },
+        status: { type: String, enum: ['pending', 'approved', 'rejected'] },
+        documentUrl: { type: String },
+        approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        approvedAt: { type: Date }
+      }],
+      rating: { type: Number, default: 0, min: 0, max: 5 },
+      completedJobs: { type: Number, default: 0 },
+      monthlyEarnings: { type: Number, default: 0 }
     },
 
     /* ── UI Language Preference ──────────────────────────────── */
@@ -96,6 +109,9 @@ const UserSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+UserSchema.index({ 'deliveryInfo.serviceAreas': 1 });
+UserSchema.index({ 'deliveryInfo.verificationBadges.badgeType': 1, 'deliveryInfo.verificationBadges.status': 1 });
 
 const User = mongoose.model("User", UserSchema);
 module.exports = User;

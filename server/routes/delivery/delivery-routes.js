@@ -3,68 +3,64 @@ const {
   authMiddleware,
   requireRole,
 } = require("../../controllers/auth/auth-controller");
+
 const {
-  getAvailableOrders,
-  assignOrder,
-  getMyActiveOrders,
-  updateTracking,
-  getAgentEarnings,
+  createJob,
+  getMyPostedJobs,
+  getJobDetails,
+  selectAgentForJob,
+  cancelJob,
+} = require("../../controllers/delivery/post-controller");
+
+const {
+  browseJobs,
+  applyForJob,
+  getMyApplications,
+  getMyContracts,
+  updateJobStatus,
+  submitDeliveryProof,
+  getEarnings,
 } = require("../../controllers/delivery/tracking-controller");
+
+const {
+  requestBadge,
+  getPendingBadges,
+  reviewBadge,
+} = require("../../controllers/admin/delivery-verification-controller");
 
 const router = express.Router();
 
-/*
- * All delivery routes require:
- *   1. authMiddleware    — valid JWT
- *   2. requireRole("delivery_agent") — only agents (+ superadmin) pass
- */
-router.use(authMiddleware, requireRole("delivery_agent"));
+// ── MIDDLEWARE: ALL ROUTES REQUIRE AUTHENTICATION ───────────────── //
+router.use(authMiddleware);
 
-/* ── AVAILABLE ORDERS ───────────────────────────────────────── */
+// ── 1. JOB POSTING & POSTER ACTIONS (Sellers / Users) ────────────── //
+// Posting jobs & listing own posted jobs (open to any authenticated user/seller)
+router.post("/jobs", createJob);
+router.get("/jobs/my-posted", getMyPostedJobs);
+router.get("/jobs/:jobId", getJobDetails);
+router.put("/jobs/:jobId/select-agent", selectAgentForJob);
+router.delete("/jobs/:jobId", cancelJob);
 
-/*
- * GET /api/delivery/available
- * Lists shipped sub-orders without an assigned delivery agent.
- * Delivery agents browse this to find orders to accept.
- * Query params: ?page=1&limit=20
- */
-router.get("/available", getAvailableOrders);
+// ── 2. AGENT MARKETPLACE & TRANSIT (Delivery Agents Only) ────────── //
+// Agent verification checks (can enforce badge checks here if needed)
+const requireDeliveryAgentRole = requireRole("delivery_agent");
 
-/* ── ORDER ASSIGNMENT ───────────────────────────────────────── */
+// Browse jobs, apply, manage applications & active contracts
+router.get("/jobs/browse", requireDeliveryAgentRole, browseJobs);
+router.post("/jobs/:jobId/apply", requireDeliveryAgentRole, applyForJob);
+router.get("/jobs/my-applications", requireDeliveryAgentRole, getMyApplications);
+router.get("/jobs/my-contracts", requireDeliveryAgentRole, getMyContracts);
+router.put("/jobs/:jobId/status", requireDeliveryAgentRole, updateJobStatus);
+router.post("/jobs/:jobId/proof", requireDeliveryAgentRole, submitDeliveryProof);
+router.get("/earnings", requireDeliveryAgentRole, getEarnings);
 
-/*
- * POST /api/delivery/assign
- * Delivery agent self-assigns a sub-order.
- * Advances status from 'shipped' → 'in_transit'.
- * Body: { orderId, subOrderId }
- */
-router.post("/assign", assignOrder);
+// ── 3. BADGE VERIFICATION SYSTEM ─────────────────────────────────── //
+// Agents requesting badges
+router.post("/verification/badge", requireDeliveryAgentRole, requestBadge);
 
-/* ── ACTIVE ORDERS ──────────────────────────────────────────── */
-
-/*
- * GET /api/delivery/my-orders
- * Lists all sub-orders currently in_transit for this agent.
- * Used for the agent's live delivery dashboard.
- */
-router.get("/my-orders", getMyActiveOrders);
-
-/* ── TRACKING UPDATES ───────────────────────────────────────── */
-
-/*
- * PUT /api/delivery/tracking
- * Delivery agent updates tracking status and/or location.
- * On status 'delivered': triggers escrow release on the parent order.
- * Body: { orderId, subOrderId, status, currentLocation?, note? }
- */
-router.put("/tracking", updateTracking);
-
-/* ── EARNINGS ───────────────────────────────────────────────── */
-
-/*
- * GET /api/delivery/earnings
- * Returns the agent's delivery history and total earnings.
- */
-router.get("/earnings", getAgentEarnings);
+// Admins reviewing badges (Requires admin or superadmin role)
+const requireAdminRole = requireRole(["admin", "superadmin"]);
+router.get("/verification/pending", requireAdminRole, getPendingBadges);
+router.put("/verification/review/:agentId", requireAdminRole, reviewBadge);
 
 module.exports = router;
