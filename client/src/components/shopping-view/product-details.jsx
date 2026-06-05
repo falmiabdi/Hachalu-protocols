@@ -10,6 +10,8 @@ import {
 import { brandOptionsMap, categoryOptionsMap } from "@/config";
 import fallbackProductImage from "@/assets/suit (1).png";
 import { CheckCircle2, Star, Store, Truck } from "lucide-react";
+import { useSelector } from "react-redux";
+import { ChatDialog } from "@/components/common/chat-panel";
 
 function formatMoney(value) {
   const amount = Number(value || 0);
@@ -18,6 +20,7 @@ function formatMoney(value) {
 }
 
 function ProductDetailsDialog({ open, setOpen, productDetails }) {
+  const { isAuthenticated } = useSelector((state) => state.auth);
   if (!productDetails) return null;
 
   const salePrice = Number(productDetails?.salePrice || 0);
@@ -28,6 +31,7 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
     productDetails?.seller?.shopName ||
     productDetails?.seller?.businessName ||
     "SuitGebeya Bespoke";
+  const sellerId = productDetails?.seller?._id || productDetails?.seller;
   const deliveryOptions = productDetails?.deliveryOptions || {};
 
   return (
@@ -98,7 +102,7 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
 
             <div className="grid gap-3 text-sm text-slate-700 sm:grid-cols-2">
               <div className="flex items-center gap-2 rounded-md border p-3">
-                <Store className="h-4 w-4 text-orange-600" />
+                <Store className="h-4 w-4 text-blue-600" />
                 <span className="font-semibold">{sellerName}</span>
               </div>
               <div className="flex items-center gap-2 rounded-md border p-3">
@@ -136,9 +140,18 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
               </div>
             </div>
 
-            <Button onClick={() => setOpen(false)} className="w-full">
-              Continue Shopping
-            </Button>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              {isAuthenticated && sellerId && (
+                <ChatDialog
+                  context={{ context: "shop", sellerId }}
+                  label={`Message ${sellerName}`}
+                  triggerClassName="flex-1 justify-center"
+                />
+              )}
+              <Button onClick={() => setOpen(false)} className="flex-1 bg-blue-600 hover:bg-blue-700">
+                Continue Shopping
+              </Button>
+            </div>
           </div>
         </div>
       </DialogContent>

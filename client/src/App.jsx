@@ -1,14 +1,8 @@
 import { Route, Routes } from "react-router-dom";
+import { lazy, Suspense } from "react";
 import AuthLayout from "./components/auth/layout";
 import AuthLogin from "./pages/auth/login";
 import AuthRegister from "./pages/auth/register";
-import AdminLayout from "./components/admin-view/layout";
-import AdminDashboard from "./pages/admin-view/dashboard";
-import AdminProducts from "./pages/admin-view/products";
-import AdminOrders from "./pages/admin-view/orders";
-import AdminFeatures from "./pages/admin-view/features";
-import AdminSellers from "./pages/admin-view/sellers";
-import AdminUsers from "./pages/admin-view/users";
 import ShoppingLayout from "./components/shopping-view/layout";
 import NotFound from "./pages/not-found";
 import ShoppingHome from "./pages/shopping-view/home";
@@ -25,28 +19,40 @@ import PaypalReturnPage from "./pages/shopping-view/paypal-return";
 import PaymentSuccessPage from "./pages/shopping-view/payment-success";
 import SearchProducts from "./pages/shopping-view/search";
 
-// Multi-Vendor Views & Layouts
-import SellerLayout from "./components/seller-view/layout";
-import SellerDashboard from "./pages/seller-view/dashboard";
-import SellerProducts from "./pages/seller-view/products";
-import SellerOrders from "./pages/seller-view/orders";
-import SellerShopProfile from "./pages/seller-view/shop";
-import SellerPayments from "./pages/seller-view/payments";
-import SellerDeliveryJobs from "./pages/seller-view/delivery-jobs";
-import SellerDeliveryTracking from "./pages/seller-view/delivery-tracking";
-import ChangePasswordFirstTime from "./pages/seller-view/change-password-first-time";
+// Admin portal (lazy — only loaded for admins)
+const AdminLayout = lazy(() => import("./components/admin-view/layout"));
+const AdminDashboard = lazy(() => import("./pages/admin-view/dashboard"));
+const AdminProducts = lazy(() => import("./pages/admin-view/products"));
+const AdminOrders = lazy(() => import("./pages/admin-view/orders"));
+const AdminFeatures = lazy(() => import("./pages/admin-view/features"));
+const AdminSellers = lazy(() => import("./pages/admin-view/sellers"));
+const AdminUsers = lazy(() => import("./pages/admin-view/users"));
 
-import SuperAdminLayout from "./components/superadmin-view/layout";
-import SuperAdminDashboard from "./pages/superadmin-view/dashboard";
-import SuperAdminShops from "./pages/superadmin-view/shops";
-import SuperAdminConfig from "./pages/superadmin-view/config";
-import SuperAdminAdmins from "./pages/superadmin-view/admins";
+// Seller portal (lazy)
+const SellerLayout = lazy(() => import("./components/seller-view/layout"));
+const SellerDashboard = lazy(() => import("./pages/seller-view/dashboard"));
+const SellerProducts = lazy(() => import("./pages/seller-view/products"));
+const SellerOrders = lazy(() => import("./pages/seller-view/orders"));
+const SellerShopProfile = lazy(() => import("./pages/seller-view/shop"));
+const SellerPayments = lazy(() => import("./pages/seller-view/payments"));
+const SellerDeliveryJobs = lazy(() => import("./pages/seller-view/delivery-jobs"));
+const SellerDeliveryTracking = lazy(() => import("./pages/seller-view/delivery-tracking"));
+const ChangePasswordFirstTime = lazy(() => import("./pages/seller-view/change-password-first-time"));
 
-import DeliveryLayout from "./components/delivery-view/layout";
-import DeliveryJobsPage from "./pages/delivery-view/jobs";
-import DeliveryMyActiveOrders from "./pages/delivery-view/my-orders";
-import DeliveryEarnings from "./pages/delivery-view/earnings";
-import DeliveryProfile from "./pages/delivery-view/profile";
+// SuperAdmin portal (lazy)
+const SuperAdminLayout = lazy(() => import("./components/superadmin-view/layout"));
+const SuperAdminDashboard = lazy(() => import("./pages/superadmin-view/dashboard"));
+const SuperAdminShops = lazy(() => import("./pages/superadmin-view/shops"));
+const SuperAdminConfig = lazy(() => import("./pages/superadmin-view/config"));
+const SuperAdminAdmins = lazy(() => import("./pages/superadmin-view/admins"));
+
+// Delivery portal (lazy)
+const DeliveryLayout = lazy(() => import("./components/delivery-view/layout"));
+const DeliveryJobsPage = lazy(() => import("./pages/delivery-view/jobs"));
+const DeliveryMyActiveOrders = lazy(() => import("./pages/delivery-view/my-orders"));
+const DeliveryEarnings = lazy(() => import("./pages/delivery-view/earnings"));
+const DeliveryProfile = lazy(() => import("./pages/delivery-view/profile"));
+
 
 function App() {
   const { user, isAuthenticated, isLoading } = useSelector(
@@ -64,7 +70,14 @@ function App() {
 
   return (
     <div className="flex flex-col overflow-hidden bg-white">
-      <Routes>
+      <Suspense
+        fallback={
+          <div className="flex h-screen items-center justify-center">
+            <Skeleton className="h-12 w-12 rounded-full bg-slate-200" />
+          </div>
+        }
+      >
+        <Routes>
         <Route
           path="/"
           element={
@@ -179,6 +192,7 @@ function App() {
         <Route path="/unauth-page" element={<UnauthPage />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
+      </Suspense>
     </div>
   );
 }

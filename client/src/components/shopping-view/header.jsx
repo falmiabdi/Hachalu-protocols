@@ -81,6 +81,7 @@ function HeaderRightContent() {
   useEffect(() => {
     if (user?.id) {
       dispatch(fetchCartItems(user?.id));
+      dispatch(fetchWishlist());
     }
   }, [dispatch, user]);
 
@@ -110,6 +111,15 @@ function HeaderRightContent() {
   return (
     <div className="flex lg:items-center lg:flex-row flex-col gap-4">
       <LanguageSwitcher />
+      <Button
+        onClick={() => navigate("/shop/account")}
+        variant="outline"
+        size="icon"
+        className="relative text-white border-gray-600 hover:bg-gray-800 bg-transparent"
+        aria-label="Wishlist"
+      >
+        <Heart className="w-6 h-6" />
+      </Button>
       <Sheet open={openCartSheet} onOpenChange={() => setOpenCartSheet(false)}>
         <Button
           onClick={() => setOpenCartSheet(true)}

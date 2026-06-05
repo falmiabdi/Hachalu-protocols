@@ -15,11 +15,15 @@ const {
   deleteUser,
   resetUserPassword,
 } = require("../../controllers/admin/user-management-controller");
+const { getAdminDashboard } = require("../../controllers/admin/dashboard-controller");
 
 const router = express.Router();
 
 /* Apply auth middleware to all admin routes */
 router.use(authMiddleware, requireRole("admin"));
+
+/* ── DASHBOARD STATS ─────────────────────────────────────────── */
+router.get("/stats", getAdminDashboard);
 
 /* ── SHOP MANAGEMENT ──────────────────────────────────────────── */
 

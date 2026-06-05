@@ -1,12 +1,54 @@
 import { DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { Loader2, Truck } from "lucide-react";
+import { Loader2, Truck, MapPin, Check } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import axios from "axios";
 import { API_BASE_URL } from "@/lib/api";
 import { ChatDialog } from "@/components/common/chat-panel";
 import VerifiedBadge from "@/components/common/verified-badge";
+
+// Canonical delivery lifecycle for the buyer-facing tracking bar.
+const TRACKING_STEPS = [
+  { key: "processing", label: "Processing" },
+  { key: "shipped", label: "Shipped" },
+  { key: "in_transit", label: "In transit" },
+  { key: "out_for_delivery", label: "Out for delivery" },
+  { key: "delivered", label: "Delivered" },
+];
+
+function StatusTimeline({ status }) {
+  // Map order/sub-order status onto the step index. "pending" sits before step 0.
+  const order = ["pending", "processing", "shipped", "in_transit", "out_for_delivery", "delivered", "completed"];
+  const currentIdx = order.indexOf(status);
+  return (
+    <div className="flex items-center justify-between">
+      {TRACKING_STEPS.map((step, i) => {
+        const stepOrderIdx = order.indexOf(step.key);
+        const done = currentIdx >= stepOrderIdx && currentIdx !== -1;
+        const active = currentIdx === stepOrderIdx;
+        return (
+          <div key={step.key} className="flex flex-1 flex-col items-center text-center">
+            <div className="flex w-full items-center">
+              <div className={`h-0.5 flex-1 ${i === 0 ? "bg-transparent" : done ? "bg-blue-500" : "bg-slate-200"}`} />
+              <div
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                  done ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-400"
+                } ${active ? "ring-2 ring-blue-300" : ""}`}
+              >
+                {done ? <Check className="h-3.5 w-3.5" /> : i + 1}
+              </div>
+              <div className={`h-0.5 flex-1 ${i === TRACKING_STEPS.length - 1 ? "bg-transparent" : currentIdx > stepOrderIdx ? "bg-blue-500" : "bg-slate-200"}`} />
+            </div>
+            <span className={`mt-1 text-[10px] font-semibold ${done ? "text-blue-700" : "text-slate-400"}`}>
+              {step.label}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 // Shows the delivery agent assigned to a sub-order + a live chat button.
 function AgentContact({ orderId, subOrder }) {
@@ -133,6 +175,41 @@ function ShoppingOrderDetails({ orderDetails, loading = false }) {
             <Label>{orderDetails?.orderStatus || "N/A"}</Label>
           </div>
         </div>
+
+        {/* Delivery tracking timeline */}
+        <Separator />
+        <div className="grid gap-3">
+          <div className="text-base font-bold">Tracking</div>
+          <StatusTimeline status={orderDetails?.orderStatus || "pending"} />
+        </div>
+
+        {/* Destination address */}
+        {orderDetails?.addressInfo && (
+          <>
+            <Separator />
+            <div className="grid gap-2">
+              <div className="text-base font-bold">Delivery Address</div>
+              <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                <div className="text-slate-700">
+                  <p className="font-semibold">
+                    {orderDetails.addressInfo.address}
+                    {orderDetails.addressInfo.city ? `, ${orderDetails.addressInfo.city}` : ""}
+                  </p>
+                  {orderDetails.addressInfo.pincode && (
+                    <p className="text-xs text-slate-500">Pincode: {orderDetails.addressInfo.pincode}</p>
+                  )}
+                  {orderDetails.addressInfo.phone && (
+                    <p className="text-xs text-slate-500">Phone: {orderDetails.addressInfo.phone}</p>
+                  )}
+                  {orderDetails.addressInfo.notes && (
+                    <p className="mt-1 text-xs italic text-slate-500">“{orderDetails.addressInfo.notes}”</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Assigned delivery agent(s) + contact */}
         {Array.isArray(orderDetails?.subOrders) &&
