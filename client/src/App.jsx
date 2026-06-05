@@ -27,6 +27,7 @@ const AdminOrders = lazy(() => import("./pages/admin-view/orders"));
 const AdminFeatures = lazy(() => import("./pages/admin-view/features"));
 const AdminSellers = lazy(() => import("./pages/admin-view/sellers"));
 const AdminUsers = lazy(() => import("./pages/admin-view/users"));
+const AdminSupport = lazy(() => import("./pages/admin-view/support"));
 
 // Seller portal (lazy)
 const SellerLayout = lazy(() => import("./components/seller-view/layout"));
@@ -112,6 +113,7 @@ function App() {
           <Route path="features" element={<AdminFeatures />} />
           <Route path="sellers" element={<AdminSellers />} />
           <Route path="users" element={<AdminUsers />} />
+          <Route path="support" element={<AdminSupport />} />
         </Route>
 
         {/* Seller first-time password change (no sidebar layout) */}

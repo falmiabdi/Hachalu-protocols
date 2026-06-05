@@ -2,6 +2,7 @@ import {
   BadgeCheck,
   ChartNoAxesCombined,
   LayoutDashboard,
+  LifeBuoy,
   ShoppingBasket,
   Store,
   Users,
@@ -40,6 +41,12 @@ const adminSidebarMenuItems = [
     label: "Users",
     path: "/admin/users",
     icon: <Users />,
+  },
+  {
+    id: "support",
+    label: "Support Inbox",
+    path: "/admin/support",
+    icon: <LifeBuoy />,
   },
 ];
 

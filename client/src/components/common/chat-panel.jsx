@@ -14,6 +14,7 @@ import {
   sendMessage,
   receiveMessage,
   clearActiveConversation,
+  setActiveConversation,
 } from "@/store/chat/chat-slice";
 import { getSocket } from "@/lib/socket";
 
@@ -26,7 +27,7 @@ import { getSocket } from "@/lib/socket";
  * On mount it find-or-creates the conversation, loads history, joins the
  * socket room, and live-appends incoming messages.
  */
-export function ChatPanel({ context }) {
+export function ChatPanel({ context, conversation: presetConversation }) {
   const dispatch = useDispatch();
   const { user } = useSelector((s) => s.auth);
   const { activeConversation, messages, isLoading } = useSelector((s) => s.chat);
@@ -34,14 +35,19 @@ export function ChatPanel({ context }) {
   const bottomRef = useRef(null);
   const conversationId = activeConversation?._id;
 
-  // Resolve / create the conversation when context changes
+  // Resolve the conversation: either create/find by context, or use a preset
+  // (admin inbox passes an already-loaded conversation).
   useEffect(() => {
-    if (context) dispatch(openConversation(context));
+    if (presetConversation) {
+      dispatch(setActiveConversation(presetConversation));
+    } else if (context) {
+      dispatch(openConversation(context));
+    }
     return () => {
       dispatch(clearActiveConversation());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(context)]);
+  }, [JSON.stringify(context), presetConversation?._id]);
 
   // Once we have a conversation: load history, join room, subscribe to live msgs
   useEffect(() => {
