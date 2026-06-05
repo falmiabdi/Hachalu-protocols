@@ -34,16 +34,24 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "60m";
    logged so developers can complete the flow without live SMTP.
 ───────────────────────────────────────────────────────────── */
 const issueEmailOtp = async (user, purpose = "verify your email") => {
+  console.log(`[OTP:issue] → start | email=${user.email} | purpose="${purpose}"`);
   const code = String(Math.floor(100000 + Math.random() * 900000));
   user.twoFactorCode = await bcrypt.hash(code, 10);
   user.twoFactorExpires = new Date(Date.now() + 10 * 60 * 1000);
   await user.save();
+  console.log(
+    `[OTP:issue] code hashed & saved | email=${user.email} | expires=${user.twoFactorExpires.toISOString()}`
+  );
 
   if (process.env.NODE_ENV !== "production") {
-    console.log(`[OTP] ${user.email} → ${code} (${purpose})`);
+    console.log(`[OTP:issue] DEV code for ${user.email} → ${code} (${purpose})`);
   }
 
+  // Returns true only if the SMTP server accepted the message. Callers can
+  // inspect this; today they still respond 200 so the bug "reports success
+  // despite email failure" is visible right here in the logs.
   try {
+    console.log(`[OTP:issue] handing off to mailer service for ${user.email}…`);
     await sendEmail(
       user.email,
       "Your StarGebeya verification code",
@@ -55,8 +63,14 @@ const issueEmailOtp = async (user, purpose = "verify your email") => {
        </div>`,
       `Your StarGebeya verification code is ${code} (valid 10 minutes).`
     );
+    console.log(`[OTP:issue] ✓ mailer reported success for ${user.email}`);
+    return true;
   } catch (mailErr) {
-    console.error("[OTP] email send failed:", mailErr.message);
+    console.error(
+      `[OTP:issue] ✗ mailer threw for ${user.email}: ${mailErr.message} — ` +
+        `the API response will STILL say "registration successful" even though no code was emailed.`
+    );
+    return false;
   }
 };
 
@@ -240,14 +254,25 @@ const registerUser = async (req, res) => {
     });
 
     await newUser.save();
+    console.log(`[registerUser] user created | id=${newUser._id} | email=${newUser.email} | role=${role}`);
 
     /* ── 7. Issue an email OTP — account is inactive until verified ─ */
-    await issueEmailOtp(newUser, "verify your email and activate your account");
+    const otpEmailed = await issueEmailOtp(
+      newUser,
+      "verify your email and activate your account"
+    );
+    console.log(
+      `[registerUser] OTP issuance returned otpEmailed=${otpEmailed} for ${newUser.email} — ` +
+        `responding 201 with verificationRequired=true regardless (client should redirect to OTP page).`
+    );
 
     return res.status(201).json({
       success: true,
       verificationRequired: true,
       email: newUser.email,
+      // Expose whether the code actually went out so the client can warn the
+      // user instead of waiting for an email that never arrives.
+      emailSent: otpEmailed,
       message: "Registration successful. Enter the code we emailed to verify your account.",
       role,
     });

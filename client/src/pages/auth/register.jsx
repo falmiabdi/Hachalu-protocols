@@ -70,9 +70,18 @@ function AuthRegister() {
       return;
     }
 
+    console.log("[Register] submitting registration", { role, email: payload.email });
+
     dispatch(registerUser(payload)).then((result) => {
-      if (registerUser.fulfilled.match(result)) {
+      const fulfilled = registerUser.fulfilled.match(result);
+      console.log("[Register] thunk settled", {
+        outcome: fulfilled ? "fulfilled" : "rejected",
+        payload: result.payload,
+      });
+
+      if (fulfilled) {
         if (!result.payload?.success) {
+          console.warn("[Register] routing: server returned success=false → staying on form");
           toast({
             title: result.payload?.message || "Registration failed.",
             variant: "destructive",
@@ -80,18 +89,35 @@ function AuthRegister() {
           return;
         }
 
+        // Surface whether the backend actually emailed the OTP code.
+        if (result.payload?.emailSent === false) {
+          console.warn(
+            "[Register] server flagged emailSent=false — OTP was NOT delivered; " +
+              "the verification screen will show but no code will arrive."
+          );
+        }
+
         // Account created — verify email via OTP before it activates.
         if (result.payload?.verificationRequired) {
+          console.log(
+            "[Register] routing: verificationRequired=true → switching to OTP verify screen for",
+            result.payload.email || payload.email
+          );
           setVerifyStep({ active: true, email: result.payload.email || payload.email });
           toast({ title: result.payload?.message || "Verify your email to finish." });
           return;
         }
 
+        console.log(
+          "[Register] routing: verificationRequired is falsy → navigating to /auth/login instead of OTP page",
+          { verificationRequired: result.payload?.verificationRequired }
+        );
         toast({ title: result.payload?.message || "Registration successful." });
         navigate("/auth/login");
         return;
       }
 
+      console.error("[Register] routing: thunk rejected → no redirect", result.payload);
       toast({
         title: result.payload?.message || "Registration failed.",
         variant: "destructive",

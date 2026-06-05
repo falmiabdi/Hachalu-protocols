@@ -1,14 +1,108 @@
 const nodemailer = require("nodemailer");
+const https = require("https");
 const { appUrls } = require("../config/app-urls");
 
 /* ─────────────────────────────────────────────────────────────
+   BREVO TRANSPORT MODE
+   Brevo issues two different credentials:
+     • SMTP key  (xsmtpsib-…) → works over SMTP relay
+     • API  key  (xkeysib-…)  → works over the HTTPS REST API only
+   The key in this project is an API key, so we send over HTTPS.
+   If EMAIL_SERVICE=brevo and a key is present we use the HTTP API;
+   no SMTP login/SMTP-key required.
+───────────────────────────────────────────────────────────── */
+const USE_BREVO_API =
+  process.env.EMAIL_SERVICE === "brevo" && !!process.env.BREVO_API_KEY;
+
+// Parse an RFC-style "Name <email>" string into Brevo's sender object.
+const parseSender = (raw) => {
+  const fallback = { name: "StarGebeya", email: process.env.GMAIL_USER || "noreply@stargebeya.com" };
+  if (!raw) return fallback;
+  const m = raw.match(/^\s*(.*?)\s*<\s*([^>]+)\s*>\s*$/);
+  if (m) return { name: m[1] || fallback.name, email: m[2] };
+  return { name: fallback.name, email: raw.trim() };
+};
+
+// POST a transactional email through Brevo's HTTPS API. Resolves with the
+// parsed JSON body and the HTTP status so the caller can log the real result.
+const sendViaBrevoApi = ({ sender, to, subject, htmlContent, textContent }) =>
+  new Promise((resolve, reject) => {
+    const body = JSON.stringify({
+      sender,
+      to: [{ email: to }],
+      subject,
+      htmlContent,
+      ...(textContent ? { textContent } : {}),
+    });
+    const req = https.request(
+      "https://api.brevo.com/v3/smtp/email",
+      {
+        method: "POST",
+        headers: {
+          "api-key": process.env.BREVO_API_KEY,
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (c) => (data += c));
+        res.on("end", () => {
+          let parsed = {};
+          try { parsed = data ? JSON.parse(data) : {}; } catch { parsed = { raw: data }; }
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            resolve({ statusCode: res.statusCode, ...parsed });
+          } else {
+            const err = new Error(parsed.message || `Brevo API HTTP ${res.statusCode}`);
+            err.responseCode = res.statusCode;
+            err.code = parsed.code || "EBREVO";
+            reject(err);
+          }
+        });
+      }
+    );
+    req.on("error", reject);
+    req.write(body);
+    req.end();
+  });
+
+/* ─────────────────────────────────────────────────────────────
    EMAIL SERVICE SETUP
-   Supports both Gmail (for dev) and custom SMTP (for production).
+   Provider priority:
+     1. Brevo SMTP   (EMAIL_SERVICE=brevo)  ← OTP / transactional mail
+     2. Gmail        (EMAIL_SERVICE=gmail)  ← legacy dev fallback
+     3. Generic SMTP (SMTP_* vars)
+     4. Mock         (localhost:1025)
+   All credentials come from environment variables — never hardcode.
 ───────────────────────────────────────────────────────────── */
 
 // Create transporter based on environment
 const createTransporter = () => {
+  // 1. Brevo (formerly Sendinblue) SMTP relay.
+  //    Host/port default to Brevo's published relay so only the
+  //    login + API key are strictly required in .env.
+  if (process.env.EMAIL_SERVICE === "brevo") {
+    const cfg = {
+      host: process.env.BREVO_SMTP_HOST || "smtp-relay.brevo.com",
+      port: Number(process.env.BREVO_SMTP_PORT) || 587,
+      secure: process.env.BREVO_SMTP_SECURE === "true", // 587 → STARTTLS (false); 465 → true
+      auth: {
+        user: process.env.BREVO_SMTP_USER, // your Brevo SMTP login (e.g. 8xxxxxx@smtp-brevo.com)
+        pass: process.env.BREVO_API_KEY, // Brevo SMTP key / API key
+      },
+    };
+    console.log(
+      `[Email:init] provider=brevo host=${cfg.host} port=${cfg.port} secure=${cfg.secure} ` +
+        `user=${cfg.auth.user ? "set" : "MISSING"} pass=${cfg.auth.pass ? "set" : "MISSING"}`
+    );
+    return nodemailer.createTransport(cfg);
+  }
+
   if (process.env.EMAIL_SERVICE === "gmail") {
+    console.log(
+      `[Email:init] provider=gmail user=${process.env.GMAIL_USER ? "set" : "MISSING"} ` +
+        `pass=${process.env.GMAIL_PASSWORD ? "set" : "MISSING"}`
+    );
     return nodemailer.createTransport({
       service: "gmail",
       auth: {
@@ -24,6 +118,10 @@ const createTransporter = () => {
     process.env.SMTP_USER &&
     process.env.SMTP_PASSWORD
   ) {
+    console.log(
+      `[Email:init] provider=generic-smtp host=${process.env.SMTP_HOST} ` +
+        `port=${process.env.SMTP_PORT} secure=${process.env.SMTP_SECURE === "true"}`
+    );
     return nodemailer.createTransport({
       host: process.env.SMTP_HOST,
       port: process.env.SMTP_PORT,
@@ -36,6 +134,10 @@ const createTransporter = () => {
   }
 
   // Fallback: Mock transporter for development
+  console.warn(
+    `[Email:init] provider=MOCK (localhost:1025) — EMAIL_SERVICE='${process.env.EMAIL_SERVICE || "unset"}' ` +
+      `and no SMTP_* vars set. Mail will NOT reach real inboxes; messages are dropped unless a local SMTP sink is running.`
+  );
   return nodemailer.createTransport({
     host: "localhost",
     port: 1025,
@@ -43,7 +145,28 @@ const createTransporter = () => {
   });
 };
 
-const transporter = createTransporter();
+const transporter = USE_BREVO_API ? null : createTransporter();
+
+/* Probe the SMTP connection at startup so credential/host problems
+   surface immediately instead of silently at first send. Skipped in
+   Brevo HTTP-API mode, which has no persistent SMTP connection. */
+if (USE_BREVO_API) {
+  const s = parseSender(process.env.EMAIL_FROM);
+  console.log(
+    `[Email:init] provider=brevo-api (HTTPS) key=set sender="${s.name} <${s.email}>" — ` +
+      `bypassing SMTP. NOTE: sender email MUST be a verified Brevo sender or sends are rejected.`
+  );
+} else {
+  transporter
+    .verify()
+    .then(() => console.log("[Email:init] transporter.verify() OK — SMTP server reachable & accepting auth"))
+    .catch((err) =>
+      console.error(
+        `[Email:init] transporter.verify() FAILED — ${err.code || ""} ${err.message}. ` +
+          `Outgoing mail will fail until this is fixed.`
+      )
+    );
+}
 
 /* ─────────────────────────────────────────────────────────────
    SEND EMAIL
@@ -57,9 +180,40 @@ const transporter = createTransporter();
      )
 ───────────────────────────────────────────────────────────── */
 const sendEmail = async (to, subject, htmlBody, textBody) => {
+  const from =
+    process.env.EMAIL_FROM || process.env.GMAIL_USER || "noreply@stargebeya.com";
+  console.log(`[Email:send] → attempting send | to=${to} from=${from} subject="${subject}"`);
+
+  /* ── Brevo HTTPS API path ─────────────────────────────────── */
+  if (USE_BREVO_API) {
+    try {
+      const sender = parseSender(from);
+      const result = await sendViaBrevoApi({
+        sender,
+        to,
+        subject,
+        htmlContent: htmlBody,
+        textContent: textBody,
+      });
+      console.log(
+        `[Email:send] ✓ accepted by Brevo API | to=${to} | http=${result.statusCode} | ` +
+          `messageId=${result.messageId || "n/a"}`
+      );
+      return result;
+    } catch (error) {
+      console.error(
+        `[Email:send] ✗ Brevo API FAILED to ${to} | code=${error.code || "n/a"} | ` +
+          `responseCode=${error.responseCode || "n/a"} | message=${error.message} — ` +
+          `common cause: sender "${parseSender(from).email}" is not a verified Brevo sender.`
+      );
+      throw error;
+    }
+  }
+
+  /* ── SMTP / nodemailer path ───────────────────────────────── */
   try {
     const mailOptions = {
-      from: process.env.EMAIL_FROM || process.env.GMAIL_USER || "noreply@stargebeya.com",
+      from,
       to,
       subject,
       html: htmlBody,
@@ -67,10 +221,26 @@ const sendEmail = async (to, subject, htmlBody, textBody) => {
     };
 
     const result = await transporter.sendMail(mailOptions);
-    console.log(`[Email] Sent to ${to}: ${subject}`);
+    // Surface exactly what the SMTP server reported so we can tell a real
+    // delivery from a silently-dropped mock send.
+    console.log(
+      `[Email:send] ✓ accepted by SMTP server | to=${to} | messageId=${result.messageId} | ` +
+        `response="${result.response}" | accepted=${JSON.stringify(result.accepted)} | ` +
+        `rejected=${JSON.stringify(result.rejected)}`
+    );
+    if (Array.isArray(result.rejected) && result.rejected.length > 0) {
+      console.warn(
+        `[Email:send] ⚠ SMTP server REJECTED recipient(s): ${JSON.stringify(result.rejected)} — ` +
+          `email will not arrive even though sendMail did not throw.`
+      );
+    }
     return result;
   } catch (error) {
-    console.error(`[Email] Failed to send to ${to}:`, error.message);
+    console.error(
+      `[Email:send] ✗ FAILED to send to ${to} | code=${error.code || "n/a"} | ` +
+        `command=${error.command || "n/a"} | responseCode=${error.responseCode || "n/a"} | ` +
+        `message=${error.message}`
+    );
     throw error;
   }
 };

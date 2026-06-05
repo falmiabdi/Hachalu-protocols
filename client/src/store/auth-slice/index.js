@@ -11,14 +11,28 @@ const initialState = {
 export const registerUser = createAsyncThunk(
   "/auth/register",
   async (formData, { rejectWithValue }) => {
+    console.log("[thunk:registerUser] POST /api/auth/register", { email: formData?.email, role: formData?.role });
     try {
       const response = await axios.post(
         `${API_BASE_URL}/api/auth/register`,
         formData,
         { withCredentials: true }
       );
+      console.log(
+        "[thunk:registerUser] ← response",
+        {
+          status: response.status,
+          success: response.data?.success,
+          verificationRequired: response.data?.verificationRequired,
+          emailSent: response.data?.emailSent,
+        }
+      );
       return response.data;
     } catch (error) {
+      console.error(
+        "[thunk:registerUser] ✗ request failed",
+        { status: error.response?.status, data: error.response?.data, message: error.message }
+      );
       return rejectWithValue(
         error.response?.data || {
           success: false,
