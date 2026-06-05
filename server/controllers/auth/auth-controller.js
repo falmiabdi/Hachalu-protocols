@@ -4,6 +4,7 @@ const mongoose = require("mongoose");
 const User = require("../../models/User");
 const Shop = require("../../models/Shop");
 const { sendEmail } = require("../../helpers/email");
+const { getFrontendUrl } = require("../../config/app-urls");
 
 const normalizeEmail = (email) =>
   typeof email === "string" ? email.trim().toLowerCase() : "";
@@ -25,6 +26,71 @@ const ensureDbConnected = (res) => {
 ───────────────────────────────────────────────────────────── */
 const JWT_SECRET = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "60m";
+
+/* ─────────────────────────────────────────────────────────────
+   OTP HELPER
+   Generates a 6-digit code, stores its bcrypt hash + 10-min expiry
+   on the user, and emails it. In non-production, the code is also
+   logged so developers can complete the flow without live SMTP.
+───────────────────────────────────────────────────────────── */
+const issueEmailOtp = async (user, purpose = "verify your email") => {
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  user.twoFactorCode = await bcrypt.hash(code, 10);
+  user.twoFactorExpires = new Date(Date.now() + 10 * 60 * 1000);
+  await user.save();
+
+  if (process.env.NODE_ENV !== "production") {
+    console.log(`[OTP] ${user.email} → ${code} (${purpose})`);
+  }
+
+  try {
+    await sendEmail(
+      user.email,
+      "Your StarGebeya verification code",
+      `<div style="font-family:Arial,sans-serif">
+         <h2>StarGebeya verification</h2>
+         <p>Use this code to ${purpose}:</p>
+         <p style="font-size:28px;font-weight:bold;letter-spacing:6px">${code}</p>
+         <p>This code expires in 10 minutes. If you didn't request it, ignore this email.</p>
+       </div>`,
+      `Your StarGebeya verification code is ${code} (valid 10 minutes).`
+    );
+  } catch (mailErr) {
+    console.error("[OTP] email send failed:", mailErr.message);
+  }
+};
+
+/* ─────────────────────────────────────────────────────────────
+   PASSWORD STRENGTH
+   Enforces: ≥8 chars, upper, lower, number, special. Returns an
+   error string, or null when the password is strong enough.
+───────────────────────────────────────────────────────────── */
+const checkPasswordStrength = (pw) => {
+  if (!pw || pw.length < 8) return "Password must be at least 8 characters long.";
+  if (!/[A-Z]/.test(pw)) return "Password must include an uppercase letter.";
+  if (!/[a-z]/.test(pw)) return "Password must include a lowercase letter.";
+  if (!/[0-9]/.test(pw)) return "Password must include a number.";
+  if (!/[^A-Za-z0-9]/.test(pw)) return "Password must include a special character.";
+  return null;
+};
+
+/* Notify the account owner that their password changed. */
+const sendPasswordChangedEmail = async (email) => {
+  try {
+    await sendEmail(
+      email,
+      "Your StarGebeya password was changed",
+      `<div style="font-family:Arial,sans-serif">
+         <h2>Password changed</h2>
+         <p>Your StarGebeya account password was just updated.</p>
+         <p>If this wasn't you, reset your password immediately and contact support.</p>
+       </div>`,
+      "Your StarGebeya password was just changed. If this wasn't you, reset it immediately."
+    );
+  } catch (mailErr) {
+    console.error("[PasswordChanged] email failed:", mailErr.message);
+  }
+};
 
 /* ─────────────────────────────────────────────────────────────
    HELPER — Build sanitized user payload for JWT & responses
@@ -169,15 +235,20 @@ const registerUser = async (req, res) => {
       role,
       language,
       requiresPasswordChange: false,
+      emailVerified: false,
       ...(deliveryInfo && { deliveryInfo }),
     });
 
     await newUser.save();
 
-    /* ── 7. Respond ───────────────────────────────────────────── */
+    /* ── 7. Issue an email OTP — account is inactive until verified ─ */
+    await issueEmailOtp(newUser, "verify your email and activate your account");
+
     return res.status(201).json({
       success: true,
-      message: "Registration successful.",
+      verificationRequired: true,
+      email: newUser.email,
+      message: "Registration successful. Enter the code we emailed to verify your account.",
       role,
     });
   } catch (e) {
@@ -246,32 +317,17 @@ const loginUser = async (req, res) => {
       });
     }
 
-    /* ── 2b. Two-factor (email OTP) for admin & superadmin ────── */
-    if (checkUser.role === "admin" || checkUser.role === "superadmin") {
-      // Generate a 6-digit code, store its hash + 10-min expiry, email it.
-      const code = String(Math.floor(100000 + Math.random() * 900000));
-      checkUser.twoFactorCode = await bcrypt.hash(code, 10);
-      checkUser.twoFactorExpires = new Date(Date.now() + 10 * 60 * 1000);
-      await checkUser.save();
-
-      try {
-        await sendEmail(
-          checkUser.email,
-          "Your StarGebeya admin login code",
-          `<p>Your one-time login code is:</p>
-           <p style="font-size:24px;font-weight:bold;letter-spacing:4px">${code}</p>
-           <p>It expires in 10 minutes. If you did not try to log in, change your password.</p>`,
-          `Your StarGebeya admin login code is ${code} (valid 10 minutes).`
-        );
-      } catch (mailErr) {
-        console.error("[2FA] email send failed:", mailErr.message);
-      }
-
+    /* ── 2b. Email verification gate ──────────────────────────────
+       Block login until the email is verified. Re-issue an OTP and
+       ask the client to verify. Admin-provisioned accounts (seller,
+       admin) are created pre-verified, so they skip this. */
+    if (!checkUser.emailVerified) {
+      await issueEmailOtp(checkUser, "verify your email and sign in");
       return res.status(200).json({
         success: true,
-        twoFactorRequired: true,
+        verificationRequired: true,
         email: checkUser.email,
-        message: "A verification code has been sent to your email.",
+        message: "Please verify your email. A new code has been sent.",
       });
     }
 
@@ -305,8 +361,9 @@ const loginUser = async (req, res) => {
 };
 
 /* ─────────────────────────────────────────────────────────────
-   VERIFY TWO-FACTOR CODE (admin / superadmin)
-   Completes login after the emailed OTP is confirmed.
+   VERIFY EMAIL OTP
+   Confirms the emailed code, marks the email verified, and signs
+   the user in (used by both registration and login flows).
    Body: { email, code }
 ───────────────────────────────────────────────────────────── */
 const verifyTwoFactor = async (req, res) => {
@@ -327,7 +384,11 @@ const verifyTwoFactor = async (req, res) => {
       user.twoFactorCode = null;
       user.twoFactorExpires = null;
       await user.save();
-      return res.status(400).json({ success: false, message: "Code expired. Please log in again." });
+      return res.status(400).json({ success: false, message: "Code expired. Please request a new one." });
+    }
+
+    if (user.isBanned) {
+      return res.status(403).json({ success: false, message: "This account has been suspended." });
     }
 
     const matches = await bcrypt.compare(String(code), user.twoFactorCode);
@@ -335,7 +396,8 @@ const verifyTwoFactor = async (req, res) => {
       return res.status(401).json({ success: false, message: "Incorrect verification code." });
     }
 
-    // Consume the code and establish the session.
+    // Consume the code, mark verified, establish the session.
+    user.emailVerified = true;
     user.twoFactorCode = null;
     user.twoFactorExpires = null;
     await user.save();
@@ -344,14 +406,173 @@ const verifyTwoFactor = async (req, res) => {
     userPayload = await attachSellerShopFields(userPayload);
     setAuthCookie(res, userPayload);
 
+    if (user.requiresPasswordChange) {
+      return res.status(200).json({
+        success: true,
+        requiresPasswordChange: true,
+        message: "Email verified. Please set a new password to continue.",
+        user: userPayload,
+      });
+    }
+
     return res.status(200).json({
       success: true,
-      message: "Logged in successfully.",
+      message: "Email verified — you're signed in.",
       user: userPayload,
     });
   } catch (e) {
     console.error("[verifyTwoFactor]", e);
     res.status(500).json({ success: false, message: "Verification failed. Please try again." });
+  }
+};
+
+/* ─────────────────────────────────────────────────────────────
+   RESEND EMAIL OTP
+   Re-issues a verification code for an unverified account.
+   Body: { email }
+───────────────────────────────────────────────────────────── */
+const resendOtp = async (req, res) => {
+  try {
+    const normalizedEmail = normalizeEmail(req.body.email);
+    const user = await User.findOne({ email: normalizedEmail });
+    // Always respond success to avoid leaking which emails exist.
+    if (user && !user.emailVerified) {
+      await issueEmailOtp(user, "verify your email");
+    }
+    return res.status(200).json({
+      success: true,
+      message: "If the account needs verification, a new code has been sent.",
+    });
+  } catch (e) {
+    console.error("[resendOtp]", e);
+    res.status(500).json({ success: false, message: "Could not resend code." });
+  }
+};
+
+/* ─────────────────────────────────────────────────────────────
+   FORGOT PASSWORD (OTP)
+   Emails a 6-digit reset code (hash + 10-min expiry), resets the
+   attempt counter. Always responds 200 to avoid account enumeration.
+   Body: { email }
+───────────────────────────────────────────────────────────── */
+const forgotPassword = async (req, res) => {
+  try {
+    const normalizedEmail = normalizeEmail(req.body.email);
+    if (!normalizedEmail) {
+      return res.status(400).json({ success: false, message: "Email is required." });
+    }
+
+    const user = await User.findOne({ email: normalizedEmail });
+    if (user) {
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      user.resetToken = await bcrypt.hash(code, 10);
+      user.resetTokenExpires = new Date(Date.now() + 10 * 60 * 1000);
+      user.resetAttempts = 0;
+      await user.save();
+
+      if (process.env.NODE_ENV !== "production") {
+        console.log(`[ResetPassword OTP] ${normalizedEmail} → ${code}`);
+      }
+
+      try {
+        await sendEmail(
+          normalizedEmail,
+          "Your StarGebeya password reset code",
+          `<div style="font-family:Arial,sans-serif">
+             <h2>Password reset</h2>
+             <p>Use this code to reset your password:</p>
+             <p style="font-size:28px;font-weight:bold;letter-spacing:6px">${code}</p>
+             <p>This code expires in 10 minutes. If you didn't request it, ignore this email.</p>
+           </div>`,
+          `Your StarGebeya password reset code is ${code} (valid 10 minutes).`
+        );
+      } catch (mailErr) {
+        console.error("[ResetPassword] email failed:", mailErr.message);
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "If an account exists for that email, a reset code has been sent.",
+    });
+  } catch (e) {
+    console.error("[forgotPassword]", e);
+    res.status(500).json({ success: false, message: "Could not process the request." });
+  }
+};
+
+const MAX_RESET_ATTEMPTS = 5;
+
+/* ─────────────────────────────────────────────────────────────
+   RESET PASSWORD (OTP)
+   Validates the 6-digit code (expiry + attempt cap), enforces the
+   strong-password policy, sets the new password, invalidates the
+   code, and emails a change notification.
+   Body: { email, code, newPassword, confirmPassword }
+───────────────────────────────────────────────────────────── */
+const resetPassword = async (req, res) => {
+  try {
+    const { code, newPassword, confirmPassword } = req.body;
+    const normalizedEmail = normalizeEmail(req.body.email);
+
+    if (!normalizedEmail || !code || !newPassword || !confirmPassword) {
+      return res.status(400).json({ success: false, message: "All fields are required." });
+    }
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({ success: false, message: "Passwords do not match." });
+    }
+    const strengthError = checkPasswordStrength(newPassword);
+    if (strengthError) {
+      return res.status(400).json({ success: false, message: strengthError });
+    }
+
+    const user = await User.findOne({ email: normalizedEmail });
+    if (!user || !user.resetToken || !user.resetTokenExpires) {
+      return res.status(400).json({ success: false, message: "No active reset request. Start again." });
+    }
+    if (user.resetTokenExpires.getTime() < Date.now()) {
+      user.resetToken = null;
+      user.resetTokenExpires = null;
+      user.resetAttempts = 0;
+      await user.save();
+      return res.status(400).json({ success: false, message: "This reset code has expired. Request a new one." });
+    }
+    if (user.resetAttempts >= MAX_RESET_ATTEMPTS) {
+      user.resetToken = null;
+      user.resetTokenExpires = null;
+      user.resetAttempts = 0;
+      await user.save();
+      return res.status(429).json({ success: false, message: "Too many incorrect attempts. Request a new code." });
+    }
+
+    const matches = await bcrypt.compare(String(code), user.resetToken);
+    if (!matches) {
+      user.resetAttempts += 1;
+      await user.save();
+      const left = Math.max(0, MAX_RESET_ATTEMPTS - user.resetAttempts);
+      return res.status(401).json({
+        success: false,
+        message: `Incorrect code. ${left} attempt${left === 1 ? "" : "s"} left.`,
+      });
+    }
+
+    user.password = await bcrypt.hash(newPassword, 12);
+    user.resetToken = null;
+    user.resetTokenExpires = null;
+    user.resetAttempts = 0;
+    user.requiresPasswordChange = false;
+    user.emailVerified = true; // a successful reset confirms email control
+    await user.save();
+
+    await sendPasswordChangedEmail(user.email);
+
+    return res.status(200).json({
+      success: true,
+      message: "Password reset successfully. You can now log in.",
+    });
+  } catch (e) {
+    console.error("[resetPassword]", e);
+    res.status(500).json({ success: false, message: "Could not reset password." });
   }
 };
 
@@ -565,8 +786,9 @@ const changePassword = async (req, res) => {
     if (newPassword !== confirmPassword) {
       return res.status(400).json({ success: false, message: "New passwords do not match." });
     }
-    if (newPassword.length < 8) {
-      return res.status(400).json({ success: false, message: "Password must be at least 8 characters long." });
+    const strengthError = checkPasswordStrength(newPassword);
+    if (strengthError) {
+      return res.status(400).json({ success: false, message: strengthError });
     }
 
     const user = await User.findById(userId);
@@ -582,6 +804,8 @@ const changePassword = async (req, res) => {
     user.password = await bcrypt.hash(newPassword, 12);
     user.requiresPasswordChange = false;
     await user.save();
+
+    await sendPasswordChangedEmail(user.email);
 
     return res.status(200).json({ success: true, message: "Password changed successfully." });
   } catch (e) {
@@ -600,5 +824,8 @@ module.exports = {
   changePasswordFirstTime,
   changePassword,
   verifyTwoFactor,
+  resendOtp,
+  forgotPassword,
+  resetPassword,
   JWT_SECRET,
 };

@@ -129,6 +129,7 @@ const registerSeller = async (req, res) => {
         password: hashedPassword,
         role: "seller",
         requiresPasswordChange: true,
+        emailVerified: true, // admin-provisioned: email already trusted
         sellerInfo: {
           businessName: name,
           phone: "",

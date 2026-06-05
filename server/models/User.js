@@ -58,9 +58,17 @@ const UserSchema = new mongoose.Schema(
     /* ── Wishlist (buyer saved products) ───────────────────────── */
     wishlist: [{ type: mongoose.Schema.Types.ObjectId, ref: "Product" }],
 
-    /* ── Two-Factor Auth (email OTP for admin/superadmin) ──────── */
+    /* ── Email Verification / OTP ──────────────────────────────── */
+    /* emailVerified gates login. twoFactorCode/Expires hold the
+       most recent emailed OTP (bcrypt hash + expiry). */
+    emailVerified: { type: Boolean, default: false },
     twoFactorCode: { type: String, default: null },   // bcrypt hash of the 6-digit code
     twoFactorExpires: { type: Date, default: null },
+
+    /* ── Password Reset (OTP-based) ────────────────────────────── */
+    resetToken: { type: String, default: null },       // bcrypt hash of the 6-digit reset OTP
+    resetTokenExpires: { type: Date, default: null },
+    resetAttempts: { type: Number, default: 0 },        // wrong-OTP guesses (capped)
 
     /* ── Seller Profile (role === 'seller') ─────────────────── */
     sellerInfo: {

@@ -8,6 +8,9 @@ const {
   changePasswordFirstTime,
   changePassword,
   verifyTwoFactor,
+  resendOtp,
+  forgotPassword,
+  resetPassword,
 } = require("../../controllers/auth/auth-controller");
 
 const router = express.Router();
@@ -28,7 +31,21 @@ const authLimiter = rateLimit({
  *   Required: userName, email, password
  *   Optional: role (default: 'user'), vehicleType, licenseNumber, language
  */
-router.post("/register", registerUser);
+router.post("/register", authLimiter, registerUser);
+
+/*
+ * POST /api/auth/resend-otp   { email }
+ * Re-issues the email-verification OTP for an unverified account.
+ */
+router.post("/resend-otp", authLimiter, resendOtp);
+
+/*
+ * Password reset (OTP-based)
+ *   POST /api/auth/forgot-password { email }
+ *   POST /api/auth/reset-password  { email, code, newPassword, confirmPassword }
+ */
+router.post("/forgot-password", authLimiter, forgotPassword);
+router.post("/reset-password", authLimiter, resetPassword);
 
 /*
  * POST /api/auth/login

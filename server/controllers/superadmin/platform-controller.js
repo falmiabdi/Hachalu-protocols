@@ -194,6 +194,7 @@ const createAdmin = async (req, res) => {
       email,
       password: hashPassword,
       role: "admin",
+      emailVerified: true, // superadmin-provisioned: email already trusted
     });
 
     await admin.save();
