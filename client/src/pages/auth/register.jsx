@@ -1,5 +1,6 @@
 import CommonForm from "@/components/common/form";
 import { useToast } from "@/components/ui/use-toast";
+import OtpVerify from "@/components/auth/otp-verify";
 import {
   registerFormControls,
   sellerRegistrationFormControls,
@@ -41,6 +42,7 @@ function AuthRegister() {
   const [buyerFormData, setBuyerFormData] = useState(initialBuyerState);
   const [sellerFormData, setSellerFormData] = useState(initialSellerState);
   const [deliveryFormData, setDeliveryFormData] = useState(initialDeliveryState);
+  const [verifyStep, setVerifyStep] = useState({ active: false, email: "" });
 
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -78,12 +80,15 @@ function AuthRegister() {
           return;
         }
 
-        toast({ title: result.payload?.message || "Registration successful." });
-        if (role === "delivery_agent") {
-          navigate("/auth/login");
-        } else {
-          navigate("/auth/login");
+        // Account created — verify email via OTP before it activates.
+        if (result.payload?.verificationRequired) {
+          setVerifyStep({ active: true, email: result.payload.email || payload.email });
+          toast({ title: result.payload?.message || "Verify your email to finish." });
+          return;
         }
+
+        toast({ title: result.payload?.message || "Registration successful." });
+        navigate("/auth/login");
         return;
       }
 
@@ -117,6 +122,18 @@ function AuthRegister() {
     { id: "seller", label: "Seller" },
     { id: "delivery_agent", label: "Delivery Agent" },
   ];
+
+  if (verifyStep.active) {
+    return (
+      <OtpVerify
+        email={verifyStep.email}
+        onBack={() => setVerifyStep({ active: false, email: "" })}
+        onVerified={() => {
+          // Verified accounts are signed in automatically; CheckAuth redirects.
+        }}
+      />
+    );
+  }
 
   return (
     <div className="mx-auto w-full max-w-md space-y-6">

@@ -1,14 +1,11 @@
 import CommonForm from "@/components/common/form";
 import { useToast } from "@/components/ui/use-toast";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import OtpVerify from "@/components/auth/otp-verify";
 import { loginFormControls } from "@/config";
-import { loginUser, verifyTwoFactor } from "@/store/auth-slice";
+import { loginUser } from "@/store/auth-slice";
 import { useState } from "react";
 import { useDispatch } from "react-redux";
 import { Link, useNavigate } from "react-router-dom";
-import { Loader2, ShieldCheck } from "lucide-react";
 
 const initialState = {
   email: "",
@@ -17,8 +14,7 @@ const initialState = {
 
 function AuthLogin() {
   const [formData, setFormData] = useState(initialState);
-  const [twoFactor, setTwoFactor] = useState({ required: false, email: "", code: "" });
-  const [verifying, setVerifying] = useState(false);
+  const [verifyStep, setVerifyStep] = useState({ active: false, email: "" });
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -30,9 +26,9 @@ function AuthLogin() {
       if (loginUser.fulfilled.match(result)) {
         const payload = result.payload;
 
-        // Admin/superadmin: an OTP was emailed — show the verification step.
-        if (payload?.twoFactorRequired) {
-          setTwoFactor({ required: true, email: payload.email, code: "" });
+        // Email not verified — show the OTP step.
+        if (payload?.verificationRequired) {
+          setVerifyStep({ active: true, email: payload.email });
           toast({ title: payload?.message || "Verification code sent to your email." });
           return;
         }
@@ -60,63 +56,20 @@ function AuthLogin() {
     });
   }
 
-  function onVerify(event) {
-    event.preventDefault();
-    setVerifying(true);
-    dispatch(verifyTwoFactor({ email: twoFactor.email, code: twoFactor.code }))
-      .then((result) => {
-        if (verifyTwoFactor.fulfilled.match(result) && result.payload?.success) {
-          toast({ title: "Verified — welcome back." });
-        } else {
-          toast({
-            title: result.payload?.message || "Verification failed.",
-            variant: "destructive",
-          });
-        }
-      })
-      .finally(() => setVerifying(false));
+  function handleVerified(payload) {
+    if (payload?.requiresPasswordChange) {
+      navigate("/seller/change-password");
+    }
+    // Otherwise the auth state is set; CheckAuth redirects to the role dashboard.
   }
 
-  if (twoFactor.required) {
+  if (verifyStep.active) {
     return (
-      <div className="mx-auto w-full max-w-md space-y-6">
-        <div className="text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 text-blue-600">
-            <ShieldCheck className="h-6 w-6" />
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Two-factor verification
-          </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Enter the 6-digit code sent to <span className="font-semibold">{twoFactor.email}</span>.
-          </p>
-        </div>
-        <form onSubmit={onVerify} className="space-y-4">
-          <div className="space-y-1.5">
-            <Label>Verification code</Label>
-            <Input
-              inputMode="numeric"
-              maxLength={6}
-              placeholder="••••••"
-              value={twoFactor.code}
-              onChange={(e) => setTwoFactor((t) => ({ ...t, code: e.target.value.replace(/\D/g, "") }))}
-              className="text-center text-lg tracking-[0.5em]"
-              required
-            />
-          </div>
-          <Button type="submit" disabled={verifying || twoFactor.code.length < 6} className="w-full bg-blue-600 hover:bg-blue-700">
-            {verifying && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Verify & Sign In
-          </Button>
-          <button
-            type="button"
-            onClick={() => setTwoFactor({ required: false, email: "", code: "" })}
-            className="w-full text-center text-xs font-semibold text-slate-500 hover:underline"
-          >
-            Back to login
-          </button>
-        </form>
-      </div>
+      <OtpVerify
+        email={verifyStep.email}
+        onBack={() => setVerifyStep({ active: false, email: "" })}
+        onVerified={handleVerified}
+      />
     );
   }
 
@@ -129,7 +82,7 @@ function AuthLogin() {
         <p className="mt-2">
           Don't have an account
           <Link
-            className="font-medium ml-2 text-primary hover:underline"
+            className="font-medium ml-2 text-blue-600 hover:underline"
             to="/auth/register"
           >
             Register
@@ -143,6 +96,14 @@ function AuthLogin() {
         setFormData={setFormData}
         onSubmit={onSubmit}
       />
+      <div className="text-center">
+        <Link
+          to="/auth/forgot-password"
+          className="text-sm font-semibold text-blue-600 hover:underline"
+        >
+          Forgot password?
+        </Link>
+      </div>
     </div>
   );
 }

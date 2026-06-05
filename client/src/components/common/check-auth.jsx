@@ -37,6 +37,7 @@ function CheckAuth({ isAuthenticated, user, children }) {
     !(
       location.pathname.includes("/login") ||
       location.pathname.includes("/register") ||
+      location.pathname.includes("/forgot-password") ||
       location.pathname.includes("/shop/home") ||
       location.pathname.includes("/shop/listing") ||
       location.pathname.includes("/shop/search")

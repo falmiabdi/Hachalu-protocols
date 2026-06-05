@@ -77,6 +77,60 @@ export const verifyTwoFactor = createAsyncThunk(
   }
 );
 
+export const resendOtp = createAsyncThunk(
+  "/auth/resendOtp",
+  async ({ email }, { rejectWithValue }) => {
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/api/auth/resend-otp`,
+        { email },
+        { withCredentials: true }
+      );
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data || { success: false, message: getApiErrorMessage(error, "Could not resend code.") }
+      );
+    }
+  }
+);
+
+export const forgotPassword = createAsyncThunk(
+  "/auth/forgotPassword",
+  async ({ email }, { rejectWithValue }) => {
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/api/auth/forgot-password`,
+        { email },
+        { withCredentials: true }
+      );
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data || { success: false, message: getApiErrorMessage(error, "Request failed.") }
+      );
+    }
+  }
+);
+
+export const resetPassword = createAsyncThunk(
+  "/auth/resetPassword",
+  async (payload, { rejectWithValue }) => {
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/api/auth/reset-password`,
+        payload,
+        { withCredentials: true }
+      );
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data || { success: false, message: getApiErrorMessage(error, "Reset failed.") }
+      );
+    }
+  }
+);
+
 export const logoutUser = createAsyncThunk(
   "/auth/logout",
   async (_, { rejectWithValue }) => {
