@@ -58,6 +58,10 @@ const UserSchema = new mongoose.Schema(
     /* ── Wishlist (buyer saved products) ───────────────────────── */
     wishlist: [{ type: mongoose.Schema.Types.ObjectId, ref: "Product" }],
 
+    /* ── Two-Factor Auth (email OTP for admin/superadmin) ──────── */
+    twoFactorCode: { type: String, default: null },   // bcrypt hash of the 6-digit code
+    twoFactorExpires: { type: Date, default: null },
+
     /* ── Seller Profile (role === 'seller') ─────────────────── */
     sellerInfo: {
       businessName: { type: String, trim: true },

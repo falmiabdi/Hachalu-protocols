@@ -1,4 +1,5 @@
 const express = require("express");
+const rateLimit = require("express-rate-limit");
 const {
   registerUser,
   loginUser,
@@ -6,9 +7,19 @@ const {
   authMiddleware,
   changePasswordFirstTime,
   changePassword,
+  verifyTwoFactor,
 } = require("../../controllers/auth/auth-controller");
 
 const router = express.Router();
+
+// Throttle auth attempts to slow brute-force (per IP).
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 30, // 30 attempts per window per IP
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: "Too many attempts. Please try again later." },
+});
 
 /*
  * POST /api/auth/register
@@ -24,7 +35,14 @@ router.post("/register", registerUser);
  * Returns JWT cookie + user payload with role.
  * Frontend reads 'role' to redirect to the correct dashboard.
  */
-router.post("/login", loginUser);
+router.post("/login", authLimiter, loginUser);
+
+/*
+ * POST /api/auth/verify-2fa
+ * Completes admin/superadmin login with the emailed OTP.
+ * Body: { email, code }
+ */
+router.post("/verify-2fa", authLimiter, verifyTwoFactor);
 
 /*
  * POST /api/auth/logout

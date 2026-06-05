@@ -3,6 +3,7 @@ const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const User = require("../../models/User");
 const Shop = require("../../models/Shop");
+const { sendEmail } = require("../../helpers/email");
 
 const normalizeEmail = (email) =>
   typeof email === "string" ? email.trim().toLowerCase() : "";
@@ -245,6 +246,35 @@ const loginUser = async (req, res) => {
       });
     }
 
+    /* ── 2b. Two-factor (email OTP) for admin & superadmin ────── */
+    if (checkUser.role === "admin" || checkUser.role === "superadmin") {
+      // Generate a 6-digit code, store its hash + 10-min expiry, email it.
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      checkUser.twoFactorCode = await bcrypt.hash(code, 10);
+      checkUser.twoFactorExpires = new Date(Date.now() + 10 * 60 * 1000);
+      await checkUser.save();
+
+      try {
+        await sendEmail(
+          checkUser.email,
+          "Your StarGebeya admin login code",
+          `<p>Your one-time login code is:</p>
+           <p style="font-size:24px;font-weight:bold;letter-spacing:4px">${code}</p>
+           <p>It expires in 10 minutes. If you did not try to log in, change your password.</p>`,
+          `Your StarGebeya admin login code is ${code} (valid 10 minutes).`
+        );
+      } catch (mailErr) {
+        console.error("[2FA] email send failed:", mailErr.message);
+      }
+
+      return res.status(200).json({
+        success: true,
+        twoFactorRequired: true,
+        email: checkUser.email,
+        message: "A verification code has been sent to your email.",
+      });
+    }
+
     /* ── 3. Build session (including first-time seller password change) ─ */
     let userPayload = buildUserPayload(checkUser);
     userPayload = await attachSellerShopFields(userPayload);
@@ -271,6 +301,57 @@ const loginUser = async (req, res) => {
       success: false,
       message: "Login failed. Please try again.",
     });
+  }
+};
+
+/* ─────────────────────────────────────────────────────────────
+   VERIFY TWO-FACTOR CODE (admin / superadmin)
+   Completes login after the emailed OTP is confirmed.
+   Body: { email, code }
+───────────────────────────────────────────────────────────── */
+const verifyTwoFactor = async (req, res) => {
+  try {
+    const { email, code } = req.body;
+    const normalizedEmail = normalizeEmail(email);
+
+    if (!normalizedEmail || !code) {
+      return res.status(400).json({ success: false, message: "Email and code are required." });
+    }
+
+    const user = await User.findOne({ email: normalizedEmail });
+    if (!user || !user.twoFactorCode || !user.twoFactorExpires) {
+      return res.status(400).json({ success: false, message: "No pending verification. Please log in again." });
+    }
+
+    if (user.twoFactorExpires.getTime() < Date.now()) {
+      user.twoFactorCode = null;
+      user.twoFactorExpires = null;
+      await user.save();
+      return res.status(400).json({ success: false, message: "Code expired. Please log in again." });
+    }
+
+    const matches = await bcrypt.compare(String(code), user.twoFactorCode);
+    if (!matches) {
+      return res.status(401).json({ success: false, message: "Incorrect verification code." });
+    }
+
+    // Consume the code and establish the session.
+    user.twoFactorCode = null;
+    user.twoFactorExpires = null;
+    await user.save();
+
+    let userPayload = buildUserPayload(user);
+    userPayload = await attachSellerShopFields(userPayload);
+    setAuthCookie(res, userPayload);
+
+    return res.status(200).json({
+      success: true,
+      message: "Logged in successfully.",
+      user: userPayload,
+    });
+  } catch (e) {
+    console.error("[verifyTwoFactor]", e);
+    res.status(500).json({ success: false, message: "Verification failed. Please try again." });
   }
 };
 
@@ -518,5 +599,6 @@ module.exports = {
   requireVerifiedSeller,
   changePasswordFirstTime,
   changePassword,
+  verifyTwoFactor,
   JWT_SECRET,
 };

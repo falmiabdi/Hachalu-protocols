@@ -56,6 +56,27 @@ export const loginUser = createAsyncThunk(
   }
 );
 
+export const verifyTwoFactor = createAsyncThunk(
+  "/auth/verify2fa",
+  async ({ email, code }, { rejectWithValue }) => {
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/api/auth/verify-2fa`,
+        { email, code },
+        { withCredentials: true }
+      );
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data || {
+          success: false,
+          message: getApiErrorMessage(error, "Verification failed."),
+        }
+      );
+    }
+  }
+);
+
 export const logoutUser = createAsyncThunk(
   "/auth/logout",
   async (_, { rejectWithValue }) => {
@@ -132,6 +153,13 @@ const authSlice = createSlice({
         state.isLoading = false;
         state.user = null;
         state.isAuthenticated = false;
+      })
+      .addCase(verifyTwoFactor.fulfilled, (state, action) => {
+        state.isLoading = false;
+        if (action.payload?.success && action.payload?.user) {
+          state.user = action.payload.user;
+          state.isAuthenticated = true;
+        }
       })
       .addCase(checkAuth.pending, (state) => {
         state.isLoading = true;

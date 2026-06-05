@@ -1,5 +1,6 @@
 const bcrypt = require("bcryptjs");
 const User = require("../../models/User");
+const { logAudit } = require("../../helpers/audit");
 
 /* ── List users (optional role filter + search) ──────────────── */
 const getAllUsers = async (req, res) => {
@@ -43,6 +44,7 @@ const updateUserRole = async (req, res) => {
       .select("userName email role isBanned");
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
 
+    logAudit(req.user, "user.role", "user", userId, { role });
     res.status(200).json({ success: true, message: `Role updated to ${role}.`, data: user });
   } catch (e) {
     console.error("[updateUserRole]", e);
@@ -65,6 +67,7 @@ const setBanStatus = async (req, res) => {
     target.isBanned = !!isBanned;
     await target.save();
 
+    logAudit(req.user, "user.ban", "user", userId, { isBanned: target.isBanned });
     res.status(200).json({
       success: true,
       message: target.isBanned ? "User suspended." : "User reinstated.",
@@ -90,6 +93,7 @@ const deleteUser = async (req, res) => {
     }
 
     await target.deleteOne();
+    logAudit(req.user, "user.delete", "user", userId, { email: target.email });
     res.status(200).json({ success: true, message: "User deleted." });
   } catch (e) {
     console.error("[deleteUser]", e);
@@ -112,6 +116,7 @@ const resetUserPassword = async (req, res) => {
     user.requiresPasswordChange = true;
     await user.save();
 
+    logAudit(req.user, "user.resetPassword", "user", userId, {});
     res.status(200).json({
       success: true,
       message: "Password reset. Share the temporary password with the user.",
