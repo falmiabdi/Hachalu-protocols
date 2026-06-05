@@ -8,7 +8,36 @@ const { emitMessage } = require("../../helpers/socket");
    Resolve the participant set + deterministic key for a context.
    Returns { key, context, refs, participants, title } or null.
 ───────────────────────────────────────────────────────────── */
-async function resolveContext({ context, orderId, subOrderId, jobId }) {
+async function resolveContext({ context, orderId, subOrderId, jobId, sellerId }, requester) {
+  // Buyer ↔ seller direct chat (not tied to an order)
+  if (context === "shop") {
+    if (!sellerId) return null;
+    const buyerId = requester.id;
+    if (buyerId === sellerId.toString()) return null; // can't chat yourself
+    return {
+      key: `shop:${sellerId}:${buyerId}`,
+      context: "shop",
+      refs: { orderRef: null, subOrderRef: null, jobRef: null },
+      participants: [
+        { user: buyerId, role: requester.role },
+        { user: sellerId.toString(), role: "seller" },
+      ],
+      title: "Shop enquiry",
+    };
+  }
+
+  // User ↔ support (admins). One support thread per user; admins join via role.
+  if (context === "support") {
+    const userId = requester.id;
+    return {
+      key: `support:${userId}`,
+      context: "support",
+      refs: { orderRef: null, subOrderRef: null, jobRef: null },
+      participants: [{ user: userId, role: requester.role }],
+      title: `Support · ${requester.userName || "User"}`,
+    };
+  }
+
   if (context === "order") {
     if (!orderId || !subOrderId) return null;
     const order = await Order.findById(orderId);
@@ -61,10 +90,22 @@ function isParticipant(participants, userId) {
   return participants.some((p) => (p.user?._id || p.user)?.toString() === userId);
 }
 
+// Access = a listed participant, OR an admin/superadmin on a support thread.
+function canAccess(conversation, user) {
+  if (isParticipant(conversation.participants, user.id)) return true;
+  if (
+    conversation.context === "support" &&
+    (user.role === "admin" || user.role === "superadmin")
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /* ── Find or create the conversation for a context ───────────── */
 const getOrCreateConversation = async (req, res) => {
   try {
-    const resolved = await resolveContext(req.body);
+    const resolved = await resolveContext(req.body, req.user);
     if (!resolved) {
       return res.status(400).json({ success: false, message: "Invalid chat context." });
     }
@@ -104,9 +145,14 @@ const getOrCreateConversation = async (req, res) => {
 /* ── List the requester's conversations ──────────────────────── */
 const getMyConversations = async (req, res) => {
   try {
-    const conversations = await Conversation.find({
-      "participants.user": req.user.id,
-    })
+    const isAdmin = req.user.role === "admin" || req.user.role === "superadmin";
+    // Admins also see all support threads (Support Inbox); everyone sees
+    // the conversations they participate in.
+    const filter = isAdmin
+      ? { $or: [{ "participants.user": req.user.id }, { context: "support" }] }
+      : { "participants.user": req.user.id };
+
+    const conversations = await Conversation.find(filter)
       .sort({ lastMessageAt: -1 })
       .populate("participants.user", "userName email role");
 
@@ -137,7 +183,7 @@ const getMessages = async (req, res) => {
     if (!conversation) {
       return res.status(404).json({ success: false, message: "Conversation not found." });
     }
-    if (!isParticipant(conversation.participants, req.user.id)) {
+    if (!canAccess(conversation, req.user)) {
       return res.status(403).json({ success: false, message: "Access denied." });
     }
 
@@ -170,8 +216,17 @@ const sendMessage = async (req, res) => {
     if (!conversation) {
       return res.status(404).json({ success: false, message: "Conversation not found." });
     }
-    if (!isParticipant(conversation.participants, req.user.id)) {
+    if (!canAccess(conversation, req.user)) {
       return res.status(403).json({ success: false, message: "Access denied." });
+    }
+
+    // When an admin first replies to a support thread, add them as a
+    // participant so they receive socket pings going forward.
+    if (
+      conversation.context === "support" &&
+      !isParticipant(conversation.participants, req.user.id)
+    ) {
+      conversation.participants.push({ user: req.user.id, role: req.user.role });
     }
 
     const message = await Message.create({

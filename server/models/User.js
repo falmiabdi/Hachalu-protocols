@@ -55,6 +55,9 @@ const UserSchema = new mongoose.Schema(
       default: false,
     },
 
+    /* ── Wishlist (buyer saved products) ───────────────────────── */
+    wishlist: [{ type: mongoose.Schema.Types.ObjectId, ref: "Product" }],
+
     /* ── Seller Profile (role === 'seller') ─────────────────── */
     sellerInfo: {
       businessName: { type: String, trim: true },

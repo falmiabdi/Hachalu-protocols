@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchShopProfile, updateShopProfile } from "@/store/seller/shop-slice";
 import { checkAuth } from "@/store/auth-slice";
-import { Store, Save, Phone, MapPin, Info, Send, MessageCircle, Facebook, Image as ImageIcon, X } from "lucide-react";
+import { Store, Save, Phone, MapPin, Info, Send, MessageCircle, Facebook, Image as ImageIcon, X, UserCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/use-toast";
 import ProductImageUpload from "@/components/admin-view/image-upload";
 import VerifiedBadge from "@/components/common/verified-badge";
+import { categoryHierarchy } from "@/config";
+
+// Top-level shop categories (aligned with product categoryHierarchy)
+const SHOP_CATEGORIES = categoryHierarchy.map((c) => ({
+  id: c.id,
+  label: c.label?.en || c.id,
+}));
 
 function SellerShopProfile() {
   const dispatch = useDispatch();
@@ -22,7 +29,7 @@ function SellerShopProfile() {
   // Form states
   const [shopName, setShopName] = useState("");
   const [description, setDescription] = useState("");
-  const [category, setCategory] = useState("Graduation Suits");
+  const [category, setCategory] = useState(SHOP_CATEGORIES[0]?.id || "graduation_suits");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
 
@@ -47,6 +54,11 @@ function SellerShopProfile() {
   const [bannerUrl, setBannerUrl] = useState("");
   const [bannerLoading, setBannerLoading] = useState(false);
 
+  // Manager (owner) profile photo → stored on User.sellerInfo.profileImage
+  const [photoFile, setPhotoFile] = useState(null);
+  const [photoUrl, setPhotoUrl] = useState("");
+  const [photoLoading, setPhotoLoading] = useState(false);
+
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -58,7 +70,12 @@ function SellerShopProfile() {
     if (shop) {
       setShopName(shop.shopName || "");
       setDescription(shop.description || "");
-      setCategory(shop.category || "Graduation Suits");
+      // Accept stored category if it's a known id; else default to first
+      setCategory(
+        SHOP_CATEGORIES.some((c) => c.id === shop.category)
+          ? shop.category
+          : SHOP_CATEGORIES[0]?.id || "graduation_suits"
+      );
       setPhone(shop.phone || "");
       setEmail(shop.email || "");
       
@@ -76,6 +93,8 @@ function SellerShopProfile() {
 
       setLogoUrl(shop.logo || "");
       setBannerUrl(shop.banner || "");
+      // Manager photo lives on the populated seller (sellerId) doc
+      setPhotoUrl(shop.sellerId?.sellerInfo?.profileImage || "");
     }
   }, [shop]);
 
@@ -98,6 +117,7 @@ function SellerShopProfile() {
         category,
         logo: logoUrl,
         banner: bannerUrl,
+        profileImage: photoUrl,
         phone,
         email,
         location: {
@@ -166,7 +186,7 @@ function SellerShopProfile() {
           </p>
         </div>
         {isPending && (
-          <div className="bg-orange-50 border border-orange-200 text-orange-800 rounded-lg p-3 text-xs max-w-md shadow-sm">
+          <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-lg p-3 text-xs max-w-md shadow-sm">
             <span className="font-bold uppercase tracking-wider block mb-1">⚠️ Shop Setup Required</span>
             Your storefront is currently awaiting admin approval. Complete your banner, logo, description, and location information to speed up the review process. You'll be able to publish products once approved!
           </div>
@@ -192,12 +212,57 @@ function SellerShopProfile() {
         
         {/* LEFT COLUMN: BRANDING AND MEDIA */}
         <div className="lg:col-span-1 space-y-6">
-          
+
+          {/* MANAGER PROFILE PHOTO CARD */}
+          <Card className="border border-slate-100 bg-white rounded-2xl shadow-sm overflow-hidden">
+            <CardHeader className="border-b border-slate-50 bg-slate-50/50 py-4">
+              <CardTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                <UserCircle className="w-5 h-5 text-blue-600" />
+                Manager Profile Photo
+              </CardTitle>
+              <CardDescription className="text-xs">
+                A friendly face builds buyer trust. Shown on your dashboard.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-6">
+              {photoUrl ? (
+                <div className="flex items-center gap-4 p-3 border border-slate-100 rounded-xl bg-slate-50/50">
+                  <img
+                    src={photoUrl}
+                    alt="Manager"
+                    className="w-16 h-16 rounded-full object-cover border-2 border-blue-100 shadow-sm bg-white"
+                  />
+                  <div className="flex-1 text-xs">
+                    <span className="text-emerald-600 font-bold block">✓ Photo set</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPhotoUrl("")}
+                    className="text-red-500 hover:text-red-700 hover:bg-red-50 p-2 rounded-lg transition"
+                    title="Remove photo"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              ) : (
+                <ProductImageUpload
+                  imageFile={photoFile}
+                  setImageFile={setPhotoFile}
+                  imageLoadingState={photoLoading}
+                  setImageLoadingState={setPhotoLoading}
+                  uploadedImageUrl={photoUrl}
+                  setUploadedImageUrl={setPhotoUrl}
+                  isCustomStyling={true}
+                />
+              )}
+            </CardContent>
+          </Card>
+
           {/* LOGO & BANNER CARD */}
           <Card className="border border-gray-100 bg-white rounded-2xl shadow-sm overflow-hidden">
             <CardHeader className="border-b border-gray-50 bg-slate-50/50 py-4">
               <CardTitle className="text-lg font-bold text-[#0f172a] flex items-center gap-2">
-                <ImageIcon className="w-5 h-5 text-orange-500" />
+                <ImageIcon className="w-5 h-5 text-blue-600" />
                 Store Branding Assets
               </CardTitle>
               <CardDescription className="text-xs">
@@ -209,7 +274,7 @@ function SellerShopProfile() {
               {/* LOGO UPLOAD */}
               <div>
                 <Label className="text-xs font-bold uppercase text-gray-500 tracking-wider">
-                  Shop Logo (Square 1:1) <span className="text-orange-500">*</span>
+                  Shop Logo (Square 1:1) <span className="text-blue-600">*</span>
                 </Label>
                 {logoUrl && (
                   <div className="mt-2 flex items-center gap-4 p-3 border border-gray-100 rounded-xl bg-gray-50/50">
@@ -247,7 +312,7 @@ function SellerShopProfile() {
               {/* BANNER UPLOAD */}
               <div className="pt-4 border-t border-gray-100">
                 <Label className="text-xs font-bold uppercase text-gray-500 tracking-wider">
-                  Storefront Banner Image (Wide 16:9) <span className="text-orange-500">*</span>
+                  Storefront Banner Image (Wide 16:9) <span className="text-blue-600">*</span>
                 </Label>
                 {bannerUrl && (
                   <div className="mt-2 p-3 border border-gray-100 rounded-xl bg-gray-50/50">
@@ -289,7 +354,7 @@ function SellerShopProfile() {
           <Card className="border border-gray-100 bg-white rounded-2xl shadow-sm">
             <CardHeader className="border-b border-gray-50 bg-slate-50/50 py-4">
               <CardTitle className="text-lg font-bold text-[#0f172a] flex items-center gap-2">
-                <Store className="w-5 h-5 text-orange-500" />
+                <Store className="w-5 h-5 text-blue-600" />
                 Customer Contact Channels
               </CardTitle>
               <CardDescription className="text-xs">
@@ -345,7 +410,7 @@ function SellerShopProfile() {
           <Card className="border border-gray-100 bg-white rounded-2xl shadow-sm">
             <CardHeader className="border-b border-gray-50 bg-slate-50/50 py-4">
               <CardTitle className="text-lg font-bold text-[#0f172a] flex items-center gap-2">
-                <Info className="w-5 h-5 text-orange-500" />
+                <Info className="w-5 h-5 text-blue-600" />
                 Storefront Profile Details
               </CardTitle>
               <CardDescription className="text-xs">
@@ -356,7 +421,7 @@ function SellerShopProfile() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <Label htmlFor="shopName" className="text-xs font-bold text-gray-600">
-                    Tailoring / Shop Name <span className="text-orange-500">*</span>
+                    Tailoring / Shop Name <span className="text-blue-600">*</span>
                   </Label>
                   <Input 
                     id="shopName" 
@@ -370,19 +435,23 @@ function SellerShopProfile() {
                   <Label htmlFor="category" className="text-xs font-bold text-gray-600">
                     Specialized Catalog
                   </Label>
-                  <Input 
-                    id="category" 
+                  <select
+                    id="category"
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    placeholder="e.g. Graduation & Wedding Wear" 
-                  />
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    {SHOP_CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>{c.label}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <Label htmlFor="phone" className="text-xs font-bold text-gray-600">
-                    Business Phone Number <span className="text-orange-500">*</span>
+                    Business Phone Number <span className="text-blue-600">*</span>
                   </Label>
                   <div className="relative">
                     <Phone className="absolute left-3 top-3 w-4 h-4 text-gray-400" />
@@ -412,7 +481,7 @@ function SellerShopProfile() {
 
               <div className="space-y-1 pt-2">
                 <Label htmlFor="description" className="text-xs font-bold text-gray-600">
-                  Business Description / Suit Specialty <span className="text-orange-500">*</span>
+                  Business Description / Suit Specialty <span className="text-blue-600">*</span>
                 </Label>
                 <Textarea 
                   id="description" 
@@ -430,7 +499,7 @@ function SellerShopProfile() {
           <Card className="border border-gray-100 bg-white rounded-2xl shadow-sm">
             <CardHeader className="border-b border-gray-50 bg-slate-50/50 py-4">
               <CardTitle className="text-lg font-bold text-[#0f172a] flex items-center gap-2">
-                <MapPin className="w-5 h-5 text-orange-500" />
+                <MapPin className="w-5 h-5 text-blue-600" />
                 Physical Shop Location (Ethiopia)
               </CardTitle>
               <CardDescription className="text-xs">
@@ -441,7 +510,7 @@ function SellerShopProfile() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <Label htmlFor="region" className="text-xs font-bold text-gray-600">
-                    Region / State <span className="text-orange-500">*</span>
+                    Region / State <span className="text-blue-600">*</span>
                   </Label>
                   <Input 
                     id="region" 
@@ -453,7 +522,7 @@ function SellerShopProfile() {
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="city" className="text-xs font-bold text-gray-600">
-                    City <span className="text-orange-500">*</span>
+                    City <span className="text-blue-600">*</span>
                   </Label>
                   <Input 
                     id="city" 
@@ -492,7 +561,7 @@ function SellerShopProfile() {
 
               <div className="space-y-1">
                 <Label htmlFor="address" className="text-xs font-bold text-gray-600">
-                  Street Address / Fitting Room Details <span className="text-orange-500">*</span>
+                  Street Address / Fitting Room Details <span className="text-blue-600">*</span>
                 </Label>
                 <Input 
                   id="address" 
@@ -510,7 +579,7 @@ function SellerShopProfile() {
             <Button
               type="submit"
               disabled={isSaving || logoLoading || bannerLoading}
-              className="bg-orange-600 hover:bg-orange-700 text-white font-bold px-8 py-6 rounded-xl flex gap-2 items-center shadow-lg shadow-orange-500/20 transform transition-all active:scale-95 duration-100"
+              className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-8 py-6 rounded-xl flex gap-2 items-center shadow-lg shadow-blue-500/20 transform transition-all active:scale-95 duration-100"
             >
               <Save className="w-5 h-5" />
               <span>{isSaving ? "Publishing Storefront..." : "Publish & Activate Storefront"}</span>

@@ -3,6 +3,8 @@ import accImg from "@/assets/suit (1).png";
 import Address from "@/components/shopping-view/address";
 import ShoppingOrders from "@/components/shopping-view/orders";
 import ChangePassword from "@/components/shopping-view/change-password";
+import WishlistTab from "@/components/shopping-view/wishlist";
+import { ChatPanel } from "@/components/common/chat-panel";
 
 function ShoppingAccount() {
   return (
@@ -18,14 +20,28 @@ function ShoppingAccount() {
           <Tabs defaultValue="orders">
             <TabsList>
               <TabsTrigger value="orders">Orders</TabsTrigger>
+              <TabsTrigger value="wishlist">Wishlist</TabsTrigger>
               <TabsTrigger value="address">Address</TabsTrigger>
+              <TabsTrigger value="support">Support</TabsTrigger>
               <TabsTrigger value="security">Security</TabsTrigger>
             </TabsList>
             <TabsContent value="orders">
               <ShoppingOrders />
             </TabsContent>
+            <TabsContent value="wishlist">
+              <WishlistTab />
+            </TabsContent>
             <TabsContent value="address">
               <Address />
+            </TabsContent>
+            <TabsContent value="support">
+              <div className="max-w-xl py-4">
+                <h3 className="mb-1 text-lg font-bold text-slate-900">Help & Support</h3>
+                <p className="mb-4 text-sm text-slate-500">
+                  Chat with the StarGebeya support team. We typically reply within a few hours.
+                </p>
+                <ChatPanel context={{ context: "support" }} />
+              </div>
             </TabsContent>
             <TabsContent value="security">
               <ChangePassword />

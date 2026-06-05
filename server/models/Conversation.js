@@ -15,7 +15,7 @@ const mongoose = require("mongoose");
 const ConversationSchema = new mongoose.Schema(
   {
     key: { type: String, required: true, unique: true },
-    context: { type: String, enum: ["order", "job"], required: true },
+    context: { type: String, enum: ["order", "job", "shop", "support"], required: true },
 
     orderRef: { type: mongoose.Schema.Types.ObjectId, ref: "Order", default: null },
     subOrderRef: { type: mongoose.Schema.Types.ObjectId, default: null },

@@ -28,7 +28,7 @@ const getShopProfile = async (req, res) => {
     // req.user is set by authMiddleware — seller's userId from JWT
     const shop = await Shop.findOne({ sellerId: req.user.id }).populate(
       "sellerId",
-      "userName email sellerInfo.isVerified"
+      "userName email sellerInfo.isVerified sellerInfo.profileImage"
     );
 
     if (!shop) {
@@ -59,6 +59,7 @@ const updateShopProfile = async (req, res) => {
       category,
       logo,
       banner,
+      profileImage, // manager/owner photo → stored on User.sellerInfo
       phone,
       email,
       location, // { country, region, city, subCity, kebele, address }
@@ -124,6 +125,14 @@ const updateShopProfile = async (req, res) => {
     }
 
     await shop.save();
+
+    // Manager profile photo lives on the User's sellerInfo
+    if (profileImage !== undefined) {
+      await User.findByIdAndUpdate(req.user.id, {
+        $set: { "sellerInfo.profileImage": profileImage },
+      });
+    }
+
     res.status(200).json({
       success: true,
       message: shop.verificationStatus === "submitted" ? "Profile submitted for admin review." : "Shop profile updated.",
@@ -257,6 +266,39 @@ const getSellerDashboard = async (req, res) => {
     const estimatedPendingPayout =
       pendingGross - Math.round((pendingGross * platformFeePercent) / 100);
 
+    /* ── Sales analytics: top products by units sold + revenue ─── */
+    const topProductsAgg = await Order.aggregate([
+      { $unwind: "$subOrders" },
+      { $match: { "subOrders.shopId": { $in: shopIdMatchValues } } },
+      { $unwind: "$subOrders.items" },
+      {
+        $group: {
+          _id: "$subOrders.items.productId",
+          title: { $first: "$subOrders.items.title" },
+          image: { $first: "$subOrders.items.image" },
+          unitsSold: { $sum: "$subOrders.items.quantity" },
+          revenue: {
+            $sum: { $multiply: ["$subOrders.items.price", "$subOrders.items.quantity"] },
+          },
+        },
+      },
+      { $sort: { unitsSold: -1 } },
+      { $limit: 5 },
+    ]);
+
+    const topProducts = topProductsAgg.map((p) => ({
+      productId: p._id,
+      title: p.title,
+      image: p.image,
+      unitsSold: p.unitsSold,
+      revenue: p.revenue,
+    }));
+
+    /* ── Manager (owner) profile photo from User.sellerInfo ────── */
+    const owner = await User.findById(req.user.id).select(
+      "userName sellerInfo.profileImage sellerInfo.isVerified"
+    );
+
     res.status(200).json({
       success: true,
       data: {
@@ -264,11 +306,15 @@ const getSellerDashboard = async (req, res) => {
         shopName: shop.shopName,
         verificationStatus: shop.verificationStatus,
         rating: shop.rating,
+        managerName: owner?.userName,
+        managerPhoto: owner?.sellerInfo?.profileImage || "",
+        isVerified: owner?.sellerInfo?.isVerified || shop.verificationStatus === "verified",
         totalProducts,
         totalOrders: metrics.totalOrders,
         totalRevenue: metrics.totalRevenue,
         orderStatusBreakdown,
         recentOrders: recentOrdersMapped,
+        topProducts,
         paymentSnapshot: {
           platformFeePercent,
           grossRevenue,
@@ -320,6 +366,7 @@ const getSellerOrders = async (req, res) => {
       paymentId: order.paymentId,
       payerId: order.payerId,
       totalAmount: order.totalAmount,
+      platformFeePercent: order.platformFeePercent,
       orderDate: order.orderDate,
       mySubOrder: getSellerSubOrder(order, shop._id),
     }));

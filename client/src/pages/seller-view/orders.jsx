@@ -22,6 +22,8 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/use-toast";
+import { ChatDialog } from "@/components/common/chat-panel";
+import { Phone, StickyNote } from "lucide-react";
 
 const money = (value) =>
   new Intl.NumberFormat("en-US", {
@@ -127,7 +129,7 @@ function SellerOrders() {
         </div>
       ) : !orders || orders.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-lg border border-dashed bg-white p-16 shadow-sm">
-          <div className="mb-4 rounded-full bg-[#f59e0b]/10 p-4 text-[#f59e0b]">
+          <div className="mb-4 rounded-full bg-blue-50 p-4 text-blue-600">
             <ReceiptText className="h-12 w-12" />
           </div>
           <h2 className="text-lg font-bold text-[#0f172a]">No Orders Placed</h2>
@@ -229,14 +231,59 @@ function SellerOrders() {
                 </SheetDescription>
               </SheetHeader>
               <div className="mt-6 space-y-5">
+                {/* Buyer contact + direct chat */}
+                <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-black uppercase text-blue-700">Buyer contact</p>
+                    <ChatDialog
+                      context={{
+                        context: "order",
+                        orderId: getOrderId(selectedOrder),
+                        subOrderId: getSubOrder(selectedOrder)._id,
+                      }}
+                      label="Contact buyer"
+                    />
+                  </div>
+                  <div className="mt-2 grid gap-1.5 text-sm font-semibold text-[#0f172a]">
+                    {selectedOrder.addressInfo?.phone && (
+                      <p className="flex items-center gap-2">
+                        <Phone className="h-4 w-4 text-blue-600" />
+                        {selectedOrder.addressInfo.phone}
+                      </p>
+                    )}
+                    {selectedOrder.addressInfo?.notes && (
+                      <p className="flex items-start gap-2 text-gray-600">
+                        <StickyNote className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                        {selectedOrder.addressInfo.notes}
+                      </p>
+                    )}
+                    {!selectedOrder.addressInfo?.phone && !selectedOrder.addressInfo?.notes && (
+                      <p className="text-gray-500">Use chat to reach the buyer.</p>
+                    )}
+                  </div>
+                </div>
+
                 <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
-                  <p className="text-xs font-black uppercase text-gray-500">Payment</p>
+                  <p className="text-xs font-black uppercase text-gray-500">Payment & payout</p>
                   <div className="mt-2 grid gap-2 text-sm font-semibold text-[#0f172a]">
                     <p>Method: {selectedOrder.paymentMethod || "N/A"}</p>
                     <p>Status: {selectedOrder.paymentStatus || "N/A"}</p>
-                    <p>Payment ID: {selectedOrder.paymentId || "N/A"}</p>
-                    <p>Payer ID: {selectedOrder.payerId || "N/A"}</p>
                     <p>Total paid: {money(selectedOrder.totalAmount)}</p>
+                    {(() => {
+                      const sub = getSubOrder(selectedOrder);
+                      const gross = Number(sub.subTotal || 0);
+                      const feePct = Number(selectedOrder.platformFeePercent || 5);
+                      const commission =
+                        sub.commission != null ? Number(sub.commission) : Math.round((gross * feePct) / 100);
+                      const net = sub.netPayout != null ? Number(sub.netPayout) : gross - commission;
+                      return (
+                        <div className="mt-1 rounded-md bg-white p-3 text-xs">
+                          <div className="flex justify-between"><span className="text-gray-500">Gross</span><span className="font-bold">{money(gross)}</span></div>
+                          <div className="flex justify-between"><span className="text-gray-500">Commission ({feePct}%)</span><span className="font-bold text-amber-700">− {money(commission)}</span></div>
+                          <div className="mt-1 flex justify-between border-t pt-1"><span className="font-bold text-gray-700">Net payout</span><span className="font-black text-blue-700">{money(net)}</span></div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -247,6 +294,7 @@ function SellerOrders() {
                     <span>
                       {selectedOrder.addressInfo?.address || "No address provided"}
                       {selectedOrder.addressInfo?.city ? `, ${selectedOrder.addressInfo.city}` : ""}
+                      {selectedOrder.addressInfo?.pincode ? ` · ${selectedOrder.addressInfo.pincode}` : ""}
                     </span>
                   </p>
                 </div>

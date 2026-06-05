@@ -23,8 +23,20 @@ function SellerPayments() {
   const paymentSummary = useMemo(() => {
     return (orders || []).reduce(
       (summary, order) => {
-        const value = Number(order.mySubOrder?.subTotal || 0);
+        const sub = order.mySubOrder || {};
+        const value = Number(sub.subTotal || 0);
+        // Prefer the commission recorded at payment time; else derive from
+        // the parent order's platformFeePercent (default 5%).
+        const feePct = Number(order.platformFeePercent || 5);
+        const commission =
+          sub.commission != null
+            ? Number(sub.commission)
+            : Math.round((value * feePct) / 100);
+        const net = sub.netPayout != null ? Number(sub.netPayout) : value - commission;
+
         summary.total += value;
+        summary.commission += commission;
+        summary.net += net;
 
         if (order.paymentStatus === "paid") summary.paid += value;
         else summary.pending += value;
@@ -32,7 +44,7 @@ function SellerPayments() {
         if (order.paymentMethod === "cod") summary.cod += value;
         return summary;
       },
-      { total: 0, paid: 0, pending: 0, cod: 0 }
+      { total: 0, commission: 0, net: 0, paid: 0, pending: 0, cod: 0 }
     );
   }, [orders]);
 
@@ -59,28 +71,31 @@ function SellerPayments() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
             {[
               {
-                label: "Total seller value",
+                label: "Gross seller value",
                 value: paymentSummary.total,
                 icon: WalletCards,
                 className: "bg-slate-50 border-slate-200 text-slate-800",
               },
               {
-                label: "Paid online",
+                label: "Platform commission",
+                value: paymentSummary.commission,
+                icon: ReceiptText,
+                className: "bg-amber-50 border-amber-200 text-amber-800",
+                negative: true,
+              },
+              {
+                label: "Net payout",
+                value: paymentSummary.net,
+                icon: DollarSign,
+                className: "bg-blue-50 border-blue-200 text-blue-800",
+              },
+              {
+                label: "Paid / pending",
                 value: paymentSummary.paid,
+                sub: paymentSummary.pending,
                 icon: CreditCard,
                 className: "bg-emerald-50 border-emerald-200 text-emerald-800",
-              },
-              {
-                label: "Payment pending",
-                value: paymentSummary.pending,
-                icon: DollarSign,
-                className: "bg-amber-50 border-amber-200 text-amber-800",
-              },
-              {
-                label: "COD amount",
-                value: paymentSummary.cod,
-                icon: ReceiptText,
-                className: "bg-blue-50 border-blue-200 text-blue-800",
+                split: true,
               },
             ].map((item) => {
               const Icon = item.icon;
@@ -91,7 +106,15 @@ function SellerPayments() {
                     <Icon className="h-5 w-5" />
                   </CardHeader>
                   <CardContent>
-                    <p className="text-2xl font-black">{money(item.value)}</p>
+                    <p className="text-2xl font-black">
+                      {item.negative && item.value > 0 ? "− " : ""}
+                      {money(item.value)}
+                    </p>
+                    {item.split && (
+                      <p className="mt-1 text-[11px] font-bold uppercase opacity-70">
+                        {money(item.sub)} pending
+                      </p>
+                    )}
                   </CardContent>
                 </Card>
               );
@@ -110,7 +133,16 @@ function SellerPayments() {
                   <p className="font-semibold text-gray-500">No payment activity yet.</p>
                 </div>
               ) : (
-                orders.map((order) => (
+                orders.map((order) => {
+                  const sub = order.mySubOrder || {};
+                  const gross = Number(sub.subTotal || 0);
+                  const feePct = Number(order.platformFeePercent || 5);
+                  const commission =
+                    sub.commission != null
+                      ? Number(sub.commission)
+                      : Math.round((gross * feePct) / 100);
+                  const net = sub.netPayout != null ? Number(sub.netPayout) : gross - commission;
+                  return (
                   <div
                     key={order.orderId || order._id}
                     className="flex flex-col gap-3 rounded-lg border border-gray-100 p-4 md:flex-row md:items-center md:justify-between"
@@ -124,14 +156,18 @@ function SellerPayments() {
                         {order.orderDate ? new Date(order.orderDate).toLocaleDateString() : "no date"}
                       </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-4">
                       <Badge variant="outline">{order.paymentStatus || "pending"}</Badge>
-                      <p className="text-lg font-black text-[#0f172a]">
-                        {money(order.mySubOrder?.subTotal)}
-                      </p>
+                      <div className="text-right">
+                        <p className="text-lg font-black text-blue-700">{money(net)}</p>
+                        <p className="text-[11px] font-semibold text-slate-400">
+                          gross {money(gross)} − comm {money(commission)} ({feePct}%)
+                        </p>
+                      </div>
                     </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </CardContent>
           </Card>
