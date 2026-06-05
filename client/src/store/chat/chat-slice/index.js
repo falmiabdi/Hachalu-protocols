@@ -91,6 +91,11 @@ const chatSlice = createSlice({
       state.activeConversation = null;
       state.messages = [];
     },
+    // Set the active conversation directly (e.g. admin clicking a thread in the inbox)
+    setActiveConversation(state, action) {
+      state.activeConversation = action.payload;
+      state.messages = [];
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -121,5 +126,5 @@ const chatSlice = createSlice({
   },
 });
 
-export const { receiveMessage, clearActiveConversation } = chatSlice.actions;
+export const { receiveMessage, clearActiveConversation, setActiveConversation } = chatSlice.actions;
 export default chatSlice.reducer;

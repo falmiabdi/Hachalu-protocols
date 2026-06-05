@@ -8,7 +8,20 @@ const initialState = {
   isLoading: false,
   users: [],
   pendingBadges: [],
+  dashboard: null,
 };
+
+export const fetchAdminDashboard = createAsyncThunk(
+  "/adminUsers/fetchAdminDashboard",
+  async (_, { rejectWithValue }) => {
+    try {
+      const res = await axios.get(`${BASE_URL}/stats`, { withCredentials: true });
+      return res.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
 
 export const fetchAllUsers = createAsyncThunk(
   "/adminUsers/fetchAllUsers",
@@ -131,6 +144,9 @@ const usersSlice = createSlice({
       })
       .addCase(fetchPendingBadges.fulfilled, (state, action) => {
         state.pendingBadges = action.payload.data || [];
+      })
+      .addCase(fetchAdminDashboard.fulfilled, (state, action) => {
+        state.dashboard = action.payload.data;
       });
   },
 });
