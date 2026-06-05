@@ -9,6 +9,8 @@ const {
   changePassword,
   verifyTwoFactor,
   resendOtp,
+  verifyRegistration,
+  resendRegistrationOtp,
   forgotPassword,
   resetPassword,
 } = require("../../controllers/auth/auth-controller");
@@ -38,6 +40,17 @@ router.post("/register", authLimiter, registerUser);
  * Re-issues the email-verification OTP for an unverified account.
  */
 router.post("/resend-otp", authLimiter, resendOtp);
+
+/*
+ * Verify-before-persist registration:
+ *   POST /api/auth/verify-registration      { email, code }
+ *     → validates the OTP for a PENDING registration and creates the
+ *       real User. Does NOT auto-login (client redirects to /login).
+ *   POST /api/auth/resend-registration-otp  { email }
+ *     → re-issues the code for a pending registration.
+ */
+router.post("/verify-registration", authLimiter, verifyRegistration);
+router.post("/resend-registration-otp", authLimiter, resendRegistrationOtp);
 
 /*
  * Password reset (OTP-based)

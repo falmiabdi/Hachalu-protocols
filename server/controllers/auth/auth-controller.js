@@ -2,6 +2,7 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const User = require("../../models/User");
+const PendingUser = require("../../models/PendingUser");
 const Shop = require("../../models/Shop");
 const { sendEmail } = require("../../helpers/email");
 const { getFrontendUrl } = require("../../config/app-urls");
@@ -28,32 +29,28 @@ const JWT_SECRET = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "60m";
 
 /* ─────────────────────────────────────────────────────────────
-   OTP HELPER
-   Generates a 6-digit code, stores its bcrypt hash + 10-min expiry
-   on the user, and emails it. In non-production, the code is also
-   logged so developers can complete the flow without live SMTP.
+   OTP HELPERS
+   createOtp()      → { code, hash, expires } (plain code + bcrypt hash + 10-min expiry)
+   emailOtpCode()   → sends the code email; resolves true only if the
+                      mailer accepted the message (false on failure).
+   issueEmailOtp()  → login-gate helper: stamps the OTP onto an existing
+                      User document and emails it (unchanged behavior).
 ───────────────────────────────────────────────────────────── */
-const issueEmailOtp = async (user, purpose = "verify your email") => {
-  console.log(`[OTP:issue] → start | email=${user.email} | purpose="${purpose}"`);
+const createOtp = async () => {
   const code = String(Math.floor(100000 + Math.random() * 900000));
-  user.twoFactorCode = await bcrypt.hash(code, 10);
-  user.twoFactorExpires = new Date(Date.now() + 10 * 60 * 1000);
-  await user.save();
-  console.log(
-    `[OTP:issue] code hashed & saved | email=${user.email} | expires=${user.twoFactorExpires.toISOString()}`
-  );
+  const hash = await bcrypt.hash(code, 10);
+  const expires = new Date(Date.now() + 10 * 60 * 1000);
+  return { code, hash, expires };
+};
 
+const emailOtpCode = async (email, code, purpose = "verify your email") => {
   if (process.env.NODE_ENV !== "production") {
-    console.log(`[OTP:issue] DEV code for ${user.email} → ${code} (${purpose})`);
+    console.log(`[OTP:issue] DEV code for ${email} → ${code} (${purpose})`);
   }
-
-  // Returns true only if the SMTP server accepted the message. Callers can
-  // inspect this; today they still respond 200 so the bug "reports success
-  // despite email failure" is visible right here in the logs.
   try {
-    console.log(`[OTP:issue] handing off to mailer service for ${user.email}…`);
+    console.log(`[OTP:issue] handing off to mailer service for ${email}…`);
     await sendEmail(
-      user.email,
+      email,
       "Your StarGebeya verification code",
       `<div style="font-family:Arial,sans-serif">
          <h2>StarGebeya verification</h2>
@@ -63,15 +60,24 @@ const issueEmailOtp = async (user, purpose = "verify your email") => {
        </div>`,
       `Your StarGebeya verification code is ${code} (valid 10 minutes).`
     );
-    console.log(`[OTP:issue] ✓ mailer reported success for ${user.email}`);
+    console.log(`[OTP:issue] ✓ mailer reported success for ${email}`);
     return true;
   } catch (mailErr) {
-    console.error(
-      `[OTP:issue] ✗ mailer threw for ${user.email}: ${mailErr.message} — ` +
-        `the API response will STILL say "registration successful" even though no code was emailed.`
-    );
+    console.error(`[OTP:issue] ✗ mailer threw for ${email}: ${mailErr.message}`);
     return false;
   }
+};
+
+const issueEmailOtp = async (user, purpose = "verify your email") => {
+  console.log(`[OTP:issue] → start | email=${user.email} | purpose="${purpose}"`);
+  const { code, hash, expires } = await createOtp();
+  user.twoFactorCode = hash;
+  user.twoFactorExpires = expires;
+  await user.save();
+  console.log(
+    `[OTP:issue] code hashed & saved | email=${user.email} | expires=${expires.toISOString()}`
+  );
+  return emailOtpCode(user.email, code, purpose);
 };
 
 /* ─────────────────────────────────────────────────────────────
@@ -241,39 +247,49 @@ const registerUser = async (req, res) => {
           }
         : undefined;
 
-    /* ── 6. Create the User document ──────────────────────────── */
-    const newUser = new User({
-      userName: trimmedUserName,
-      email: normalizedEmail,
-      password: hashPassword,
-      role,
-      language,
-      requiresPasswordChange: false,
-      emailVerified: false,
-      ...(deliveryInfo && { deliveryInfo }),
-    });
+    /* ── 6. Stage a PENDING registration (no real User yet) ────────
+       The account is NOT created until the OTP is verified. We hold the
+       hashed password + details in `pendingusers` (TTL-expiring) and
+       email a code. This keeps the `users` collection free of abandoned
+       or unverified signups. A re-submit for the same email upserts. */
+    const { code, hash, expires } = await createOtp();
 
-    await newUser.save();
-    console.log(`[registerUser] user created | id=${newUser._id} | email=${newUser.email} | role=${role}`);
+    await PendingUser.findOneAndUpdate(
+      { email: normalizedEmail },
+      {
+        userName: trimmedUserName,
+        email: normalizedEmail,
+        password: hashPassword,
+        role,
+        language,
+        ...(deliveryInfo && { deliveryInfo }),
+        twoFactorCode: hash,
+        twoFactorExpires: expires,
+        expiresAt: new Date(Date.now() + 15 * 60 * 1000), // TTL cleanup
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+    console.log(`[registerUser] pending registration staged | email=${normalizedEmail} | role=${role}`);
 
-    /* ── 7. Issue an email OTP — account is inactive until verified ─ */
-    const otpEmailed = await issueEmailOtp(
-      newUser,
+    /* ── 7. Email the verification code ───────────────────────── */
+    const otpEmailed = await emailOtpCode(
+      normalizedEmail,
+      code,
       "verify your email and activate your account"
     );
     console.log(
-      `[registerUser] OTP issuance returned otpEmailed=${otpEmailed} for ${newUser.email} — ` +
-        `responding 201 with verificationRequired=true regardless (client should redirect to OTP page).`
+      `[registerUser] OTP emailed=${otpEmailed} for ${normalizedEmail} — ` +
+        `no User created yet; client should switch to the OTP verification screen.`
     );
 
     return res.status(201).json({
       success: true,
       verificationRequired: true,
-      email: newUser.email,
+      email: normalizedEmail,
       // Expose whether the code actually went out so the client can warn the
       // user instead of waiting for an email that never arrives.
       emailSent: otpEmailed,
-      message: "Registration successful. Enter the code we emailed to verify your account.",
+      message: "Almost there — enter the code we emailed to create your account.",
       role,
     });
   } catch (e) {
@@ -470,6 +486,134 @@ const resendOtp = async (req, res) => {
     });
   } catch (e) {
     console.error("[resendOtp]", e);
+    res.status(500).json({ success: false, message: "Could not resend code." });
+  }
+};
+
+/* ─────────────────────────────────────────────────────────────
+   VERIFY REGISTRATION OTP  (verify-before-persist)
+   Confirms the code for a PENDING registration, then creates the
+   real User. Does NOT auto-login — the client redirects to /login.
+   Body: { email, code }
+───────────────────────────────────────────────────────────── */
+const verifyRegistration = async (req, res) => {
+  try {
+    if (!ensureDbConnected(res)) return;
+
+    const { email, code } = req.body;
+    const normalizedEmail = normalizeEmail(email);
+    if (!normalizedEmail || !code) {
+      return res.status(400).json({ success: false, message: "Email and code are required." });
+    }
+
+    const pending = await PendingUser.findOne({ email: normalizedEmail });
+    if (!pending) {
+      return res.status(400).json({
+        success: false,
+        message: "No pending registration found. Please register again.",
+      });
+    }
+
+    /* ── Expiry ───────────────────────────────────────────────── */
+    if (pending.twoFactorExpires.getTime() < Date.now()) {
+      await PendingUser.deleteOne({ _id: pending._id });
+      return res.status(400).json({
+        success: false,
+        message: "Code expired. Please register again.",
+      });
+    }
+
+    /* ── Code match ───────────────────────────────────────────── */
+    const matches = await bcrypt.compare(String(code), pending.twoFactorCode);
+    if (!matches) {
+      return res.status(401).json({ success: false, message: "Incorrect verification code." });
+    }
+
+    /* ── Race guard: someone may have taken the email/username ──── */
+    const emailTaken = await User.findOne({ email: normalizedEmail });
+    if (emailTaken) {
+      await PendingUser.deleteOne({ _id: pending._id });
+      return res.status(409).json({
+        success: false,
+        message: "An account with this email already exists. Please log in.",
+      });
+    }
+    const usernameTaken = await User.findOne({ userName: pending.userName });
+    if (usernameTaken) {
+      await PendingUser.deleteOne({ _id: pending._id });
+      return res.status(409).json({
+        success: false,
+        message: "This username is already taken. Please register again with another.",
+      });
+    }
+
+    /* ── Create the real (verified) User ──────────────────────────
+       password is ALREADY bcrypt-hashed in the pending doc; copy it
+       verbatim — the User model has no pre-save hashing hook. */
+    const newUser = new User({
+      userName: pending.userName,
+      email: pending.email,
+      password: pending.password,
+      role: pending.role,
+      language: pending.language,
+      requiresPasswordChange: false,
+      emailVerified: true,
+      ...(pending.deliveryInfo &&
+        pending.role === "delivery_agent" && { deliveryInfo: pending.deliveryInfo }),
+    });
+    await newUser.save();
+    await PendingUser.deleteOne({ _id: pending._id });
+
+    console.log(
+      `[verifyRegistration] account created after verification | id=${newUser._id} | ` +
+        `email=${newUser.email} | role=${newUser.role}`
+    );
+
+    // Intentionally NO auth cookie — the user proceeds to the login page.
+    return res.status(201).json({
+      success: true,
+      message: "Your account has been created. Please log in.",
+      redirectTo: "/auth/login",
+    });
+  } catch (e) {
+    console.error("[verifyRegistration]", e);
+    if (e.code === 11000) {
+      const field = Object.keys(e.keyPattern || {})[0] || "field";
+      return res.status(409).json({
+        success: false,
+        message:
+          field === "email"
+            ? "An account with this email already exists. Please log in."
+            : "This username is already taken. Please register again.",
+      });
+    }
+    res.status(500).json({ success: false, message: "Verification failed. Please try again." });
+  }
+};
+
+/* ─────────────────────────────────────────────────────────────
+   RESEND REGISTRATION OTP
+   Re-issues the code for a PENDING registration (pre-persist).
+   Body: { email }. Always 200 to avoid enumeration.
+───────────────────────────────────────────────────────────── */
+const resendRegistrationOtp = async (req, res) => {
+  try {
+    const normalizedEmail = normalizeEmail(req.body.email);
+    const pending = await PendingUser.findOne({ email: normalizedEmail });
+    if (pending) {
+      const { code, hash, expires } = await createOtp();
+      pending.twoFactorCode = hash;
+      pending.twoFactorExpires = expires;
+      pending.expiresAt = new Date(Date.now() + 15 * 60 * 1000); // refresh TTL window
+      await pending.save();
+      await emailOtpCode(normalizedEmail, code, "verify your email and activate your account");
+    }
+    return res.status(200).json({
+      success: true,
+      message: "If a registration is pending, a new code has been sent.",
+    });
+  } catch (e) {
+    console.error("[resendRegistrationOtp]", e);
     res.status(500).json({ success: false, message: "Could not resend code." });
   }
 };
@@ -850,6 +994,8 @@ module.exports = {
   changePassword,
   verifyTwoFactor,
   resendOtp,
+  verifyRegistration,
+  resendRegistrationOtp,
   forgotPassword,
   resetPassword,
   JWT_SECRET,

@@ -6,7 +6,11 @@ import {
   sellerRegistrationFormControls,
   deliveryAgentRegistrationFormControls,
 } from "@/config";
-import { registerUser } from "@/store/auth-slice";
+import {
+  registerUser,
+  verifyRegistration,
+  resendRegistrationOtp,
+} from "@/store/auth-slice";
 import { useState } from "react";
 import { useDispatch } from "react-redux";
 import { Link, useNavigate } from "react-router-dom";
@@ -153,9 +157,14 @@ function AuthRegister() {
     return (
       <OtpVerify
         email={verifyStep.email}
+        verifyAction={verifyRegistration}
+        resendAction={resendRegistrationOtp}
+        successTitle="Account created — please log in."
         onBack={() => setVerifyStep({ active: false, email: "" })}
         onVerified={() => {
-          // Verified accounts are signed in automatically; CheckAuth redirects.
+          // Verify-before-persist: the account is now created but NOT logged
+          // in. Send the user to the login page to sign in.
+          navigate("/auth/login");
         }}
       />
     );

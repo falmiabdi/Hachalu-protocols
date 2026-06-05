@@ -4,7 +4,11 @@ import { API_BASE_URL, getApiErrorMessage } from "@/lib/api";
 
 const initialState = {
   isAuthenticated: false,
-  isLoading: true,
+  // Gates the one-time startup auth check (full-screen skeleton in App).
+  // Kept separate from `isLoading` so action thunks (register/login) don't
+  // unmount the whole app mid-flow and throw away local component state.
+  authChecking: true,
+  isLoading: false,
   user: null,
 };
 
@@ -97,6 +101,48 @@ export const resendOtp = createAsyncThunk(
     try {
       const response = await axios.post(
         `${API_BASE_URL}/api/auth/resend-otp`,
+        { email },
+        { withCredentials: true }
+      );
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data || { success: false, message: getApiErrorMessage(error, "Could not resend code.") }
+      );
+    }
+  }
+);
+
+// Verify-before-persist registration: confirms the OTP for a pending
+// registration and creates the account. Does NOT log the user in —
+// the component navigates to the login page on success.
+export const verifyRegistration = createAsyncThunk(
+  "/auth/verifyRegistration",
+  async ({ email, code }, { rejectWithValue }) => {
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/api/auth/verify-registration`,
+        { email, code },
+        { withCredentials: true }
+      );
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data || {
+          success: false,
+          message: getApiErrorMessage(error, "Verification failed."),
+        }
+      );
+    }
+  }
+);
+
+export const resendRegistrationOtp = createAsyncThunk(
+  "/auth/resendRegistrationOtp",
+  async ({ email }, { rejectWithValue }) => {
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/api/auth/resend-registration-otp`,
         { email },
         { withCredentials: true }
       );
@@ -230,15 +276,15 @@ const authSlice = createSlice({
         }
       })
       .addCase(checkAuth.pending, (state) => {
-        state.isLoading = true;
+        state.authChecking = true;
       })
       .addCase(checkAuth.fulfilled, (state, action) => {
-        state.isLoading = false;
+        state.authChecking = false;
         state.user = action.payload.success ? action.payload.user : null;
         state.isAuthenticated = action.payload.success;
       })
       .addCase(checkAuth.rejected, (state) => {
-        state.isLoading = false;
+        state.authChecking = false;
         state.user = null;
         state.isAuthenticated = false;
       })

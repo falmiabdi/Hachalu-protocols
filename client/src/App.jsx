@@ -57,7 +57,7 @@ const DeliveryProfile = lazy(() => import("./pages/delivery-view/profile"));
 
 
 function App() {
-  const { user, isAuthenticated, isLoading } = useSelector(
+  const { user, isAuthenticated, authChecking } = useSelector(
     (state) => state.auth
   );
   const dispatch = useDispatch();
@@ -66,9 +66,12 @@ function App() {
     dispatch(checkAuth());
   }, [dispatch]);
 
-  if (isLoading) return <Skeleton className="w-[800px] bg-black h-[600px]" />;
+  // Only the one-time startup auth check blanks the app. Action thunks
+  // (register/login) must NOT unmount the route tree, or local state such
+  // as the registration→OTP step gets discarded mid-flow.
+  if (authChecking) return <Skeleton className="w-[800px] bg-black h-[600px]" />;
 
-  console.log(isLoading, user);
+  console.log(authChecking, user);
 
   return (
     <div className="flex flex-col overflow-hidden bg-white">

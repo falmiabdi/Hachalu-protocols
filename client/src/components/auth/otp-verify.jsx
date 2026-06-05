@@ -10,11 +10,22 @@ import { Loader2, MailCheck } from "lucide-react";
 /**
  * Email-OTP verification step. Shared by login and registration.
  * Props:
- *   email     – address the code was sent to
- *   onBack    – return to the previous step
+ *   email        – address the code was sent to
+ *   onBack       – return to the previous step
  *   onVerified(payload) – optional; called after a successful verify
+ *   verifyAction – thunk dispatched to verify the code
+ *                  (default: verifyTwoFactor, the login/2FA flow)
+ *   resendAction – thunk dispatched to resend the code (default: resendOtp)
+ *   successTitle – toast shown on success (parent controls what happens next)
  */
-export default function OtpVerify({ email, onBack, onVerified }) {
+export default function OtpVerify({
+  email,
+  onBack,
+  onVerified,
+  verifyAction = verifyTwoFactor,
+  resendAction = resendOtp,
+  successTitle = "Email verified — welcome to StarGebeya!",
+}) {
   const dispatch = useDispatch();
   const { toast } = useToast();
   const [code, setCode] = useState("");
@@ -30,10 +41,10 @@ export default function OtpVerify({ email, onBack, onVerified }) {
   const handleVerify = (e) => {
     e.preventDefault();
     setVerifying(true);
-    dispatch(verifyTwoFactor({ email, code }))
+    dispatch(verifyAction({ email, code }))
       .then((result) => {
-        if (verifyTwoFactor.fulfilled.match(result) && result.payload?.success) {
-          toast({ title: "Email verified — welcome to StarGebeya!" });
+        if (verifyAction.fulfilled.match(result) && result.payload?.success) {
+          toast({ title: result.payload?.message || successTitle });
           onVerified?.(result.payload);
         } else {
           toast({
@@ -47,7 +58,7 @@ export default function OtpVerify({ email, onBack, onVerified }) {
 
   const handleResend = () => {
     if (cooldown > 0) return;
-    dispatch(resendOtp({ email })).then(() => {
+    dispatch(resendAction({ email })).then(() => {
       toast({ title: "A new code has been sent." });
       setCooldown(60);
     });
