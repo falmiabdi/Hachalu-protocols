@@ -64,6 +64,8 @@ const updateShopProfile = async (req, res) => {
       email,
       location, // { country, region, city, subCity, kebele, address }
       socialLinks, // { telegram, whatsapp, facebook }
+      commercialLicense,
+      tinNumber,
     } = req.body;
 
     // Find the seller's own shop
@@ -103,6 +105,8 @@ const updateShopProfile = async (req, res) => {
     if (socialLinks) {
       shop.socialLinks = { ...shop.socialLinks.toObject?.() ?? shop.socialLinks, ...socialLinks };
     }
+    if (commercialLicense !== undefined) shop.commercialLicense = commercialLicense;
+    if (tinNumber !== undefined) shop.tinNumber = tinNumber;
 
     // Auto-activate shop status once essential profile info is completely populated
     // Logo and banner are now optional for activation
@@ -133,9 +137,16 @@ const updateShopProfile = async (req, res) => {
       });
     }
 
+    const responseMessage =
+      shop.verificationStatus === "submitted"
+        ? "Profile submitted for admin review."
+        : shop.verificationStatus === "verified"
+          ? "Shop profile updated. Your verified status is preserved."
+          : "Shop profile updated.";
+
     res.status(200).json({
       success: true,
-      message: shop.verificationStatus === "submitted" ? "Profile submitted for admin review." : "Shop profile updated.",
+      message: responseMessage,
       data: shop,
     });
   } catch (e) {

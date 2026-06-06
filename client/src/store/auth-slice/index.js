@@ -260,6 +260,30 @@ export const checkAuth = createAsyncThunk(
   }
 );
 
+/* refreshUser — same network call as checkAuth, but does NOT touch
+   `authChecking`. Use this when an already-authenticated page wants to
+   pull a fresh user payload (e.g. to pick up a new verificationStatus
+   after admin verification) without unmounting the route tree. */
+export const refreshUser = createAsyncThunk(
+  "/auth/refreshUser",
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await axios.get(`${API_BASE_URL}/api/auth/check-auth`, {
+        withCredentials: true,
+        headers: {
+          "Cache-Control":
+            "no-store, no-cache, must-revalidate, proxy-revalidate",
+        },
+      });
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data || { success: false, message: "Not authenticated." }
+      );
+    }
+  }
+);
+
 const authSlice = createSlice({
   name: "auth",
   initialState,
@@ -318,6 +342,14 @@ const authSlice = createSlice({
         state.authChecking = false;
         state.user = null;
         state.isAuthenticated = false;
+      })
+      /* refreshUser — quietly updates the cached user payload without
+         flipping authChecking, so the app shell stays mounted. */
+      .addCase(refreshUser.fulfilled, (state, action) => {
+        if (action.payload?.success && action.payload?.user) {
+          state.user = action.payload.user;
+          state.isAuthenticated = true;
+        }
       })
       .addCase(logoutUser.fulfilled, (state) => {
         state.isLoading = false;

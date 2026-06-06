@@ -49,6 +49,21 @@ const ShopSchema = new mongoose.Schema(
       whatsapp: { type: String, trim: true },
       facebook: { type: String, trim: true },
     },
+    /* Government-issued commercial / trade license number. Free-form
+       string — different regions issue different formats (e.g. Ethiopian
+       TIN/TRN). Optional today; required at admin verification time. */
+    commercialLicense: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    /* Tax Identification Number (TIN). Separate from the commercial
+       license because Ethiopian sellers register both with MOT. */
+    tinNumber: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     status: {
       type: String,
       enum: ["active", "suspended", "inactive"],

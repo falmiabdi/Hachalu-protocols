@@ -1,10 +1,32 @@
 import React, { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchShopProfile, updateShopProfile } from "@/store/seller/shop-slice";
-import { checkAuth } from "@/store/auth-slice";
-import { Store, Save, Phone, MapPin, Info, Send, MessageCircle, Facebook, Image as ImageIcon, X, UserCircle } from "lucide-react";
+import { refreshUser } from "@/store/auth-slice";
+import {
+  Store,
+  Save,
+  Phone,
+  MapPin,
+  Info,
+  Send,
+  MessageCircle,
+  Facebook,
+  Image as ImageIcon,
+  X,
+  UserCircle,
+  FileBadge,
+  CheckCircle2,
+  Loader2,
+  Pencil,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -14,38 +36,155 @@ import ProductImageUpload from "@/components/admin-view/image-upload";
 import VerifiedBadge from "@/components/common/verified-badge";
 import { categoryHierarchy } from "@/config";
 
-// Top-level shop categories (aligned with product categoryHierarchy)
 const SHOP_CATEGORIES = categoryHierarchy.map((c) => ({
   id: c.id,
   label: c.label?.en || c.id,
 }));
 
+/* ─────────────────────────────────────────────────────────────
+   Reusable field label with strong contrast.
+   The previous design used text-gray-400/500, which fails WCAG
+   AA at small font sizes. slate-800 lifts contrast above 7:1
+   while keeping the visual hierarchy.
+───────────────────────────────────────────────────────────── */
+function FieldLabel({ htmlFor, children, required }) {
+  return (
+    <Label
+      htmlFor={htmlFor}
+      className="text-sm font-semibold text-slate-800"
+    >
+      {children}
+      {required ? <span className="ml-1 text-rose-600">*</span> : null}
+    </Label>
+  );
+}
+
+function SectionCard({ icon: Icon, title, description, children }) {
+  return (
+    <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <CardHeader className="border-b border-slate-200 bg-slate-50 py-4">
+        <CardTitle className="flex items-center gap-2 text-lg font-bold text-slate-900">
+          {Icon ? <Icon className="h-5 w-5 text-indigo-600" /> : null}
+          {title}
+        </CardTitle>
+        {description ? (
+          <CardDescription className="text-sm font-medium text-slate-600">
+            {description}
+          </CardDescription>
+        ) : null}
+      </CardHeader>
+      <CardContent className="space-y-5 p-6">{children}</CardContent>
+    </Card>
+  );
+}
+
+function StatusBanner({ status, rejectionReason, justSaved }) {
+  if (justSaved) {
+    return (
+      <div className="flex items-start gap-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4 shadow-sm">
+        <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+        <div className="text-sm text-emerald-900">
+          <p className="font-bold">Submitted for admin review</p>
+          <p className="mt-1 font-medium text-emerald-800">
+            Your shop profile was saved. The admin team has been notified and
+            will review your details shortly. You'll be able to publish products
+            once your shop is verified.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === "verified") {
+    return (
+      <div className="flex items-start gap-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4 shadow-sm">
+        <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+        <div className="text-sm text-emerald-900">
+          <p className="font-bold">Shop verified</p>
+          <p className="mt-1 font-medium text-emerald-800">
+            You can now add products and start selling on StarGebeya.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === "submitted") {
+    return (
+      <div className="flex items-start gap-3 rounded-xl border border-sky-300 bg-sky-50 p-4 shadow-sm">
+        <Loader2 className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-sky-600" />
+        <div className="text-sm text-sky-900">
+          <p className="font-bold">Awaiting admin review</p>
+          <p className="mt-1 font-medium text-sky-800">
+            Your profile is in the admin queue. You can keep editing details
+            below — every update re-submits the profile for review.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === "rejected") {
+    return (
+      <div className="flex items-start gap-3 rounded-xl border border-rose-300 bg-rose-50 p-4 shadow-sm">
+        <X className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+        <div className="text-sm text-rose-900">
+          <p className="font-bold">Shop application rejected</p>
+          {rejectionReason ? (
+            <p className="mt-1 font-medium text-rose-800">
+              <span className="font-semibold">Reason: </span>
+              {rejectionReason}
+            </p>
+          ) : null}
+          <p className="mt-1 font-medium text-rose-800">
+            Update the details below and click <em>Update &amp; Resubmit</em> to
+            try again.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-sm">
+      <Pencil className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+      <div className="text-sm text-amber-900">
+        <p className="font-bold">Complete your shop profile</p>
+        <p className="mt-1 font-medium text-amber-800">
+          Fill in all required (<span className="text-rose-600">*</span>) fields
+          and click <em>Submit for Admin Review</em>. You'll be able to publish
+          products once approved.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function SellerShopProfile() {
   const dispatch = useDispatch();
   const { toast } = useToast();
   const { shop, isLoading } = useSelector((state) => state.sellerShop);
-  const { user } = useSelector((state) => state.auth);
 
-  // Form states
   const [shopName, setShopName] = useState("");
   const [description, setDescription] = useState("");
-  const [category, setCategory] = useState(SHOP_CATEGORIES[0]?.id || "graduation_suits");
+  const [category, setCategory] = useState(
+    SHOP_CATEGORIES[0]?.id || "graduation_suits"
+  );
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [commercialLicense, setCommercialLicense] = useState("");
+  const [tinNumber, setTinNumber] = useState("");
 
-  // Location states
   const [region, setRegion] = useState("");
   const [city, setCity] = useState("");
   const [subCity, setSubCity] = useState("");
   const [kebele, setKebele] = useState("");
   const [address, setAddress] = useState("");
 
-  // Social link states
   const [telegram, setTelegram] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [facebook, setFacebook] = useState("");
 
-  // Upload states
   const [logoFile, setLogoFile] = useState(null);
   const [logoUrl, setLogoUrl] = useState("");
   const [logoLoading, setLogoLoading] = useState(false);
@@ -54,23 +193,23 @@ function SellerShopProfile() {
   const [bannerUrl, setBannerUrl] = useState("");
   const [bannerLoading, setBannerLoading] = useState(false);
 
-  // Manager (owner) profile photo → stored on User.sellerInfo.profileImage
   const [photoFile, setPhotoFile] = useState(null);
   const [photoUrl, setPhotoUrl] = useState("");
   const [photoLoading, setPhotoLoading] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
+  /* Drives the success banner shown after a save lands. Auto-hides on
+     the next edit so it never lies about the current draft state. */
+  const [justSaved, setJustSaved] = useState(false);
 
   useEffect(() => {
     dispatch(fetchShopProfile());
   }, [dispatch]);
 
-  // Load shop data into form states
   useEffect(() => {
     if (shop) {
       setShopName(shop.shopName || "");
       setDescription(shop.description || "");
-      // Accept stored category if it's a known id; else default to first
       setCategory(
         SHOP_CATEGORIES.some((c) => c.id === shop.category)
           ? shop.category
@@ -78,7 +217,9 @@ function SellerShopProfile() {
       );
       setPhone(shop.phone || "");
       setEmail(shop.email || "");
-      
+      setCommercialLicense(shop.commercialLicense || "");
+      setTinNumber(shop.tinNumber || "");
+
       const loc = shop.location || {};
       setRegion(loc.region || "");
       setCity(loc.city || "");
@@ -93,17 +234,23 @@ function SellerShopProfile() {
 
       setLogoUrl(shop.logo || "");
       setBannerUrl(shop.banner || "");
-      // Manager photo lives on the populated seller (sellerId) doc
       setPhotoUrl(shop.sellerId?.sellerInfo?.profileImage || "");
     }
   }, [shop]);
+
+  /* Any edit invalidates the green "saved" banner — otherwise the
+     state in the UI no longer matches what's on the server. */
+  const markDirty = () => {
+    if (justSaved) setJustSaved(false);
+  };
 
   const handleSave = async (e) => {
     e.preventDefault();
     if (!shopName || !phone || !description || !region || !city || !address) {
       toast({
-        title: "Missing Required Fields",
-        description: "Please fill out Shop Name, Phone, Description, Region, City, and Address to publish your shop profile.",
+        title: "Missing required fields",
+        description:
+          "Shop name, phone, description, region, city and street address are required to submit your profile.",
         variant: "destructive",
       });
       return;
@@ -120,35 +267,32 @@ function SellerShopProfile() {
         profileImage: photoUrl,
         phone,
         email,
-        location: {
-          region,
-          city,
-          subCity,
-          kebele,
-          address,
-        },
-        socialLinks: {
-          telegram,
-          whatsapp,
-          facebook,
-        },
+        commercialLicense,
+        tinNumber,
+        location: { region, city, subCity, kebele, address },
+        socialLinks: { telegram, whatsapp, facebook },
       };
 
       const result = await dispatch(updateShopProfile(payload)).unwrap();
       if (result?.success) {
         toast({
-          title: "Storefront Published!",
-          description: "Your shop profile was successfully updated and is now active.",
+          title:
+            result.data?.verificationStatus === "verified"
+              ? "Shop profile updated"
+              : "Submitted for admin review",
+          description:
+            result.message ||
+            "Your shop profile was saved and sent to the admin team.",
         });
-        
-        // Refresh shop profile and user auth check so that status changes from pending -> active instantly on frontend
+        setJustSaved(true);
         dispatch(fetchShopProfile());
-        dispatch(checkAuth());
+        dispatch(refreshUser());
       }
     } catch (err) {
       toast({
-        title: "Update Failed",
-        description: err?.message || "Something went wrong while saving your shop profile.",
+        title: "Update failed",
+        description:
+          err?.message || "Something went wrong while saving your shop profile.",
         variant: "destructive",
       });
     } finally {
@@ -159,434 +303,457 @@ function SellerShopProfile() {
   if (isLoading) {
     return (
       <div className="space-y-6 p-6">
-        <Skeleton className="h-12 w-1/3 bg-gray-100" />
-        <Skeleton className="h-64 w-full bg-gray-100 rounded-2xl" />
+        <Skeleton className="h-12 w-1/3 bg-slate-100" />
+        <Skeleton className="h-64 w-full rounded-2xl bg-slate-100" />
         <div className="grid grid-cols-2 gap-6">
-          <Skeleton className="h-80 bg-gray-100 rounded-xl" />
-          <Skeleton className="h-80 bg-gray-100 rounded-xl" />
+          <Skeleton className="h-80 rounded-xl bg-slate-100" />
+          <Skeleton className="h-80 rounded-xl bg-slate-100" />
         </div>
       </div>
     );
   }
 
-  const isPending = shop?.verificationStatus === "pending" || shop?.status === "pending";
+  const verificationStatus = shop?.verificationStatus || "pending";
+  const isExistingShop = !!shop?.shopName;
+  const submitLabel = (() => {
+    if (isSaving) return "Saving…";
+    if (verificationStatus === "verified") return "Update Profile";
+    if (verificationStatus === "rejected") return "Update & Resubmit";
+    if (verificationStatus === "submitted") return "Update & Resubmit";
+    if (isExistingShop) return "Update & Submit for Review";
+    return "Submit for Admin Review";
+  })();
 
   return (
-    <div className="space-y-6 animate-fade-in p-6">
-      <div className="pb-4 border-b border-gray-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+    <div className="animate-fade-in space-y-6 p-6">
+      <div className="flex flex-col gap-4 border-b border-slate-200 pb-4 md:flex-row md:items-center md:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-3xl font-extrabold text-[#0f172a] tracking-tight">
-              Shop Settings & Branding
+            <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">
+              Shop Profile &amp; Verification
             </h1>
-            {shop?.verificationStatus === "verified" && <VerifiedBadge size="md" />}
+            {verificationStatus === "verified" ? <VerifiedBadge size="md" /> : null}
           </div>
-          <p className="text-gray-400 font-semibold text-xs mt-1">
-            Configure your professional public storefront banner, contact details, and location.
+          <p className="mt-1 text-sm font-medium text-slate-600">
+            Fill in your storefront details below. Submitting sends the profile
+            to the admin team for verification.
           </p>
         </div>
-        {isPending && (
-          <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-lg p-3 text-xs max-w-md shadow-sm">
-            <span className="font-bold uppercase tracking-wider block mb-1">⚠️ Shop Setup Required</span>
-            Your storefront is currently awaiting admin approval. Complete your banner, logo, description, and location information to speed up the review process. You'll be able to publish products once approved!
-          </div>
-        )}
-        {shop?.verificationStatus === "rejected" && (
-          <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg p-3 text-xs max-w-md shadow-sm">
-            <span className="font-bold uppercase tracking-wider block mb-1">❌ Shop Rejected</span>
-            {shop?.rejectionReason && (
-              <span className="block">Reason: {shop.rejectionReason}</span>
-            )}
-            <span className="block mt-2">Please update your shop details and resubmit for review.</span>
-          </div>
-        )}
-        {shop?.verificationStatus === "verified" && (
-          <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg p-3 text-xs max-w-md shadow-sm">
-            <span className="font-bold uppercase tracking-wider block mb-1">✓ Shop Verified</span>
-            Your shop has been approved! You can now add products and start selling on StarGebeya.
-          </div>
-        )}
       </div>
 
-      <form onSubmit={handleSave} className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        
-        {/* LEFT COLUMN: BRANDING AND MEDIA */}
-        <div className="lg:col-span-1 space-y-6">
+      <StatusBanner
+        status={verificationStatus}
+        rejectionReason={shop?.rejectionReason}
+        justSaved={justSaved}
+      />
 
-          {/* MANAGER PROFILE PHOTO CARD */}
-          <Card className="border border-slate-100 bg-white rounded-2xl shadow-sm overflow-hidden">
-            <CardHeader className="border-b border-slate-50 bg-slate-50/50 py-4">
-              <CardTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <UserCircle className="w-5 h-5 text-blue-600" />
-                Manager Profile Photo
-              </CardTitle>
-              <CardDescription className="text-xs">
-                A friendly face builds buyer trust. Shown on your dashboard.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="p-6">
-              {photoUrl ? (
-                <div className="flex items-center gap-4 p-3 border border-slate-100 rounded-xl bg-slate-50/50">
+      <form
+        onSubmit={handleSave}
+        onChange={markDirty}
+        className="grid grid-cols-1 gap-8 lg:grid-cols-3"
+      >
+        <div className="space-y-6 lg:col-span-1">
+          <SectionCard
+            icon={UserCircle}
+            title="Manager Profile Photo"
+            description="A friendly face builds buyer trust. Shown on your dashboard."
+          >
+            {photoUrl ? (
+              <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <img
+                  src={photoUrl}
+                  alt="Manager"
+                  className="h-16 w-16 rounded-full border-2 border-indigo-200 bg-white object-cover shadow-sm"
+                />
+                <div className="flex-1 text-sm font-semibold text-emerald-700">
+                  Photo set
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhotoUrl("");
+                    markDirty();
+                  }}
+                  className="rounded-lg p-2 text-rose-600 transition hover:bg-rose-50 hover:text-rose-700"
+                  title="Remove photo"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            ) : (
+              <ProductImageUpload
+                imageFile={photoFile}
+                setImageFile={setPhotoFile}
+                imageLoadingState={photoLoading}
+                setImageLoadingState={setPhotoLoading}
+                uploadedImageUrl={photoUrl}
+                setUploadedImageUrl={(url) => {
+                  setPhotoUrl(url);
+                  markDirty();
+                }}
+                isCustomStyling={true}
+              />
+            )}
+          </SectionCard>
+
+          <SectionCard
+            icon={ImageIcon}
+            title="Store Branding Assets"
+            description="Upload your shop's logo and banner."
+          >
+            <div>
+              <FieldLabel required>Shop Logo (1:1)</FieldLabel>
+              {logoUrl ? (
+                <div className="mt-2 flex items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <img
-                    src={photoUrl}
-                    alt="Manager"
-                    className="w-16 h-16 rounded-full object-cover border-2 border-blue-100 shadow-sm bg-white"
+                    src={logoUrl}
+                    alt="Shop Logo"
+                    className="h-16 w-16 rounded-xl border bg-white object-cover shadow-sm"
                   />
-                  <div className="flex-1 text-xs">
-                    <span className="text-emerald-600 font-bold block">✓ Photo set</span>
+                  <div className="flex-1 text-sm font-semibold text-emerald-700">
+                    Logo set
                   </div>
                   <button
                     type="button"
-                    onClick={() => setPhotoUrl("")}
-                    className="text-red-500 hover:text-red-700 hover:bg-red-50 p-2 rounded-lg transition"
-                    title="Remove photo"
+                    onClick={() => {
+                      setLogoUrl("");
+                      markDirty();
+                    }}
+                    className="rounded-lg p-2 text-rose-600 transition hover:bg-rose-50 hover:text-rose-700"
+                    title="Remove logo"
                   >
-                    <X className="w-5 h-5" />
+                    <X className="h-5 w-5" />
                   </button>
                 </div>
               ) : (
-                <ProductImageUpload
-                  imageFile={photoFile}
-                  setImageFile={setPhotoFile}
-                  imageLoadingState={photoLoading}
-                  setImageLoadingState={setPhotoLoading}
-                  uploadedImageUrl={photoUrl}
-                  setUploadedImageUrl={setPhotoUrl}
-                  isCustomStyling={true}
-                />
-              )}
-            </CardContent>
-          </Card>
-
-          {/* LOGO & BANNER CARD */}
-          <Card className="border border-gray-100 bg-white rounded-2xl shadow-sm overflow-hidden">
-            <CardHeader className="border-b border-gray-50 bg-slate-50/50 py-4">
-              <CardTitle className="text-lg font-bold text-[#0f172a] flex items-center gap-2">
-                <ImageIcon className="w-5 h-5 text-blue-600" />
-                Store Branding Assets
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Upload premium visual files to verify authenticity and trust.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="p-6 space-y-6">
-              
-              {/* LOGO UPLOAD */}
-              <div>
-                <Label className="text-xs font-bold uppercase text-gray-500 tracking-wider">
-                  Shop Logo (Square 1:1) <span className="text-blue-600">*</span>
-                </Label>
-                {logoUrl && (
-                  <div className="mt-2 flex items-center gap-4 p-3 border border-gray-100 rounded-xl bg-gray-50/50">
-                    <img 
-                      src={logoUrl} 
-                      alt="Shop Logo" 
-                      className="w-16 h-16 rounded-xl object-cover border shadow-sm bg-white" 
-                    />
-                    <div className="flex-1 text-xs">
-                      <span className="text-emerald-600 font-bold block">✓ Logo Configured</span>
-                    </div>
-                    <button 
-                      type="button" 
-                      onClick={() => setLogoUrl("")}
-                      className="text-red-500 hover:text-red-700 hover:bg-red-50 p-2 rounded-lg transition"
-                      title="Remove logo"
-                    >
-                      <X className="w-5 h-5" />
-                    </button>
-                  </div>
-                )}
-                {!logoUrl && (
+                <div className="mt-2">
                   <ProductImageUpload
                     imageFile={logoFile}
                     setImageFile={setLogoFile}
                     imageLoadingState={logoLoading}
                     setImageLoadingState={setLogoLoading}
                     uploadedImageUrl={logoUrl}
-                    setUploadedImageUrl={setLogoUrl}
+                    setUploadedImageUrl={(url) => {
+                      setLogoUrl(url);
+                      markDirty();
+                    }}
                     isCustomStyling={true}
                   />
-                )}
-              </div>
+                </div>
+              )}
+            </div>
 
-              {/* BANNER UPLOAD */}
-              <div className="pt-4 border-t border-gray-100">
-                <Label className="text-xs font-bold uppercase text-gray-500 tracking-wider">
-                  Storefront Banner Image (Wide 16:9) <span className="text-blue-600">*</span>
-                </Label>
-                {bannerUrl && (
-                  <div className="mt-2 p-3 border border-gray-100 rounded-xl bg-gray-50/50">
-                    <div className="flex items-center gap-2 mb-2">
-                      <span className="text-emerald-600 text-xs font-bold flex-1">✓ Banner Configured</span>
-                      <button 
-                        type="button" 
-                        onClick={() => setBannerUrl("")}
-                        className="text-red-500 hover:text-red-700 hover:bg-red-50 p-2 rounded-lg transition"
-                        title="Remove banner"
-                      >
-                        <X className="w-5 h-5" />
-                      </button>
-                    </div>
-                    <img 
-                      src={bannerUrl} 
-                      alt="Shop Banner" 
-                      className="w-full h-24 rounded-lg object-cover border shadow-sm bg-white" 
-                    />
+            <div className="border-t border-slate-200 pt-4">
+              <FieldLabel required>Storefront Banner (16:9)</FieldLabel>
+              {bannerUrl ? (
+                <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="mb-2 flex items-center gap-2">
+                    <span className="flex-1 text-sm font-semibold text-emerald-700">
+                      Banner set
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBannerUrl("");
+                        markDirty();
+                      }}
+                      className="rounded-lg p-2 text-rose-600 transition hover:bg-rose-50 hover:text-rose-700"
+                      title="Remove banner"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
                   </div>
-                )}
-                {!bannerUrl && (
+                  <img
+                    src={bannerUrl}
+                    alt="Shop Banner"
+                    className="h-24 w-full rounded-lg border bg-white object-cover shadow-sm"
+                  />
+                </div>
+              ) : (
+                <div className="mt-2">
                   <ProductImageUpload
                     imageFile={bannerFile}
                     setImageFile={setBannerFile}
                     imageLoadingState={bannerLoading}
                     setImageLoadingState={setBannerLoading}
                     uploadedImageUrl={bannerUrl}
-                    setUploadedImageUrl={setBannerUrl}
+                    setUploadedImageUrl={(url) => {
+                      setBannerUrl(url);
+                      markDirty();
+                    }}
                     isCustomStyling={true}
                   />
-                )}
-              </div>
-
-            </CardContent>
-          </Card>
-
-          {/* SOCIAL CHANNELS */}
-          <Card className="border border-gray-100 bg-white rounded-2xl shadow-sm">
-            <CardHeader className="border-b border-gray-50 bg-slate-50/50 py-4">
-              <CardTitle className="text-lg font-bold text-[#0f172a] flex items-center gap-2">
-                <Store className="w-5 h-5 text-blue-600" />
-                Customer Contact Channels
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Direct buyers to your messaging or profile accounts.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="p-6 space-y-4">
-              <div className="space-y-1">
-                <Label htmlFor="telegram" className="text-xs font-bold text-gray-600 flex items-center gap-2">
-                  <Send className="w-4 h-4 text-sky-500" /> Telegram Username
-                </Label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-xs text-gray-400 font-bold">@</span>
-                  <Input 
-                    id="telegram" 
-                    value={telegram}
-                    onChange={(e) => setTelegram(e.target.value)}
-                    placeholder="my_shop_telegram" 
-                    className="pl-7"
-                  />
                 </div>
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="whatsapp" className="text-xs font-bold text-gray-600 flex items-center gap-2">
-                  <MessageCircle className="w-4 h-4 text-emerald-500" /> WhatsApp Number
-                </Label>
-                <Input 
-                  id="whatsapp" 
-                  value={whatsapp}
-                  onChange={(e) => setWhatsapp(e.target.value)}
-                  placeholder="+251912345678" 
+              )}
+            </div>
+          </SectionCard>
+
+          <SectionCard
+            icon={Store}
+            title="Customer Contact Channels"
+            description="Optional — point buyers to your messaging apps."
+          >
+            <div className="space-y-2">
+              <FieldLabel htmlFor="telegram">
+                <span className="inline-flex items-center gap-2">
+                  <Send className="h-4 w-4 text-sky-600" /> Telegram username
+                </span>
+              </FieldLabel>
+              <div className="relative">
+                <span className="absolute left-3 top-2.5 text-sm font-bold text-slate-500">
+                  @
+                </span>
+                <Input
+                  id="telegram"
+                  value={telegram}
+                  onChange={(e) => setTelegram(e.target.value)}
+                  placeholder="my_shop_telegram"
+                  className="pl-7"
                 />
               </div>
-              <div className="space-y-1">
-                <Label htmlFor="facebook" className="text-xs font-bold text-gray-600 flex items-center gap-2">
-                  <Facebook className="w-4 h-4 text-blue-600" /> Facebook Page Handle
-                </Label>
-                <Input 
-                  id="facebook" 
-                  value={facebook}
-                  onChange={(e) => setFacebook(e.target.value)}
-                  placeholder="facebook.com/myshop" 
-                />
-              </div>
-            </CardContent>
-          </Card>
+            </div>
+            <div className="space-y-2">
+              <FieldLabel htmlFor="whatsapp">
+                <span className="inline-flex items-center gap-2">
+                  <MessageCircle className="h-4 w-4 text-emerald-600" /> WhatsApp
+                  number
+                </span>
+              </FieldLabel>
+              <Input
+                id="whatsapp"
+                value={whatsapp}
+                onChange={(e) => setWhatsapp(e.target.value)}
+                placeholder="+251 9xx xxx xxx"
+              />
+            </div>
+            <div className="space-y-2">
+              <FieldLabel htmlFor="facebook">
+                <span className="inline-flex items-center gap-2">
+                  <Facebook className="h-4 w-4 text-indigo-600" /> Facebook page
+                </span>
+              </FieldLabel>
+              <Input
+                id="facebook"
+                value={facebook}
+                onChange={(e) => setFacebook(e.target.value)}
+                placeholder="facebook.com/myshop"
+              />
+            </div>
+          </SectionCard>
         </div>
 
-        {/* MIDDLE & RIGHT COLUMNS: DETAILS AND LOCATION */}
-        <div className="lg:col-span-2 space-y-6">
-          
-          {/* PROFILE DETAILS CARD */}
-          <Card className="border border-gray-100 bg-white rounded-2xl shadow-sm">
-            <CardHeader className="border-b border-gray-50 bg-slate-50/50 py-4">
-              <CardTitle className="text-lg font-bold text-[#0f172a] flex items-center gap-2">
-                <Info className="w-5 h-5 text-blue-600" />
-                Storefront Profile Details
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Provide rich details about your suits, materials, and graduation specialties.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="p-6 space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <Label htmlFor="shopName" className="text-xs font-bold text-gray-600">
-                    Tailoring / Shop Name <span className="text-blue-600">*</span>
-                  </Label>
-                  <Input 
-                    id="shopName" 
-                    value={shopName}
-                    onChange={(e) => setShopName(e.target.value)}
-                    placeholder="e.g. Bespoke Tailoring Addis" 
-                    required
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="category" className="text-xs font-bold text-gray-600">
-                    Specialized Catalog
-                  </Label>
-                  <select
-                    id="category"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    {SHOP_CATEGORIES.map((c) => (
-                      <option key={c.id} value={c.id}>{c.label}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <Label htmlFor="phone" className="text-xs font-bold text-gray-600">
-                    Business Phone Number <span className="text-blue-600">*</span>
-                  </Label>
-                  <div className="relative">
-                    <Phone className="absolute left-3 top-3 w-4 h-4 text-gray-400" />
-                    <Input 
-                      id="phone" 
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+251 9xx xxx xxx" 
-                      className="pl-9"
-                      required
-                    />
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="email" className="text-xs font-bold text-gray-600">
-                    Official Business Email
-                  </Label>
-                  <Input 
-                    id="email" 
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="contact@myshop.com" 
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1 pt-2">
-                <Label htmlFor="description" className="text-xs font-bold text-gray-600">
-                  Business Description / Suit Specialty <span className="text-blue-600">*</span>
-                </Label>
-                <Textarea 
-                  id="description" 
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Provide a detailed, professional description of your tailoring services, custom suit fitting times, fabric qualities, and special graduation packages..."
-                  className="min-h-[120px] resize-none"
+        <div className="space-y-6 lg:col-span-2">
+          <SectionCard
+            icon={Info}
+            title="Storefront Profile Details"
+            description="Tell buyers what you sell and how to reach you."
+          >
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <FieldLabel htmlFor="shopName" required>
+                  Shop name
+                </FieldLabel>
+                <Input
+                  id="shopName"
+                  value={shopName}
+                  onChange={(e) => setShopName(e.target.value)}
+                  placeholder="e.g. Bespoke Tailoring Addis"
                   required
                 />
               </div>
-            </CardContent>
-          </Card>
+              <div className="space-y-2">
+                <FieldLabel htmlFor="category">Specialized catalog</FieldLabel>
+                <select
+                  id="category"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="flex h-10 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  {SHOP_CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
 
-          {/* PHYSICAL LOCATION CARD */}
-          <Card className="border border-gray-100 bg-white rounded-2xl shadow-sm">
-            <CardHeader className="border-b border-gray-50 bg-slate-50/50 py-4">
-              <CardTitle className="text-lg font-bold text-[#0f172a] flex items-center gap-2">
-                <MapPin className="w-5 h-5 text-blue-600" />
-                Physical Shop Location (Ethiopia)
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Where can graduation students come for fitting and fabric selection?
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="p-6 space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <Label htmlFor="region" className="text-xs font-bold text-gray-600">
-                    Region / State <span className="text-blue-600">*</span>
-                  </Label>
-                  <Input 
-                    id="region" 
-                    value={region}
-                    onChange={(e) => setRegion(e.target.value)}
-                    placeholder="e.g. Addis Ababa" 
-                    required
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="city" className="text-xs font-bold text-gray-600">
-                    City <span className="text-blue-600">*</span>
-                  </Label>
-                  <Input 
-                    id="city" 
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    placeholder="e.g. Addis Ababa" 
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <FieldLabel htmlFor="phone" required>
+                  Business phone number
+                </FieldLabel>
+                <div className="relative">
+                  <Phone className="absolute left-3 top-3 h-4 w-4 text-slate-500" />
+                  <Input
+                    id="phone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+251 9xx xxx xxx"
+                    className="pl-9"
                     required
                   />
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <Label htmlFor="subCity" className="text-xs font-bold text-gray-600">
-                    Sub-City
-                  </Label>
-                  <Input 
-                    id="subCity" 
-                    value={subCity}
-                    onChange={(e) => setSubCity(e.target.value)}
-                    placeholder="e.g. Bole" 
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="kebele" className="text-xs font-bold text-gray-600">
-                    Kebele / Woreda
-                  </Label>
-                  <Input 
-                    id="kebele" 
-                    value={kebele}
-                    onChange={(e) => setKebele(e.target.value)}
-                    placeholder="e.g. 03" 
-                  />
-                </div>
+              <div className="space-y-2">
+                <FieldLabel htmlFor="email">Business email</FieldLabel>
+                <Input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="contact@myshop.com"
+                />
               </div>
+            </div>
 
-              <div className="space-y-1">
-                <Label htmlFor="address" className="text-xs font-bold text-gray-600">
-                  Street Address / Fitting Room Details <span className="text-blue-600">*</span>
-                </Label>
-                <Input 
-                  id="address" 
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="e.g. Bole Road, Mafi Mall 2nd Floor Room 204" 
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <FieldLabel htmlFor="commercialLicense">
+                  <span className="inline-flex items-center gap-2">
+                    <FileBadge className="h-4 w-4 text-indigo-600" />
+                    Commercial license number
+                  </span>
+                </FieldLabel>
+                <Input
+                  id="commercialLicense"
+                  value={commercialLicense}
+                  onChange={(e) => setCommercialLicense(e.target.value)}
+                  placeholder="e.g. ET-MOT-12345678 (trade / business permit no.)"
+                />
+                <p className="text-xs font-medium text-slate-600">
+                  Number on your government-issued business / trade license.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <FieldLabel htmlFor="tinNumber">
+                  <span className="inline-flex items-center gap-2">
+                    <FileBadge className="h-4 w-4 text-indigo-600" />
+                    TIN number
+                  </span>
+                </FieldLabel>
+                <Input
+                  id="tinNumber"
+                  value={tinNumber}
+                  onChange={(e) => setTinNumber(e.target.value)}
+                  placeholder="e.g. 0012345678 (Tax Identification Number)"
+                />
+                <p className="text-xs font-medium text-slate-600">
+                  Your Tax Identification Number issued by the revenue authority.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <FieldLabel htmlFor="description" required>
+                Business description
+              </FieldLabel>
+              <Textarea
+                id="description"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Describe what you sell, your service times, fabrics, custom packages, etc."
+                className="min-h-[120px] resize-none"
+                required
+              />
+            </div>
+          </SectionCard>
+
+          <SectionCard
+            icon={MapPin}
+            title="Physical Shop Location"
+            description="Where buyers can visit you in person."
+          >
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <FieldLabel htmlFor="region" required>
+                  Region / state
+                </FieldLabel>
+                <Input
+                  id="region"
+                  value={region}
+                  onChange={(e) => setRegion(e.target.value)}
+                  placeholder="e.g. Addis Ababa"
                   required
                 />
               </div>
-            </CardContent>
-          </Card>
+              <div className="space-y-2">
+                <FieldLabel htmlFor="city" required>
+                  City
+                </FieldLabel>
+                <Input
+                  id="city"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  placeholder="e.g. Addis Ababa"
+                  required
+                />
+              </div>
+            </div>
 
-          {/* ACTION BUTTON */}
-          <div className="flex justify-end pt-2">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <FieldLabel htmlFor="subCity">Sub-city</FieldLabel>
+                <Input
+                  id="subCity"
+                  value={subCity}
+                  onChange={(e) => setSubCity(e.target.value)}
+                  placeholder="e.g. Bole"
+                />
+              </div>
+              <div className="space-y-2">
+                <FieldLabel htmlFor="kebele">Kebele / woreda</FieldLabel>
+                <Input
+                  id="kebele"
+                  value={kebele}
+                  onChange={(e) => setKebele(e.target.value)}
+                  placeholder="e.g. 03"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <FieldLabel htmlFor="address" required>
+                Street address
+              </FieldLabel>
+              <Input
+                id="address"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="e.g. Bole Road, Mafi Mall 2nd Floor Room 204"
+                required
+              />
+            </div>
+          </SectionCard>
+
+          <div className="sticky bottom-4 z-10 flex flex-col items-stretch gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-lg md:flex-row md:items-center md:justify-between">
+            <div className="text-sm font-medium text-slate-700">
+              {justSaved ? (
+                <span className="inline-flex items-center gap-2 text-emerald-700">
+                  <CheckCircle2 className="h-4 w-4" />
+                  Changes saved and sent to admin.
+                </span>
+              ) : (
+                <span>
+                  Click <span className="font-bold text-slate-900">{submitLabel}</span> to
+                  send your changes to the admin team.
+                </span>
+              )}
+            </div>
             <Button
               type="submit"
               disabled={isSaving || logoLoading || bannerLoading}
-              className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-8 py-6 rounded-xl flex gap-2 items-center shadow-lg shadow-blue-500/20 transform transition-all active:scale-95 duration-100"
+              className="flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-8 py-6 font-bold text-white shadow-md shadow-indigo-500/30 transition-all hover:bg-indigo-700 active:scale-95 disabled:opacity-70"
             >
-              <Save className="w-5 h-5" />
-              <span>{isSaving ? "Publishing Storefront..." : "Publish & Activate Storefront"}</span>
+              {isSaving ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <Save className="h-5 w-5" />
+              )}
+              <span>{submitLabel}</span>
             </Button>
           </div>
         </div>
-
       </form>
     </div>
   );

@@ -325,4 +325,149 @@ const getAllSellers = async (req, res) => {
   }
 };
 
-module.exports = { registerSeller, getAllSellers };
+/* ─────────────────────────────────────────────────────────────
+   GET PENDING SELLER REGISTRATIONS
+   Lists sellers awaiting admin moderation (approvalStatus='pending').
+───────────────────────────────────────────────────────────── */
+const getPendingSellers = async (req, res) => {
+  try {
+    const sellers = await User.find({
+      role: "seller",
+      approvalStatus: "pending",
+    })
+      .select("email userName sellerInfo createdAt approvalStatus")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    res.status(200).json({ success: true, data: sellers });
+  } catch (e) {
+    console.error("[getPendingSellers]", e);
+    res.status(500).json({ success: false, message: "Failed to fetch pending sellers." });
+  }
+};
+
+/* ─────────────────────────────────────────────────────────────
+   APPROVE SELLER REGISTRATION
+   Admin approves a pending seller. Activates the shop stub and
+   emails the seller that their account is now live.
+───────────────────────────────────────────────────────────── */
+const approveSellerRegistration = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const user = await User.findById(userId);
+    if (!user || user.role !== "seller") {
+      return res.status(404).json({ success: false, message: "Seller not found." });
+    }
+    if (user.approvalStatus === "approved") {
+      return res.status(400).json({ success: false, message: "Seller is already approved." });
+    }
+
+    user.approvalStatus = "approved";
+    user.approvalReviewedBy = req.user.id;
+    user.approvalReviewedAt = new Date();
+    user.approvalRejectionReason = "";
+    await user.save();
+
+    /* Activate the shop stub created during registration. */
+    await Shop.updateOne(
+      { sellerId: user._id },
+      { $set: { status: "active" } }
+    );
+
+    /* Notify the seller. */
+    const loginUrl = appUrls.login();
+    try {
+      await sendEmail(
+        user.email,
+        "Your StarGebeya seller account has been approved",
+        `<div style="font-family:Arial,sans-serif">
+           <h2>Welcome to StarGebeya!</h2>
+           <p>Your seller application has been approved by our team.</p>
+           <p>You can now <a href="${loginUrl}">log in</a> and start setting up your shop.</p>
+         </div>`,
+        `Your StarGebeya seller account has been approved. Log in at ${loginUrl} to get started.`
+      );
+    } catch (mailErr) {
+      console.warn("[approveSellerRegistration] email failed:", mailErr.message);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Seller approved.",
+      data: { userId: user._id, approvalStatus: user.approvalStatus },
+    });
+  } catch (e) {
+    console.error("[approveSellerRegistration]", e);
+    res.status(500).json({ success: false, message: "Failed to approve seller." });
+  }
+};
+
+/* ─────────────────────────────────────────────────────────────
+   REJECT SELLER REGISTRATION
+   Admin rejects a pending seller with a required reason. The
+   seller is blocked from logging in and gets an email explaining
+   why.
+───────────────────────────────────────────────────────────── */
+const rejectSellerRegistration = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { reason } = req.body || {};
+
+    if (!reason || !String(reason).trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "A rejection reason is required so the seller knows what to fix.",
+      });
+    }
+
+    const user = await User.findById(userId);
+    if (!user || user.role !== "seller") {
+      return res.status(404).json({ success: false, message: "Seller not found." });
+    }
+    if (user.approvalStatus === "approved") {
+      return res.status(400).json({
+        success: false,
+        message: "Cannot reject an already-approved seller — suspend the account instead.",
+      });
+    }
+
+    user.approvalStatus = "rejected";
+    user.approvalReviewedBy = req.user.id;
+    user.approvalReviewedAt = new Date();
+    user.approvalRejectionReason = String(reason).trim();
+    await user.save();
+
+    try {
+      await sendEmail(
+        user.email,
+        "Your StarGebeya seller application was not approved",
+        `<div style="font-family:Arial,sans-serif">
+           <h2>Seller application update</h2>
+           <p>Unfortunately, your seller application was not approved.</p>
+           <p><strong>Reason:</strong> ${user.approvalRejectionReason}</p>
+           <p>If you believe this was a mistake, reply to this email or contact support.</p>
+         </div>`,
+        `Your StarGebeya seller application was not approved. Reason: ${user.approvalRejectionReason}`
+      );
+    } catch (mailErr) {
+      console.warn("[rejectSellerRegistration] email failed:", mailErr.message);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Seller rejected.",
+      data: { userId: user._id, approvalStatus: user.approvalStatus },
+    });
+  } catch (e) {
+    console.error("[rejectSellerRegistration]", e);
+    res.status(500).json({ success: false, message: "Failed to reject seller." });
+  }
+};
+
+module.exports = {
+  registerSeller,
+  getAllSellers,
+  getPendingSellers,
+  approveSellerRegistration,
+  rejectSellerRegistration,
+};

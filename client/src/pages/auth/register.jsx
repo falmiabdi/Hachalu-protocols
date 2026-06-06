@@ -64,16 +64,6 @@ function AuthRegister() {
       payload = { ...deliveryFormData, role: "delivery_agent" };
     }
 
-    if (role === "seller") {
-      toast({
-        title: "Sellers are registered by admin",
-        description:
-          "Ask an admin to create your seller account. You will receive login details by email.",
-        variant: "destructive",
-      });
-      return;
-    }
-
     console.log("[Register] submitting registration", { role, email: payload.email });
 
     dispatch(registerUser(payload)).then((result) => {
@@ -213,7 +203,7 @@ function AuthRegister() {
       <div className="bg-blue-50 border border-blue-200 rounded-md p-3 text-sm text-blue-700">
         {role === "user" && "Join as a buyer to explore and purchase from sellers."}
         {role === "seller" &&
-          "Register your shop to start selling. You'll need admin approval before listing products."}
+          "Register your shop to start selling. After you verify your email you'll log in to the seller dashboard. Complete your shop profile and submit it for admin verification before you can list products."}
         {role === "delivery_agent" &&
           "Sign up as a delivery partner to earn by delivering orders in your area."}
       </div>

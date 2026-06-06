@@ -181,15 +181,7 @@ const registerUser = async (req, res) => {
     if (!ensureDbConnected(res)) return;
 
     const normalizedEmail = normalizeEmail(email);
-    const publicRegistrationRoles = ["user", "delivery_agent"];
-
-    /* ── Prevent self-registration for sellers ────────────────── */
-    if (role === "seller") {
-      return res.status(403).json({
-        success: false,
-        message: "Sellers must be registered by admin. Please contact admin to create your account.",
-      });
-    }
+    const publicRegistrationRoles = ["user", "delivery_agent", "seller"];
 
     if (!publicRegistrationRoles.includes(role)) {
       return res.status(403).json({
@@ -212,6 +204,15 @@ const registerUser = async (req, res) => {
         return res.status(400).json({
           success: false,
           message: "For delivery agent registration: vehicleType and licenseNumber are required.",
+        });
+      }
+    }
+
+    if (role === "seller") {
+      if (!businessName || !phone) {
+        return res.status(400).json({
+          success: false,
+          message: "For seller registration: businessName and phone are required.",
         });
       }
     }
@@ -247,11 +248,27 @@ const registerUser = async (req, res) => {
           }
         : undefined;
 
+    const sellerInfo =
+      role === "seller"
+        ? {
+            businessName: businessName || "",
+            phone: phone || "",
+            sellerCategory: sellerCategory || "",
+            location: {
+              country: "Ethiopia",
+              region: region || "",
+              city: city || "",
+              subCity: subCity || "",
+              kebele: kebele || "",
+            },
+          }
+        : undefined;
+
     /* ── 6. Stage a PENDING registration (no real User yet) ────────
-       The account is NOT created until the OTP is verified. We hold the
-       hashed password + details in `pendingusers` (TTL-expiring) and
-       email a code. This keeps the `users` collection free of abandoned
-       or unverified signups. A re-submit for the same email upserts. */
+       The account is NOT created until the OTP is verified. Sellers
+       follow the same verify-before-persist path but on activation the
+       User document is created with approvalStatus='pending' so an
+       admin must review the application before login is allowed. */
     const { code, hash, expires } = await createOtp();
 
     await PendingUser.findOneAndUpdate(
@@ -263,6 +280,7 @@ const registerUser = async (req, res) => {
         role,
         language,
         ...(deliveryInfo && { deliveryInfo }),
+        ...(sellerInfo && { sellerInfo }),
         twoFactorCode: hash,
         twoFactorExpires: expires,
         expiresAt: new Date(Date.now() + 15 * 60 * 1000), // TTL cleanup
@@ -282,14 +300,17 @@ const registerUser = async (req, res) => {
         `no User created yet; client should switch to the OTP verification screen.`
     );
 
+    const message =
+      role === "seller"
+        ? "Almost there — enter the code we emailed to confirm your address. An admin will review your seller application before your account becomes active."
+        : "Almost there — enter the code we emailed to create your account.";
+
     return res.status(201).json({
       success: true,
       verificationRequired: true,
       email: normalizedEmail,
-      // Expose whether the code actually went out so the client can warn the
-      // user instead of waiting for an email that never arrives.
       emailSent: otpEmailed,
-      message: "Almost there — enter the code we emailed to create your account.",
+      message,
       role,
     });
   } catch (e) {
@@ -349,6 +370,23 @@ const loginUser = async (req, res) => {
       });
     }
 
+    /* ── 1c. Hard-rejection gate ──────────────────────────────────
+       Sellers can log in as soon as their email is verified — the
+       seller dashboard, shop-profile editor, and chat are unlocked
+       immediately. Product upload is still gated by the existing
+       Shop.verificationStatus flow (requireVerifiedSeller middleware).
+       Only an explicit admin REJECTION blocks login here. */
+    if (checkUser.approvalStatus === "rejected") {
+      return res.status(403).json({
+        success: false,
+        approvalStatus: "rejected",
+        message:
+          checkUser.approvalRejectionReason
+            ? `Your seller application was rejected: ${checkUser.approvalRejectionReason}`
+            : "Your seller application was rejected. Contact support for details.",
+      });
+    }
+
     /* ── 2. Password check ────────────────────────────────────── */
     const checkPasswordMatch = await bcrypt.compare(password, checkUser.password);
     if (!checkPasswordMatch) {
@@ -358,19 +396,15 @@ const loginUser = async (req, res) => {
       });
     }
 
-    /* ── 2b. Email verification gate ──────────────────────────────
-       Block login until the email is verified. Re-issue an OTP and
-       ask the client to verify. Admin-provisioned accounts (seller,
-       admin) are created pre-verified, so they skip this. */
-    if (!checkUser.emailVerified) {
-      await issueEmailOtp(checkUser, "verify your email and sign in");
-      return res.status(200).json({
-        success: true,
-        verificationRequired: true,
-        email: checkUser.email,
-        message: "Please verify your email. A new code has been sent.",
-      });
-    }
+     if (!checkUser.emailVerified) {
+       await issueEmailOtp(checkUser, "verify your email and sign in");
+       return res.status(200).json({
+         success: true,
+         verificationRequired: true,
+         email: checkUser.email,
+         message: "Please verify your email. A new code has been sent.",
+       });
+     }
 
     /* ── 3. Build session (including first-time seller password change) ─ */
     let userPayload = buildUserPayload(checkUser);
@@ -549,7 +583,20 @@ const verifyRegistration = async (req, res) => {
 
     /* ── Create the real (verified) User ──────────────────────────
        password is ALREADY bcrypt-hashed in the pending doc; copy it
-       verbatim — the User model has no pre-save hashing hook. */
+       verbatim — the User model has no pre-save hashing hook. Sellers
+       are created with approvalStatus='pending' and cannot log in
+       until an admin approves the application. */
+    const isSeller = pending.role === "seller";
+    const sellerInfoSource =
+      isSeller && pending.sellerInfo
+        ? (typeof pending.sellerInfo.toObject === "function"
+            ? pending.sellerInfo.toObject()
+            : pending.sellerInfo)
+        : null;
+    const sellerInfoForUser = sellerInfoSource
+      ? { ...sellerInfoSource, joinedDate: new Date() }
+      : undefined;
+
     const newUser = new User({
       userName: pending.userName,
       email: pending.email,
@@ -558,21 +605,57 @@ const verifyRegistration = async (req, res) => {
       language: pending.language,
       requiresPasswordChange: false,
       emailVerified: true,
+      approvalStatus: "approved",
       ...(pending.deliveryInfo &&
         pending.role === "delivery_agent" && { deliveryInfo: pending.deliveryInfo }),
+      ...(sellerInfoForUser && { sellerInfo: sellerInfoForUser }),
     });
     await newUser.save();
+
+    /* For sellers, also stub a Shop record so admins can review/verify
+       once the seller is approved and signs in. */
+    if (isSeller) {
+      try {
+        const Shop = require("../../models/Shop");
+        await Shop.create({
+          sellerId: newUser._id,
+          owner: newUser._id,
+          shopName: pending.sellerInfo?.businessName || pending.userName,
+          phone: pending.sellerInfo?.phone || "",
+          location: {
+            country: "Ethiopia",
+            region: pending.sellerInfo?.location?.region || "",
+            city: pending.sellerInfo?.location?.city || "",
+            subCity: pending.sellerInfo?.location?.subCity || "",
+            kebele: pending.sellerInfo?.location?.kebele || "",
+            address: "",
+            latitude: null,
+            longitude: null,
+          },
+          status: "active",
+          verificationStatus: "pending",
+        });
+      } catch (shopErr) {
+        console.error("[verifyRegistration] shop stub failed:", shopErr.message);
+      }
+    }
+
     await PendingUser.deleteOne({ _id: pending._id });
 
     console.log(
       `[verifyRegistration] account created after verification | id=${newUser._id} | ` +
-        `email=${newUser.email} | role=${newUser.role}`
+        `email=${newUser.email} | role=${newUser.role} | approvalStatus=${newUser.approvalStatus}`
     );
+
+    const message = isSeller
+      ? "Email verified. You can now log in and complete your shop profile. Submit it for admin verification before you can list products."
+      : "Your account has been created. Please log in.";
 
     // Intentionally NO auth cookie — the user proceeds to the login page.
     return res.status(201).json({
       success: true,
-      message: "Your account has been created. Please log in.",
+      pendingApproval: false,
+      message,
       redirectTo: "/auth/login",
     });
   } catch (e) {

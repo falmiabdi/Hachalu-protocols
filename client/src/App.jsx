@@ -39,6 +39,7 @@ const SellerShopProfile = lazy(() => import("./pages/seller-view/shop"));
 const SellerPayments = lazy(() => import("./pages/seller-view/payments"));
 const SellerDeliveryJobs = lazy(() => import("./pages/seller-view/delivery-jobs"));
 const SellerDeliveryTracking = lazy(() => import("./pages/seller-view/delivery-tracking"));
+const SellerMessages = lazy(() => import("./pages/seller-view/messages"));
 const ChangePasswordFirstTime = lazy(() => import("./pages/seller-view/change-password-first-time"));
 
 // SuperAdmin portal (lazy)
@@ -147,6 +148,7 @@ function App() {
           <Route path="shop" element={<SellerShopProfile />} />
           <Route path="delivery-jobs" element={<SellerDeliveryJobs />} />
           <Route path="delivery-tracking" element={<SellerDeliveryTracking />} />
+          <Route path="messages" element={<SellerMessages />} />
         </Route>
 
         {/* SuperAdmin Route Group */}

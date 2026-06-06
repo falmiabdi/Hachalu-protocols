@@ -7,7 +7,13 @@ const {
   rejectShop,
   getPendingShops,
 } = require("../../controllers/admin/admin-shop-controller");
-const { registerSeller, getAllSellers } = require("../../controllers/admin/seller-registration-controller");
+const {
+  registerSeller,
+  getAllSellers,
+  getPendingSellers,
+  approveSellerRegistration,
+  rejectSellerRegistration,
+} = require("../../controllers/admin/seller-registration-controller");
 const {
   getAllUsers,
   updateUserRole,
@@ -75,6 +81,25 @@ router.post("/sellers/register", registerSeller);
  * Returns all registered sellers with their shop info.
  */
 router.get("/sellers", getAllSellers);
+
+/*
+ * GET /api/admin/sellers/pending
+ * Returns seller self-registrations awaiting admin approval.
+ */
+router.get("/sellers/pending", getPendingSellers);
+
+/*
+ * PUT /api/admin/sellers/:userId/approve
+ * Approves a pending seller registration and activates the shop stub.
+ */
+router.put("/sellers/:userId/approve", approveSellerRegistration);
+
+/*
+ * PUT /api/admin/sellers/:userId/reject
+ * Rejects a pending seller registration with a reason.
+ * Body: { reason: "..." }
+ */
+router.put("/sellers/:userId/reject", rejectSellerRegistration);
 
 /* ── USER MANAGEMENT ─────────────────────────────────────────── */
 router.get("/users", getAllUsers);

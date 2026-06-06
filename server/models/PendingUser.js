@@ -28,7 +28,7 @@ const PendingUserSchema = new mongoose.Schema(
 
     role: {
       type: String,
-      enum: ["user", "delivery_agent"], // only public self-registration roles
+      enum: ["user", "delivery_agent", "seller"], // public self-registration roles
       default: "user",
     },
 
@@ -43,6 +43,20 @@ const PendingUserSchema = new mongoose.Schema(
       vehicleType: { type: String },
       licenseNumber: { type: String, trim: true },
       isAvailable: { type: Boolean, default: true },
+    },
+
+    // Mirrors User.sellerInfo shape for seller self-registrations.
+    sellerInfo: {
+      businessName: { type: String, trim: true },
+      phone: { type: String, trim: true },
+      sellerCategory: { type: String, trim: true },
+      location: {
+        country: { type: String, default: "Ethiopia" },
+        region: { type: String, trim: true },
+        city: { type: String, trim: true },
+        subCity: { type: String, trim: true },
+        kebele: { type: String, trim: true },
+      },
     },
 
     /* ── OTP (bcrypt hash + expiry) ────────────────────────────── */

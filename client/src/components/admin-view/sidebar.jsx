@@ -10,7 +10,7 @@ import {
 import { Fragment, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../ui/sheet";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "../ui/sheet";
 import { fetchConversations } from "@/store/chat/chat-slice";
 import { getSocket } from "@/lib/socket";
 
@@ -97,12 +97,15 @@ function AdminSideBar({ open, setOpen }) {
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="left" className="w-64">
           <div className="flex flex-col h-full">
-            <SheetHeader className="border-b">
-              <SheetTitle className="flex gap-2 mt-5 mb-5">
-                <ChartNoAxesCombined size={30} />
-                <h1 className="text-2xl font-extrabold">Admin Panel</h1>
-              </SheetTitle>
-            </SheetHeader>
+             <SheetHeader className="border-b">
+               <SheetTitle className="flex gap-2 mt-5 mb-5">
+                 <ChartNoAxesCombined size={30} />
+                 <div className="text-2xl font-extrabold">Admin Panel</div>
+               </SheetTitle>
+               <SheetDescription className="text-sm text-muted-foreground">
+                 Manage your store inventory, orders, and users
+               </SheetDescription>
+             </SheetHeader>
             <MenuItems setOpen={setOpen} supportUnread={supportUnread} />
           </div>
         </SheetContent>

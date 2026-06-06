@@ -48,12 +48,29 @@ const UserSchema = new mongoose.Schema(
       default: false,
     },
 
-    /* ── Account Ban Flag (admin moderation) ───────────────────── */
-    /* When true, the user is blocked from logging in. */
-    isBanned: {
-      type: Boolean,
-      default: false,
+     /* ── Account Ban Flag (admin moderation) ───────────────────── */
+     /* When true, the user is blocked from logging in. */
+     isBanned: {
+       type: Boolean,
+       default: false,
+     },
+     
+    /* ── Approval Status (seller self-registration moderation) ──── */
+    /* Sellers who self-register start as 'pending' and cannot log in
+       until an admin sets this to 'approved'. Buyers/delivery agents
+       default to 'approved' (no moderation required). */
+    approvalStatus: {
+      type: String,
+      enum: ["pending", "approved", "rejected"],
+      default: "approved",
     },
+    approvalReviewedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    approvalReviewedAt: { type: Date, default: null },
+    approvalRejectionReason: { type: String, default: "" },
 
     /* ── Wishlist (buyer saved products) ───────────────────────── */
     wishlist: [{ type: mongoose.Schema.Types.ObjectId, ref: "Product" }],

@@ -5,6 +5,8 @@ import {
   Check,
   Clock,
   Eye,
+  FileBadge,
+  Hash,
   ImageIcon,
   Mail,
   MapPin,
@@ -128,6 +130,11 @@ function AdminSellers() {
   const [joinDateSort, setJoinDateSort] = useState("newest");
   const [detailsOpen, setDetailsOpen] = useState(true);
 
+  /* Seller self-registration moderation (User-level, not Shop-level) */
+  const [pendingSellers, setPendingSellers] = useState([]);
+  const [pendingActionId, setPendingActionId] = useState(null);
+  const [pendingRejectReason, setPendingRejectReason] = useState({});
+
   const visibleSellers = useMemo(() => {
     const normalizedSearch = searchTerm.trim().toLowerCase();
 
@@ -194,8 +201,81 @@ function AdminSellers() {
     }
   };
 
+  const fetchPendingSellers = async () => {
+    try {
+      const res = await axios.get(
+        `${import.meta.env.VITE_API_URL}/api/admin/sellers/pending`,
+        { withCredentials: true }
+      );
+      if (res.data?.success) setPendingSellers(res.data.data || []);
+    } catch (e) {
+      console.error("[fetchPendingSellers]", e);
+    }
+  };
+
+  const handleApprovePending = async (userId) => {
+    try {
+      setPendingActionId(userId);
+      const res = await axios.put(
+        `${import.meta.env.VITE_API_URL}/api/admin/sellers/${userId}/approve`,
+        {},
+        { withCredentials: true }
+      );
+      if (res.data?.success) {
+        toast({ title: "Seller approved", description: "They've been emailed and can now log in." });
+        await Promise.all([fetchPendingSellers(), fetchShops()]);
+      }
+    } catch (e) {
+      toast({
+        title: "Approval failed",
+        description: e?.response?.data?.message || "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setPendingActionId(null);
+    }
+  };
+
+  const handleRejectPending = async (userId) => {
+    const reason = (pendingRejectReason[userId] || "").trim();
+    if (!reason) {
+      toast({
+        title: "Rejection reason required",
+        description: "Tell the seller why their application was not approved.",
+        variant: "destructive",
+      });
+      return;
+    }
+    try {
+      setPendingActionId(userId);
+      const res = await axios.put(
+        `${import.meta.env.VITE_API_URL}/api/admin/sellers/${userId}/reject`,
+        { reason },
+        { withCredentials: true }
+      );
+      if (res.data?.success) {
+        toast({ title: "Seller rejected", description: "They've been notified by email." });
+        setPendingRejectReason((prev) => {
+          const next = { ...prev };
+          delete next[userId];
+          return next;
+        });
+        await fetchPendingSellers();
+      }
+    } catch (e) {
+      toast({
+        title: "Rejection failed",
+        description: e?.response?.data?.message || "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setPendingActionId(null);
+    }
+  };
+
   useEffect(() => {
     fetchShops();
+    fetchPendingSellers();
   }, []);
 
   const clearFormErrors = () => {
@@ -375,6 +455,83 @@ function AdminSellers() {
         </Button>
       </div>
 
+      {pendingSellers.length > 0 ? (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-bold text-amber-900">
+                Pending seller registrations ({pendingSellers.length})
+              </h2>
+              <p className="text-xs font-semibold text-amber-700">
+                Self-registered sellers awaiting approval before they can log in.
+              </p>
+            </div>
+          </div>
+          <div className="space-y-3">
+            {pendingSellers.map((s) => (
+              <div
+                key={s._id}
+                className="rounded-md border border-amber-200 bg-white p-4"
+              >
+                <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-extrabold text-[#0f172a]">
+                      {s.sellerInfo?.businessName || s.userName}
+                    </p>
+                    <p className="truncate text-xs font-semibold text-gray-500">
+                      {s.email} · {s.sellerInfo?.phone || "no phone"}
+                    </p>
+                    <p className="mt-1 text-xs text-gray-500">
+                      Category: {s.sellerInfo?.sellerCategory || "—"} · Location:{" "}
+                      {[s.sellerInfo?.location?.city, s.sellerInfo?.location?.region]
+                        .filter(Boolean)
+                        .join(", ") || "—"}
+                    </p>
+                    <p className="mt-1 text-xs text-gray-400">
+                      Submitted {formatDate(s.createdAt)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    <Button
+                      size="sm"
+                      onClick={() => handleApprovePending(s._id)}
+                      disabled={pendingActionId === s._id}
+                      className="bg-emerald-600 text-white hover:bg-emerald-700"
+                    >
+                      <Check className="mr-1 h-4 w-4" />
+                      Approve
+                    </Button>
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-col gap-2 md:flex-row md:items-center">
+                  <Input
+                    placeholder="Reason for rejection"
+                    value={pendingRejectReason[s._id] || ""}
+                    onChange={(e) =>
+                      setPendingRejectReason((prev) => ({
+                        ...prev,
+                        [s._id]: e.target.value,
+                      }))
+                    }
+                    className="md:flex-1"
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleRejectPending(s._id)}
+                    disabled={pendingActionId === s._id}
+                    className="border-red-200 text-red-700 hover:bg-red-50"
+                  >
+                    <X className="mr-1 h-4 w-4" />
+                    Reject
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <div className="rounded-lg border border-gray-200 bg-white p-4">
           <p className="text-xs font-bold uppercase text-gray-500">Total sellers</p>
@@ -511,6 +668,11 @@ function AdminSellers() {
                 <div className="flex flex-col gap-4 p-5 lg:flex-row lg:items-end lg:justify-between">
                   <div className="flex items-end gap-4">
                     <AssetPreview src={selectedSeller.logo} label="Logo" className="h-16 w-16 shrink-0" />
+                    <AssetPreview
+                      src={selectedSeller.sellerId?.sellerInfo?.profileImage}
+                      label="Manager"
+                      className="h-16 w-16 shrink-0 rounded-full"
+                    />
                     <div>
                       <h2 className="text-xl font-black text-[#0f172a]">{selectedSeller.shopName}</h2>
                       <p className="mt-1 text-sm font-semibold text-gray-500">
@@ -540,7 +702,10 @@ function AdminSellers() {
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                   <DetailItem icon={Mail} label="Seller email" value={selectedSeller.sellerId?.email} />
                   <DetailItem icon={Phone} label="Phone" value={selectedSeller.phone || selectedSeller.sellerId?.sellerInfo?.phone} />
+                  <DetailItem icon={Store} label="Business name" value={selectedSeller.shopName || selectedSeller.sellerId?.sellerInfo?.businessName} />
                   <DetailItem icon={Store} label="Category" value={selectedSeller.category || selectedSeller.sellerId?.sellerInfo?.sellerCategory} />
+                  <DetailItem icon={FileBadge} label="Commercial license" value={selectedSeller.commercialLicense} />
+                  <DetailItem icon={Hash} label="TIN number" value={selectedSeller.tinNumber} />
                   <DetailItem icon={Calendar} label="Seller joined" value={formatDate(selectedSeller.sellerId?.createdAt)} />
                   <div className="lg:col-span-2">
                     <DetailItem icon={MapPin} label="Shop location" value={getLocationText(selectedSeller.location)} />

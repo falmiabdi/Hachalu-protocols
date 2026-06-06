@@ -28,8 +28,10 @@ const fmtJoined = (d) =>
  * Props:
  *   filter(conversation) → optional predicate to narrow the list
  *   emptyHint            → text shown when the list is empty
+ *   preselectKey         → conversation `key` to auto-select on mount
+ *                          (used when redirected from "Contact Buyer")
  */
-export default function MessagesInbox({ filter, emptyHint = "No conversations yet." }) {
+export default function MessagesInbox({ filter, emptyHint = "No conversations yet.", preselectKey }) {
   const dispatch = useDispatch();
   const { conversations } = useSelector((s) => s.chat);
   const { user } = useSelector((s) => s.auth);
@@ -39,6 +41,15 @@ export default function MessagesInbox({ filter, emptyHint = "No conversations ye
   useEffect(() => {
     dispatch(fetchConversations());
   }, [dispatch]);
+
+  /* Auto-select the requested conversation as soon as it appears in
+     the list. Runs again whenever the list refreshes — so opening a
+     fresh thread via "Contact Buyer" lands the seller inside it. */
+  useEffect(() => {
+    if (!preselectKey || selected?.key === preselectKey) return;
+    const match = (conversations || []).find((c) => c.key === preselectKey);
+    if (match) setSelected(match);
+  }, [preselectKey, conversations, selected?.key]);
 
   const list = (conversations || []).filter((c) => (filter ? filter(c) : true));
 

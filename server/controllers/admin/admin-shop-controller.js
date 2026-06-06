@@ -77,9 +77,14 @@ const verifyShop = async (req, res) => {
     shop.verifiedBy = adminId;
     await shop.save();
 
-    await User.findByIdAndUpdate(shop.sellerId._id, {
-      "sellerInfo.isVerified": true,
-    });
+    await User.findByIdAndUpdate(
+      shop.sellerId._id,
+      { $set: { "sellerInfo.isVerified": true } },
+      { new: false }
+    );
+    console.log(
+      `[verifyShop] sellerInfo.isVerified=true | sellerId=${shop.sellerId._id} | shopId=${shop._id}`
+    );
 
     // Send email to seller
     const seller = shop.sellerId;
@@ -142,9 +147,14 @@ const rejectShop = async (req, res) => {
     shop.verifiedBy = null;
     await shop.save();
 
-    await User.findByIdAndUpdate(shop.sellerId._id, {
-      "sellerInfo.isVerified": false,
-    });
+    await User.findByIdAndUpdate(
+      shop.sellerId._id,
+      { $set: { "sellerInfo.isVerified": false } },
+      { new: false }
+    );
+    console.log(
+      `[rejectShop] sellerInfo.isVerified=false | sellerId=${shop.sellerId._id} | shopId=${shop._id}`
+    );
 
     // Send email to seller
     const seller = shop.sellerId;
