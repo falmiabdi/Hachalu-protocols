@@ -58,6 +58,12 @@ const UserSchema = new mongoose.Schema(
     /* ── Wishlist (buyer saved products) ───────────────────────── */
     wishlist: [{ type: mongoose.Schema.Types.ObjectId, ref: "Product" }],
 
+    /* ── Profile media (all roles) ─────────────────────────────── */
+    /* Avatar + cover banner. Stored as image URLs or base64 data URLs
+       (consistent with how delivery docs are persisted). */
+    profilePhoto: { type: String, default: "" },
+    profileBanner: { type: String, default: "" },
+
     /* ── Email Verification / OTP ──────────────────────────────── */
     /* emailVerified gates login. twoFactorCode/Expires hold the
        most recent emailed OTP (bcrypt hash + expiry). */
@@ -95,6 +101,23 @@ const UserSchema = new mongoose.Schema(
       rating: { type: Number, default: 0, min: 0, max: 5 },
       totalRatings: { type: Number, default: 0 },
       joinedDate: { type: Date },
+
+      /* ── Badge-tier progression ─────────────────────────────────
+         Cached metrics + the awarded tier. Recomputed by the badge
+         engine (helpers/badge-engine.js) on order/review/purchase
+         events. badgeTier drives the avatar ring + tier pill in UI. */
+      metrics: {
+        servicesSold: { type: Number, default: 0 },       // completed sub-orders fulfilled
+        reviewsReceived: { type: Number, default: 0 },    // mirrors totalRatings
+        avgRating: { type: Number, default: 0 },          // mirrors rating
+        materialsPurchased: { type: Number, default: 0 }, // units the seller bought on-platform
+      },
+      badgeTier: {
+        type: String,
+        enum: ["none", "bronze", "silver", "gold"],
+        default: "none",
+      },
+      badgeTierAwardedAt: { type: Date, default: null },
     },
 
     /* ── Delivery Agent Profile (role === 'delivery_agent') ──── */

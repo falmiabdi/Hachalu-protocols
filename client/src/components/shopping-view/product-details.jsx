@@ -9,9 +9,12 @@ import {
 } from "@/components/ui/dialog";
 import { brandOptionsMap, categoryOptionsMap } from "@/config";
 import fallbackProductImage from "@/assets/suit (1).png";
-import { CheckCircle2, Star, Store, Truck } from "lucide-react";
+import { CheckCircle2, Star, Truck } from "lucide-react";
 import { useSelector } from "react-redux";
 import { ChatDialog } from "@/components/common/chat-panel";
+import UserAvatar from "@/components/common/user-avatar";
+import VerifiedBadge from "@/components/common/verified-badge";
+import TierBadge from "@/components/common/tier-badge";
 
 function formatMoney(value) {
   const amount = Number(value || 0);
@@ -32,6 +35,10 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
     productDetails?.seller?.businessName ||
     "SuitGebeya Bespoke";
   const sellerId = productDetails?.seller?._id || productDetails?.seller;
+  const sellerVerified = !!productDetails?.seller?.isVerified;
+  const sellerTier = productDetails?.seller?.badgeTier || "none";
+  const sellerAvatar =
+    productDetails?.seller?.profileImage || productDetails?.seller?.logo || "";
   const deliveryOptions = productDetails?.deliveryOptions || {};
 
   return (
@@ -101,9 +108,17 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
             </div>
 
             <div className="grid gap-3 text-sm text-slate-700 sm:grid-cols-2">
-              <div className="flex items-center gap-2 rounded-md border p-3">
-                <Store className="h-4 w-4 text-blue-600" />
+              <div className="flex items-center gap-2 rounded-md border p-3 sm:col-span-2">
+                <UserAvatar
+                  src={sellerAvatar}
+                  name={sellerName}
+                  tier={sellerTier}
+                  verified={sellerVerified}
+                  size="sm"
+                />
                 <span className="font-semibold">{sellerName}</span>
+                {sellerVerified && <VerifiedBadge size="sm" showLabel={false} />}
+                <TierBadge tier={sellerTier} size="sm" showLabel={false} />
               </div>
               <div className="flex items-center gap-2 rounded-md border p-3">
                 <Star className="h-4 w-4 fill-amber-400 text-amber-400" />

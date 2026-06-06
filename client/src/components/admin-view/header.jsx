@@ -4,6 +4,7 @@ import { useDispatch } from "react-redux";
 import { logoutUser } from "@/store/auth-slice";
 
 import { LanguageSwitcher } from "../common/language-switcher";
+import ThemeToggle from "../common/theme-toggle";
 
 function AdminHeader({ setOpen }) {
   const dispatch = useDispatch();
@@ -19,6 +20,7 @@ function AdminHeader({ setOpen }) {
         <span className="sr-only">Toggle Menu</span>
       </Button>
       <div className="flex flex-1 justify-end items-center gap-4">
+        <ThemeToggle />
         <LanguageSwitcher />
         <Button
           onClick={handleLogout}

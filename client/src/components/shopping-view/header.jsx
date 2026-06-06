@@ -66,6 +66,7 @@ function MenuItems() {
 }
 
 import { LanguageSwitcher } from "../common/language-switcher";
+import ThemeToggle from "../common/theme-toggle";
 
 function HeaderRightContent() {
   const { user, isAuthenticated } = useSelector((state) => state.auth);
@@ -90,6 +91,7 @@ function HeaderRightContent() {
   if (!isAuthenticated) {
     return (
       <div className="flex lg:items-center lg:flex-row flex-col gap-4">
+        <ThemeToggle />
         <LanguageSwitcher />
         <Button
           onClick={() => navigate("/auth/login")}
@@ -110,6 +112,7 @@ function HeaderRightContent() {
 
   return (
     <div className="flex lg:items-center lg:flex-row flex-col gap-4">
+      <ThemeToggle />
       <LanguageSwitcher />
       <Button
         onClick={() => navigate("/shop/account")}

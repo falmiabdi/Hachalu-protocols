@@ -5,6 +5,7 @@ import { logoutUser } from "@/store/auth-slice";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 
 import { LanguageSwitcher } from "../common/language-switcher";
+import ThemeToggle from "../common/theme-toggle";
 
 function SellerHeader({ setOpen }) {
   const dispatch = useDispatch();
@@ -32,6 +33,7 @@ function SellerHeader({ setOpen }) {
       </div>
 
       <div className="flex items-center gap-5">
+        <ThemeToggle />
         <LanguageSwitcher />
         <div className="flex items-center gap-3 border-r border-gray-150 pr-5">
           <Avatar className="h-9 w-9 border-2 border-[#f59e0b] hover:scale-105 transition-transform cursor-pointer">

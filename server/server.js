@@ -151,7 +151,12 @@ setIO(io);
 mongoose
   .connect(mongoUri)
   .then(async () => {
-    console.log("MongoDB connected");
+    // Log WHICH database this process is bound to. If a seller is registered
+    // by one server instance but login is served by another pointed at a
+    // different DB (e.g. localhost vs Atlas), accounts appear "missing" right
+    // after creation. Printing host + db name makes such mismatches obvious.
+    const { host, port, name } = mongoose.connection;
+    console.log(`MongoDB connected → db="${name}" host="${host}${port ? ":" + port : ""}"`);
     if (!process.env.GEMINI_API_KEY) {
       console.warn("[WARN] GEMINI_API_KEY not set - using offline contract templates");
     }

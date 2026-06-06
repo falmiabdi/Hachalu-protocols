@@ -178,6 +178,34 @@ const registerSeller = async (req, res) => {
       throw shopSaveError;
     }
 
+    /* ── 5b. Persistence read-back guard ──────────────────────────
+       Before telling the admin "registered" and emailing credentials,
+       confirm the account is actually queryable by the SAME lookup the
+       login flow uses (findOne by normalized email). This guarantees
+       the seller is recognized immediately after registration; if the
+       write didn't land (write-concern/replication issue, wrong DB),
+       we fail loudly instead of sending a login link to a phantom row. */
+    const persisted = await User.findOne({ email: normalizedEmail }).select("_id role");
+    if (!persisted) {
+      // Roll back the half-created records and surface a clear error.
+      await Shop.findByIdAndDelete(newShop._id).catch(() => {});
+      await User.findByIdAndDelete(newUser._id).catch(() => {});
+      console.error(
+        `[registerSeller] read-back FAILED for ${normalizedEmail} — account not queryable after save. ` +
+          `Check that this process and the login process share the same MONGO_URI.`
+      );
+      return res.status(500).json({
+        success: false,
+        message:
+          "The seller account could not be confirmed in the database. No email was sent. " +
+          "Verify the server's MONGO_URI and try again.",
+      });
+    }
+    console.log(
+      `[registerSeller] read-back OK | id=${persisted._id} email=${normalizedEmail} — ` +
+        `account is recognizable by login.`
+    );
+
     /* ── 6. Send email with credentials (Gmail / SMTP via nodemailer) ─ */
     const loginUrl = appUrls.login();
     const emailSubject = "Welcome to StarGebeya - Your Seller Account is Ready";

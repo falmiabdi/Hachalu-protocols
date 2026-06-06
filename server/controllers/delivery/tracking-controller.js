@@ -348,7 +348,9 @@ const getAgentPublicProfile = async (req, res) => {
 // Agent fetches their own full delivery profile (incl. private docs/badges)
 const getMyDeliveryProfile = async (req, res) => {
   try {
-    const agent = await User.findById(req.user.id).select("userName email deliveryInfo role");
+    const agent = await User.findById(req.user.id).select(
+      "userName email deliveryInfo role profilePhoto profileBanner"
+    );
     if (!agent) {
       return res.status(404).json({ success: false, message: "User not found." });
     }
@@ -370,6 +372,8 @@ const updateDeliveryProfile = async (req, res) => {
       insuranceDocumentUrl,
       isAvailable,
       serviceAreas,
+      profilePhoto,
+      profileBanner,
     } = req.body;
 
     const agent = await User.findById(req.user.id);
@@ -378,6 +382,10 @@ const updateDeliveryProfile = async (req, res) => {
     }
 
     if (!agent.deliveryInfo) agent.deliveryInfo = {};
+
+    // Profile media (top-level, shared across roles)
+    if (profilePhoto !== undefined) agent.profilePhoto = profilePhoto;
+    if (profileBanner !== undefined) agent.profileBanner = profileBanner;
 
     if (vehicleType !== undefined) agent.deliveryInfo.vehicleType = vehicleType;
     if (vehiclePlate !== undefined) agent.deliveryInfo.vehiclePlate = vehiclePlate;
@@ -399,7 +407,13 @@ const updateDeliveryProfile = async (req, res) => {
     res.status(200).json({
       success: true,
       message: "Delivery profile updated.",
-      data: { userName: agent.userName, email: agent.email, deliveryInfo: agent.deliveryInfo },
+      data: {
+        userName: agent.userName,
+        email: agent.email,
+        deliveryInfo: agent.deliveryInfo,
+        profilePhoto: agent.profilePhoto,
+        profileBanner: agent.profileBanner,
+      },
     });
   } catch (e) {
     console.error("[updateDeliveryProfile]", e);
