@@ -5,6 +5,7 @@ import ShoppingOrders from "@/components/shopping-view/orders";
 import ChangePassword from "@/components/shopping-view/change-password";
 import WishlistTab from "@/components/shopping-view/wishlist";
 import { ChatPanel } from "@/components/common/chat-panel";
+import MessagesInbox from "@/components/common/messages-inbox";
 
 function ShoppingAccount() {
   return (
@@ -21,6 +22,7 @@ function ShoppingAccount() {
             <TabsList>
               <TabsTrigger value="orders">Orders</TabsTrigger>
               <TabsTrigger value="wishlist">Wishlist</TabsTrigger>
+              <TabsTrigger value="messages">Messages</TabsTrigger>
               <TabsTrigger value="address">Address</TabsTrigger>
               <TabsTrigger value="support">Support</TabsTrigger>
               <TabsTrigger value="security">Security</TabsTrigger>
@@ -30,6 +32,15 @@ function ShoppingAccount() {
             </TabsContent>
             <TabsContent value="wishlist">
               <WishlistTab />
+            </TabsContent>
+            <TabsContent value="messages">
+              <div className="py-4">
+                <h3 className="mb-1 text-lg font-bold text-foreground">Your Messages</h3>
+                <p className="mb-4 text-sm text-muted-foreground">
+                  Chat with sellers about products and orders, and coordinate with delivery agents.
+                </p>
+                <MessagesInbox emptyHint="No chats yet. Message a seller from a product page or a delivery agent from your order to start." />
+              </div>
             </TabsContent>
             <TabsContent value="address">
               <Address />

@@ -1,6 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { Send, MessageCircle } from "lucide-react";
+import {
+  Send,
+  MessageCircle,
+  Paperclip,
+  Reply,
+  Pencil,
+  Copy,
+  Trash2,
+  EyeOff,
+  X,
+  Check,
+  CheckCheck,
+  FileText,
+  Download,
+  SmilePlus,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,119 +27,385 @@ import {
   openConversation,
   fetchMessages,
   sendMessage,
+  editMessage,
+  deleteMessage,
+  reactToMessage,
   receiveMessage,
+  applyMessageUpdate,
+  applyMessageDelete,
   clearActiveConversation,
   setActiveConversation,
 } from "@/store/chat/chat-slice";
 import { getSocket } from "@/lib/socket";
+import UserAvatar from "@/components/common/user-avatar";
+
+const QUICK_EMOJIS = ["👍", "❤️", "😂", "🔥", "🙏", "😮"];
+const MAX_FILE = 8 * 1024 * 1024;
+const ALLOWED = ["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"];
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+const fmtTime = (d) =>
+  new Date(d).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function dateLabel(d) {
+  const date = new Date(d);
+  const today = new Date();
+  const yest = new Date();
+  yest.setDate(today.getDate() - 1);
+  const same = (a, b) => a.toDateString() === b.toDateString();
+  if (same(date, today)) return "Today";
+  if (same(date, yest)) return "Yesterday";
+  return date.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+}
+const prettySize = (n) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 /**
- * ChatPanel — self-contained real-time chat for a given context.
- *
- * Props:
- *   context: { context: "order", orderId, subOrderId } | { context: "job", jobId }
- *
- * On mount it find-or-creates the conversation, loads history, joins the
- * socket room, and live-appends incoming messages.
+ * ChatPanel — Telegram-style real-time chat for a given context.
+ * Supports text, image/PDF attachments, reply, edit, delete (for everyone /
+ * for me), reactions, typing indicator, read receipts and date separators.
+ * Styled with theme tokens so it adapts to light/dark mode.
  */
 export function ChatPanel({ context, conversation: presetConversation }) {
   const dispatch = useDispatch();
   const { user } = useSelector((s) => s.auth);
   const { activeConversation, messages, isLoading } = useSelector((s) => s.chat);
+  const myId = (user?.id || user?._id)?.toString();
+
   const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState([]); // {url,name,mime,size,kind}
+  const [replyTo, setReplyTo] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [typingUsers, setTypingUsers] = useState({}); // userId -> name
+  const [reactingId, setReactingId] = useState(null); // message id whose palette is open
+
   const bottomRef = useRef(null);
+  const fileRef = useRef(null);
+  const typingStopRef = useRef(null);
   const conversationId = activeConversation?._id;
 
-  // Resolve the conversation: either create/find by context, or use a preset
-  // (admin inbox passes an already-loaded conversation).
+  /* Resolve conversation: preset (admin inbox) or find/create by context. */
   useEffect(() => {
-    if (presetConversation) {
-      dispatch(setActiveConversation(presetConversation));
-    } else if (context) {
-      dispatch(openConversation(context));
-    }
-    return () => {
-      dispatch(clearActiveConversation());
-    };
+    if (presetConversation) dispatch(setActiveConversation(presetConversation));
+    else if (context) dispatch(openConversation(context));
+    return () => dispatch(clearActiveConversation());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(context), presetConversation?._id]);
 
-  // Once we have a conversation: load history, join room, subscribe to live msgs
+  /* Load history, join room, subscribe to all live events. */
   useEffect(() => {
     if (!conversationId) return;
     dispatch(fetchMessages(conversationId));
-
     const socket = getSocket();
     socket.emit("conversation:join", conversationId);
 
-    const handler = (msg) => dispatch(receiveMessage(msg));
-    socket.on("message:new", handler);
+    const onNew = (m) => dispatch(receiveMessage(m));
+    const onUpdate = (m) => dispatch(applyMessageUpdate(m));
+    const onDelete = (p) => dispatch(applyMessageDelete(p));
+    const onTyping = ({ conversationId: cid, userId, userName, isTyping }) => {
+      if (cid !== conversationId || userId === myId) return;
+      setTypingUsers((prev) => {
+        const next = { ...prev };
+        if (isTyping) next[userId] = userName || "Someone";
+        else delete next[userId];
+        return next;
+      });
+    };
+    socket.on("message:new", onNew);
+    socket.on("message:updated", onUpdate);
+    socket.on("message:deleted", onDelete);
+    socket.on("typing", onTyping);
 
     return () => {
       socket.emit("conversation:leave", conversationId);
-      socket.off("message:new", handler);
+      socket.off("message:new", onNew);
+      socket.off("message:updated", onUpdate);
+      socket.off("message:deleted", onDelete);
+      socket.off("typing", onTyping);
     };
-  }, [conversationId, dispatch]);
+  }, [conversationId, dispatch, myId]);
 
-  // Auto-scroll to newest
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length]);
+  }, [messages.length, typingUsers]);
 
-  const handleSend = (e) => {
-    e.preventDefault();
+  /* ── Typing emit (debounced stop) ─────────────────────────── */
+  const emitTyping = () => {
+    if (!conversationId) return;
+    const socket = getSocket();
+    socket.emit("typing", { conversationId, isTyping: true });
+    clearTimeout(typingStopRef.current);
+    typingStopRef.current = setTimeout(
+      () => socket.emit("typing", { conversationId, isTyping: false }),
+      1500
+    );
+  };
+
+  /* ── Attachments ──────────────────────────────────────────── */
+  const handleFiles = async (files) => {
+    const picked = Array.from(files || []);
+    for (const f of picked) {
+      if (!ALLOWED.includes(f.type)) {
+        alert(`Unsupported file: ${f.name}. Images and PDF only (no video).`);
+        continue;
+      }
+      if (f.size > MAX_FILE) {
+        alert(`${f.name} is larger than 8MB.`);
+        continue;
+      }
+      const url = await fileToDataUrl(f);
+      setAttachments((a) => [
+        ...a,
+        { url, name: f.name, mime: f.type, size: f.size, kind: f.type.startsWith("image/") ? "image" : "file" },
+      ]);
+    }
+  };
+
+  /* ── Send / edit ──────────────────────────────────────────── */
+  const handleSend = async (e) => {
+    e?.preventDefault();
     const text = draft.trim();
-    if (!text || !conversationId) return;
-    dispatch(sendMessage({ conversationId, text }));
+    if (editing) {
+      if (!text) return;
+      setBusy(true);
+      await dispatch(editMessage({ messageId: editing._id, text }));
+      setEditing(null);
+      setDraft("");
+      setBusy(false);
+      return;
+    }
+    if (!text && attachments.length === 0) return;
+    if (!conversationId) return;
+    setBusy(true);
+    await dispatch(
+      sendMessage({
+        conversationId,
+        text,
+        attachments,
+        replyTo: replyTo?._id || null,
+      })
+    );
+    setDraft("");
+    setAttachments([]);
+    setReplyTo(null);
+    setBusy(false);
+    getSocket().emit("typing", { conversationId, isTyping: false });
+  };
+
+  const startEdit = (m) => {
+    setEditing(m);
+    setReplyTo(null);
+    setDraft(m.text || "");
+  };
+  const cancelComposerState = () => {
+    setEditing(null);
+    setReplyTo(null);
     setDraft("");
   };
 
-  const myId = user?.id || user?._id;
+  const react = (m, emoji) => {
+    setReactingId(null);
+    dispatch(reactToMessage({ messageId: m._id, emoji }));
+  };
+  const copy = (m) => navigator.clipboard?.writeText(m.text || "");
+  const delEveryone = (m) => dispatch(deleteMessage({ messageId: m._id, scope: "everyone" }));
+  const delForMe = (m) => dispatch(deleteMessage({ messageId: m._id, scope: "me" }));
+
+  const typingNames = Object.values(typingUsers);
+
+  // The "other" participant — drives the header avatar + verified badge.
+  const other = (activeConversation?.participants || []).find(
+    (p) => (p.user?._id || p.user)?.toString() !== myId
+  )?.user;
+  const otherVerified = !!other?.sellerInfo?.isVerified;
+  const headerName = other?.userName || activeConversation?.title || "Conversation";
 
   return (
-    <div className="flex h-[28rem] flex-col rounded-lg border bg-white">
-      {/* Participants header */}
-      <div className="border-b bg-slate-50 px-4 py-2.5">
-        <p className="text-sm font-semibold text-slate-800">
-          {activeConversation?.title || "Conversation"}
-        </p>
-        <p className="text-xs text-slate-500">
-          {(activeConversation?.participants || [])
-            .map((p) => p.user?.userName || p.role)
-            .join(" · ")}
-        </p>
+    <div className="flex h-[30rem] flex-col rounded-lg border border-border bg-background">
+      {/* Header */}
+      <div className="flex items-center gap-3 border-b border-border bg-muted px-4 py-2.5">
+        <UserAvatar src={other?.profilePhoto} name={headerName} verified={otherVerified} size="sm" />
+        <div className="min-w-0">
+          <p className="flex items-center gap-1 truncate text-sm font-semibold text-foreground">
+            {activeConversation?.title || headerName}
+            {other?.role && (
+              <span className="rounded-full bg-background px-1.5 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">
+                {other.role.replace("_", " ")}
+              </span>
+            )}
+          </p>
+          <p className="truncate text-xs text-muted-foreground">
+            {typingNames.length
+              ? `${typingNames.join(", ")} typing…`
+              : (activeConversation?.participants || [])
+                  .map((p) => p.user?.userName || p.role)
+                  .join(" · ")}
+          </p>
+        </div>
       </div>
 
       {/* Messages */}
-      <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
+      <div className="flex-1 space-y-1 overflow-y-auto px-3 py-3">
         {isLoading && messages.length === 0 ? (
-          <p className="text-center text-sm text-slate-400">Loading…</p>
+          <p className="text-center text-sm text-muted-foreground">Loading…</p>
         ) : messages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center text-slate-400">
+          <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
             <MessageCircle className="mb-2 h-8 w-8" />
             <p className="text-sm">No messages yet. Say hello 👋</p>
           </div>
         ) : (
-          messages.map((m) => {
-            const mine = (m.sender?._id || m.sender)?.toString() === myId?.toString();
+          messages.map((m, idx) => {
+            const mine = (m.sender?._id || m.sender)?.toString() === myId;
+            const prev = messages[idx - 1];
+            const showDate =
+              !prev || dateLabel(prev.createdAt) !== dateLabel(m.createdAt);
+            const readByOther = (m.readBy || []).some((r) => (r?._id || r)?.toString() !== myId);
+
             return (
-              <div
-                key={m._id}
-                className={`flex ${mine ? "justify-end" : "justify-start"}`}
-              >
-                <div
-                  className={`max-w-[75%] rounded-2xl px-3 py-2 text-sm ${
-                    mine
-                      ? "rounded-br-sm bg-blue-600 text-white"
-                      : "rounded-bl-sm bg-slate-100 text-slate-800"
-                  }`}
-                >
-                  {!mine && (
-                    <p className="mb-0.5 text-[11px] font-semibold text-blue-700">
-                      {m.senderName || m.senderRole}
-                    </p>
-                  )}
-                  <p className="whitespace-pre-wrap break-words">{m.text}</p>
+              <div key={m._id}>
+                {showDate && (
+                  <div className="my-2 flex justify-center">
+                    <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                      {dateLabel(m.createdAt)}
+                    </span>
+                  </div>
+                )}
+
+                <div className={`group flex ${mine ? "justify-end" : "justify-start"}`}>
+                  <div className="relative max-w-[78%]">
+                    {/* Hover toolbar */}
+                    {!m.deleted && (
+                      <div
+                        className={`absolute -top-3 z-10 hidden gap-0.5 rounded-full border border-border bg-background p-0.5 shadow-sm group-hover:flex ${
+                          mine ? "right-0" : "left-0"
+                        }`}
+                      >
+                        <button title="React" className="rounded-full p-1 hover:bg-muted" onClick={() => setReactingId(reactingId === m._id ? null : m._id)}>
+                          <SmilePlus className="h-3.5 w-3.5" />
+                        </button>
+                        <button title="Reply" className="rounded-full p-1 hover:bg-muted" onClick={() => { setReplyTo(m); setEditing(null); }}>
+                          <Reply className="h-3.5 w-3.5" />
+                        </button>
+                        {mine && m.text && (
+                          <button title="Edit" className="rounded-full p-1 hover:bg-muted" onClick={() => startEdit(m)}>
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {m.text && (
+                          <button title="Copy" className="rounded-full p-1 hover:bg-muted" onClick={() => copy(m)}>
+                            <Copy className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button title="Delete for me" className="rounded-full p-1 hover:bg-muted" onClick={() => delForMe(m)}>
+                          <EyeOff className="h-3.5 w-3.5" />
+                        </button>
+                        {mine && (
+                          <button title="Delete for everyone" className="rounded-full p-1 text-rose-500 hover:bg-muted" onClick={() => delEveryone(m)}>
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Reaction palette */}
+                    {reactingId === m._id && (
+                      <div className={`absolute -top-9 z-20 flex gap-1 rounded-full border border-border bg-background px-2 py-1 shadow ${mine ? "right-0" : "left-0"}`}>
+                        {QUICK_EMOJIS.map((e) => (
+                          <button key={e} className="text-base hover:scale-125 transition-transform" onClick={() => react(m, e)}>
+                            {e}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div
+                      className={`rounded-2xl px-3 py-2 text-sm ${
+                        mine
+                          ? "rounded-br-sm bg-primary text-primary-foreground"
+                          : "rounded-bl-sm bg-muted text-foreground"
+                      }`}
+                    >
+                      {!mine && !m.deleted && (
+                        <p className="mb-0.5 text-[11px] font-semibold opacity-80">
+                          {m.senderName || m.senderRole}
+                        </p>
+                      )}
+
+                      {/* Reply quote */}
+                      {m.replyTo && !m.deleted && (
+                        <div className="mb-1 rounded-md border-l-2 border-current/40 bg-black/10 px-2 py-1 text-[11px] opacity-80">
+                          <span className="font-semibold">{m.replyTo.senderName || "Reply"}</span>
+                          <p className="line-clamp-2">{m.replyTo.deleted ? "Deleted message" : (m.replyTo.text || "📎 Attachment")}</p>
+                        </div>
+                      )}
+
+                      {m.deleted ? (
+                        <p className="italic opacity-70">🚫 This message was deleted</p>
+                      ) : (
+                        <>
+                          {/* Image attachments */}
+                          {(m.attachments || []).some((a) => a.kind === "image") && (
+                            <div className="mb-1 grid grid-cols-2 gap-1">
+                              {m.attachments.filter((a) => a.kind === "image").map((a, i) => (
+                                <a key={i} href={a.url} target="_blank" rel="noreferrer" title="Open / download">
+                                  <img src={a.url} alt={a.name} className="h-28 w-full rounded-lg object-cover" />
+                                </a>
+                              ))}
+                            </div>
+                          )}
+                          {/* File attachments */}
+                          {(m.attachments || []).filter((a) => a.kind === "file").map((a, i) => (
+                            <a key={i} href={a.url} download={a.name} className="mb-1 flex items-center gap-2 rounded-lg bg-black/10 px-2 py-1.5">
+                              <FileText className="h-4 w-4 shrink-0" />
+                              <span className="flex-1 truncate text-xs">{a.name || "File"}</span>
+                              <span className="text-[10px] opacity-70">{prettySize(a.size)}</span>
+                              <Download className="h-3.5 w-3.5" />
+                            </a>
+                          ))}
+                          {m.text && <p className="whitespace-pre-wrap break-words">{m.text}</p>}
+                        </>
+                      )}
+
+                      {/* meta: time · edited · receipts */}
+                      <div className="mt-0.5 flex items-center justify-end gap-1 text-[10px] opacity-70">
+                        {m.edited && !m.deleted && <span>edited</span>}
+                        <span>{fmtTime(m.createdAt)}</span>
+                        {mine && !m.deleted && (
+                          readByOther ? <CheckCheck className="h-3 w-3 text-sky-300" /> : <Check className="h-3 w-3" />
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Reactions */}
+                    {!m.deleted && (m.reactions || []).length > 0 && (
+                      <div className={`mt-0.5 flex flex-wrap gap-1 ${mine ? "justify-end" : "justify-start"}`}>
+                        {Object.entries(
+                          m.reactions.reduce((acc, r) => ((acc[r.emoji] = (acc[r.emoji] || 0) + 1), acc), {})
+                        ).map(([emoji, count]) => {
+                          const mineReact = m.reactions.some(
+                            (r) => r.emoji === emoji && (r.user?._id || r.user)?.toString() === myId
+                          );
+                          return (
+                            <button
+                              key={emoji}
+                              onClick={() => react(m, emoji)}
+                              className={`rounded-full border px-1.5 py-0.5 text-[11px] ${
+                                mineReact ? "border-primary bg-primary/10" : "border-border bg-background"
+                              }`}
+                            >
+                              {emoji} {count}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -133,20 +414,75 @@ export function ChatPanel({ context, conversation: presetConversation }) {
         <div ref={bottomRef} />
       </div>
 
+      {/* Reply / edit banner */}
+      {(replyTo || editing) && (
+        <div className="flex items-center gap-2 border-t border-border bg-muted px-3 py-1.5 text-xs">
+          {editing ? <Pencil className="h-3.5 w-3.5" /> : <Reply className="h-3.5 w-3.5" />}
+          <div className="flex-1 truncate">
+            <span className="font-semibold">{editing ? "Editing" : `Reply to ${replyTo.senderName || "message"}`}</span>
+            <span className="ml-2 text-muted-foreground">{(editing || replyTo).text || "📎 Attachment"}</span>
+          </div>
+          <button onClick={cancelComposerState} className="rounded-full p-1 hover:bg-background">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Attachment previews */}
+      {attachments.length > 0 && (
+        <div className="flex flex-wrap gap-2 border-t border-border px-3 py-2">
+          {attachments.map((a, i) => (
+            <div key={i} className="relative">
+              {a.kind === "image" ? (
+                <img src={a.url} alt={a.name} className="h-14 w-14 rounded-md object-cover" />
+              ) : (
+                <div className="flex h-14 w-14 flex-col items-center justify-center rounded-md bg-muted text-[9px]">
+                  <FileText className="h-5 w-5" />
+                  <span className="truncate px-1">{a.name}</span>
+                </div>
+              )}
+              <button
+                onClick={() => setAttachments((arr) => arr.filter((_, j) => j !== i))}
+                className="absolute -right-1.5 -top-1.5 rounded-full bg-rose-500 p-0.5 text-white"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Composer */}
-      <form onSubmit={handleSend} className="flex items-center gap-2 border-t p-3">
+      <form onSubmit={handleSend} className="flex items-center gap-2 border-t border-border p-3">
+        <input
+          ref={fileRef}
+          type="file"
+          multiple
+          accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+          className="hidden"
+          onChange={(e) => { handleFiles(e.target.files); e.target.value = ""; }}
+        />
+        <button
+          type="button"
+          title="Attach image or PDF"
+          onClick={() => fileRef.current?.click()}
+          disabled={!conversationId || !!editing}
+          className="rounded-full p-2 text-muted-foreground hover:bg-muted disabled:opacity-50"
+        >
+          <Paperclip className="h-4 w-4" />
+        </button>
         <input
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder="Type a message…"
+          onChange={(e) => { setDraft(e.target.value); emitTyping(); }}
+          placeholder={editing ? "Edit message…" : "Type a message…"}
           disabled={!conversationId}
-          className="flex-1 rounded-full border border-slate-200 px-4 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+          className="flex-1 rounded-full border border-border bg-background px-4 py-2 text-sm text-foreground outline-none focus:border-primary"
         />
         <Button
           type="submit"
           size="icon"
-          disabled={!draft.trim() || !conversationId}
-          className="rounded-full bg-blue-600 hover:bg-blue-700"
+          disabled={busy || (!draft.trim() && attachments.length === 0)}
+          className="rounded-full"
         >
           <Send className="h-4 w-4" />
         </Button>
@@ -157,7 +493,6 @@ export function ChatPanel({ context, conversation: presetConversation }) {
 
 /**
  * ChatDialog — a button that opens ChatPanel inside a modal.
- * Mounts ChatPanel only while open so sockets are scoped to use.
  */
 export function ChatDialog({ context, label = "Message", triggerClassName = "" }) {
   const [open, setOpen] = useState(false);
@@ -168,7 +503,7 @@ export function ChatDialog({ context, label = "Message", triggerClassName = "" }
         variant="outline"
         size="sm"
         onClick={() => setOpen(true)}
-        className={`gap-1.5 border-blue-200 text-blue-700 hover:bg-blue-50 ${triggerClassName}`}
+        className={`gap-1.5 ${triggerClassName}`}
       >
         <MessageCircle className="h-4 w-4" />
         {label}
@@ -178,9 +513,7 @@ export function ChatDialog({ context, label = "Message", triggerClassName = "" }
           <DialogHeader className="px-4 pt-4">
             <DialogTitle className="text-base">Messages</DialogTitle>
           </DialogHeader>
-          <div className="px-4 pb-4">
-            {open && <ChatPanel context={context} />}
-          </div>
+          <div className="px-4 pb-4">{open && <ChatPanel context={context} />}</div>
         </DialogContent>
       </Dialog>
     </>

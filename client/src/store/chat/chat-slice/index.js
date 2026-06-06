@@ -58,11 +58,60 @@ export const fetchMessages = createAsyncThunk(
 
 export const sendMessage = createAsyncThunk(
   "/chat/sendMessage",
-  async ({ conversationId, text }, { rejectWithValue }) => {
+  async ({ conversationId, text, attachments, type, replyTo, cardData }, { rejectWithValue }) => {
     try {
       const res = await axios.post(
         `${BASE_URL}/conversations/${conversationId}/messages`,
+        { text, attachments, type, replyTo, cardData },
+        { withCredentials: true }
+      );
+      return res.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+export const editMessage = createAsyncThunk(
+  "/chat/editMessage",
+  async ({ messageId, text }, { rejectWithValue }) => {
+    try {
+      const res = await axios.patch(
+        `${BASE_URL}/messages/${messageId}`,
         { text },
+        { withCredentials: true }
+      );
+      return res.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+// scope: "everyone" → tombstone for all; "me" → hide locally only
+export const deleteMessage = createAsyncThunk(
+  "/chat/deleteMessage",
+  async ({ messageId, scope = "everyone" }, { rejectWithValue }) => {
+    try {
+      if (scope === "me") {
+        await axios.post(`${BASE_URL}/messages/${messageId}/delete-for-me`, {}, { withCredentials: true });
+      } else {
+        await axios.delete(`${BASE_URL}/messages/${messageId}`, { withCredentials: true });
+      }
+      return { messageId, scope };
+    } catch (error) {
+      return rejectWithValue(error.response?.data || error.message);
+    }
+  }
+);
+
+export const reactToMessage = createAsyncThunk(
+  "/chat/reactToMessage",
+  async ({ messageId, emoji }, { rejectWithValue }) => {
+    try {
+      const res = await axios.post(
+        `${BASE_URL}/messages/${messageId}/react`,
+        { emoji },
         { withCredentials: true }
       );
       return res.data;
@@ -86,6 +135,30 @@ const chatSlice = createSlice({
       ) {
         state.messages.push(msg);
       }
+    },
+    // Replace a message in place (socket "message:updated" — edit/react).
+    applyMessageUpdate(state, action) {
+      const msg = action.payload;
+      const i = state.messages.findIndex((m) => m._id === msg._id);
+      if (i !== -1) state.messages[i] = { ...state.messages[i], ...msg };
+    },
+    // Mark a message as a tombstone (socket "message:deleted").
+    applyMessageDelete(state, action) {
+      const id = action.payload?._id || action.payload;
+      const i = state.messages.findIndex((m) => m._id === id);
+      if (i !== -1) {
+        state.messages[i] = {
+          ...state.messages[i],
+          deleted: true,
+          text: "",
+          attachments: [],
+          reactions: [],
+        };
+      }
+    },
+    // Remove a message from this client's list (delete-for-me).
+    removeMessageLocal(state, action) {
+      state.messages = state.messages.filter((m) => m._id !== action.payload);
     },
     clearActiveConversation(state) {
       state.activeConversation = null;
@@ -122,9 +195,43 @@ const chatSlice = createSlice({
         if (msg && !state.messages.some((m) => m._id === msg._id)) {
           state.messages.push(msg);
         }
+      })
+      .addCase(editMessage.fulfilled, (state, action) => {
+        const msg = action.payload.data;
+        const i = state.messages.findIndex((m) => m._id === msg._id);
+        if (i !== -1) state.messages[i] = { ...state.messages[i], ...msg };
+      })
+      .addCase(reactToMessage.fulfilled, (state, action) => {
+        const msg = action.payload.data;
+        const i = state.messages.findIndex((m) => m._id === msg._id);
+        if (i !== -1) state.messages[i] = { ...state.messages[i], ...msg };
+      })
+      .addCase(deleteMessage.fulfilled, (state, action) => {
+        const { messageId, scope } = action.payload;
+        if (scope === "me") {
+          state.messages = state.messages.filter((m) => m._id !== messageId);
+        } else {
+          const i = state.messages.findIndex((m) => m._id === messageId);
+          if (i !== -1) {
+            state.messages[i] = {
+              ...state.messages[i],
+              deleted: true,
+              text: "",
+              attachments: [],
+              reactions: [],
+            };
+          }
+        }
       });
   },
 });
 
-export const { receiveMessage, clearActiveConversation, setActiveConversation } = chatSlice.actions;
+export const {
+  receiveMessage,
+  applyMessageUpdate,
+  applyMessageDelete,
+  removeMessageLocal,
+  clearActiveConversation,
+  setActiveConversation,
+} = chatSlice.actions;
 export default chatSlice.reducer;

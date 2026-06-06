@@ -36,4 +36,19 @@ function emitMessage(conversation, message) {
   });
 }
 
-module.exports = { setIO, getIO, emitMessage };
+/** Emit any conversation-scoped event to everyone viewing it. */
+function emitToConversation(conversationId, event, payload) {
+  if (!io) return;
+  io.to(`conv:${conversationId.toString()}`).emit(event, payload);
+}
+
+/** Ping each participant's personal room (cross-page notifications). */
+function emitToParticipants(conversation, event, payload) {
+  if (!io) return;
+  (conversation.participants || []).forEach((p) => {
+    const uid = (p.user?._id || p.user)?.toString();
+    if (uid) io.to(`user:${uid}`).emit(event, payload);
+  });
+}
+
+module.exports = { setIO, getIO, emitMessage, emitToConversation, emitToParticipants };

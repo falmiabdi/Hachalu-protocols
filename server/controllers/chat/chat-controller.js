@@ -2,7 +2,65 @@ const Conversation = require("../../models/Conversation");
 const Message = require("../../models/Message");
 const Order = require("../../models/Order");
 const DeliveryJob = require("../../models/DeliveryJob");
-const { emitMessage } = require("../../helpers/socket");
+const {
+  emitMessage,
+  emitToConversation,
+  emitToParticipants,
+} = require("../../helpers/socket");
+
+/* Attachment validation — allow images + documents, block video. */
+const ATTACH_BLOCK = /^video\//i;
+const ATTACH_ALLOW = [
+  /^image\//,
+  /^application\/pdf$/,
+  /^application\/(msword|vnd\.|zip|x-zip-compressed|octet-stream)/,
+  /^text\//,
+];
+function sanitizeAttachments(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 10).map((a) => {
+    const mime = String(a.mime || "");
+    if (ATTACH_BLOCK.test(mime)) {
+      const err = new Error("Video attachments are not allowed yet.");
+      err.status = 415;
+      throw err;
+    }
+    if (mime && !ATTACH_ALLOW.some((r) => r.test(mime))) {
+      const err = new Error(`Unsupported file type: ${mime}`);
+      err.status = 415;
+      throw err;
+    }
+    return {
+      url: a.url,
+      name: a.name || "",
+      mime,
+      size: Number(a.size) || 0,
+      kind: /^image\//.test(mime) ? "image" : "file",
+    };
+  });
+}
+
+/* Short preview used for the conversation list's lastMessage. */
+function previewFor(message) {
+  if (message.text) return message.text;
+  const imgs = (message.attachments || []).filter((a) => a.kind === "image").length;
+  if (imgs) return `📷 ${imgs > 1 ? `${imgs} photos` : "Photo"}`;
+  if ((message.attachments || []).length) return "📎 Attachment";
+  if (message.type === "product") return "🛍️ Product";
+  if (message.type === "order") return "📦 Order";
+  return "Message";
+}
+
+/* Load a message + its conversation and check the requester can touch it. */
+async function loadMessageForActor(messageId, user) {
+  const message = await Message.findById(messageId);
+  if (!message) return { error: { status: 404, message: "Message not found." } };
+  const conversation = await Conversation.findById(message.conversation);
+  if (!conversation || !canAccess(conversation, user)) {
+    return { error: { status: 403, message: "Access denied." } };
+  }
+  return { message, conversation };
+}
 
 /* ─────────────────────────────────────────────────────────────
    Resolve the participant set + deterministic key for a context.
@@ -133,7 +191,7 @@ const getOrCreateConversation = async (req, res) => {
       await conversation.save();
     }
 
-    await conversation.populate("participants.user", "userName email role");
+    await conversation.populate("participants.user", "userName email role profilePhoto sellerInfo.isVerified");
 
     res.status(200).json({ success: true, data: conversation });
   } catch (e) {
@@ -154,7 +212,7 @@ const getMyConversations = async (req, res) => {
 
     const conversations = await Conversation.find(filter)
       .sort({ lastMessageAt: -1 })
-      .populate("participants.user", "userName email role");
+      .populate("participants.user", "userName email role profilePhoto sellerInfo.isVerified");
 
     // Attach unread counts
     const withUnread = await Promise.all(
@@ -187,13 +245,24 @@ const getMessages = async (req, res) => {
       return res.status(403).json({ success: false, message: "Access denied." });
     }
 
-    const messages = await Message.find({ conversation: conversationId }).sort({ createdAt: 1 });
+    const messages = await Message.find({
+      conversation: conversationId,
+      deletedFor: { $ne: req.user.id }, // hide messages this user deleted for themselves
+    })
+      .sort({ createdAt: 1 })
+      .populate("replyTo", "text type senderName sender attachments deleted");
 
     // Mark all incoming messages as read by this user
     await Message.updateMany(
       { conversation: conversationId, sender: { $ne: req.user.id }, readBy: { $ne: req.user.id } },
       { $addToSet: { readBy: req.user.id } }
     );
+
+    // Tell the room this user has read up to now (live read receipts).
+    emitToConversation(conversationId, "message:seen", {
+      conversationId,
+      userId: req.user.id,
+    });
 
     res.status(200).json({ success: true, data: messages });
   } catch (e) {
@@ -206,9 +275,17 @@ const getMessages = async (req, res) => {
 const sendMessage = async (req, res) => {
   try {
     const { conversationId } = req.params;
-    const { text } = req.body;
+    const { text, type, replyTo, cardData } = req.body;
 
-    if (!text || !text.trim()) {
+    let attachments = [];
+    try {
+      attachments = sanitizeAttachments(req.body.attachments);
+    } catch (vErr) {
+      return res.status(vErr.status || 400).json({ success: false, message: vErr.message });
+    }
+
+    const hasBody = (text && text.trim()) || attachments.length || cardData;
+    if (!hasBody) {
       return res.status(400).json({ success: false, message: "Message cannot be empty." });
     }
 
@@ -229,16 +306,33 @@ const sendMessage = async (req, res) => {
       conversation.participants.push({ user: req.user.id, role: req.user.role });
     }
 
-    const message = await Message.create({
+    // Infer type when not provided.
+    let msgType = type;
+    if (!msgType) {
+      if (cardData) msgType = "order";
+      else if (attachments.some((a) => a.kind === "image")) msgType = "image";
+      else if (attachments.length) msgType = "file";
+      else msgType = "text";
+    }
+
+    let message = await Message.create({
       conversation: conversationId,
       sender: req.user.id,
       senderName: req.user.userName,
       senderRole: req.user.role,
-      text: text.trim(),
+      type: msgType,
+      text: (text || "").trim(),
+      attachments,
+      cardData: cardData || null,
+      replyTo: replyTo || null,
       readBy: [req.user.id],
     });
 
-    conversation.lastMessage = message.text;
+    if (replyTo) {
+      message = await message.populate("replyTo", "text type senderName sender attachments deleted");
+    }
+
+    conversation.lastMessage = previewFor(message);
     conversation.lastMessageAt = message.createdAt;
     await conversation.save();
 
@@ -251,9 +345,112 @@ const sendMessage = async (req, res) => {
   }
 };
 
+/* ── Edit a message (sender only, not deleted) ───────────────── */
+const editMessage = async (req, res) => {
+  try {
+    const { text } = req.body;
+    if (!text || !text.trim()) {
+      return res.status(400).json({ success: false, message: "Text required." });
+    }
+    const { message, conversation, error } = await loadMessageForActor(req.params.messageId, req.user);
+    if (error) return res.status(error.status).json({ success: false, message: error.message });
+
+    if (message.sender.toString() !== req.user.id) {
+      return res.status(403).json({ success: false, message: "You can only edit your own messages." });
+    }
+    if (message.deleted) {
+      return res.status(400).json({ success: false, message: "Message was deleted." });
+    }
+
+    message.text = text.trim();
+    message.edited = true;
+    message.editedAt = new Date();
+    await message.save();
+
+    emitToConversation(conversation._id, "message:updated", message.toObject());
+    res.status(200).json({ success: true, data: message });
+  } catch (e) {
+    console.error("[editMessage]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+/* ── Delete for everyone (sender or admin) → tombstone ───────── */
+const deleteMessageForEveryone = async (req, res) => {
+  try {
+    const { message, conversation, error } = await loadMessageForActor(req.params.messageId, req.user);
+    if (error) return res.status(error.status).json({ success: false, message: error.message });
+
+    const isAdmin = req.user.role === "admin" || req.user.role === "superadmin";
+    if (message.sender.toString() !== req.user.id && !isAdmin) {
+      return res.status(403).json({ success: false, message: "Not allowed." });
+    }
+
+    message.deleted = true;
+    message.deletedAt = new Date();
+    message.text = "";
+    message.attachments = [];
+    message.cardData = null;
+    message.reactions = [];
+    await message.save();
+
+    emitToConversation(conversation._id, "message:deleted", { _id: message._id.toString() });
+    res.status(200).json({ success: true, data: { _id: message._id } });
+  } catch (e) {
+    console.error("[deleteMessageForEveryone]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+/* ── Delete for me (hide only for the requester) ─────────────── */
+const deleteMessageForMe = async (req, res) => {
+  try {
+    const { message, error } = await loadMessageForActor(req.params.messageId, req.user);
+    if (error) return res.status(error.status).json({ success: false, message: error.message });
+
+    await Message.updateOne({ _id: message._id }, { $addToSet: { deletedFor: req.user.id } });
+    res.status(200).json({ success: true, data: { _id: message._id } });
+  } catch (e) {
+    console.error("[deleteMessageForMe]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+/* ── Toggle a reaction (one emoji per user per message) ──────── */
+const reactToMessage = async (req, res) => {
+  try {
+    const { emoji } = req.body;
+    if (!emoji) return res.status(400).json({ success: false, message: "Emoji required." });
+
+    const { message, conversation, error } = await loadMessageForActor(req.params.messageId, req.user);
+    if (error) return res.status(error.status).json({ success: false, message: error.message });
+
+    const mine = message.reactions.find((r) => r.user.toString() === req.user.id);
+    if (mine && mine.emoji === emoji) {
+      // same emoji → remove (toggle off)
+      message.reactions = message.reactions.filter((r) => r.user.toString() !== req.user.id);
+    } else if (mine) {
+      mine.emoji = emoji; // switch emoji
+    } else {
+      message.reactions.push({ user: req.user.id, emoji });
+    }
+    await message.save();
+
+    emitToConversation(conversation._id, "message:updated", message.toObject());
+    res.status(200).json({ success: true, data: message });
+  } catch (e) {
+    console.error("[reactToMessage]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
 module.exports = {
   getOrCreateConversation,
   getMyConversations,
   getMessages,
   sendMessage,
+  editMessage,
+  deleteMessageForEveryone,
+  deleteMessageForMe,
+  reactToMessage,
 };

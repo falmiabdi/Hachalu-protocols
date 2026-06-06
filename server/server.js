@@ -144,6 +144,17 @@ io.on("connection", (socket) => {
   socket.on("conversation:leave", (conversationId) => {
     if (conversationId) socket.leave(`conv:${conversationId}`);
   });
+
+  // Typing indicator — relay to others in the room (not the sender).
+  socket.on("typing", ({ conversationId, isTyping }) => {
+    if (!conversationId) return;
+    socket.to(`conv:${conversationId}`).emit("typing", {
+      conversationId,
+      userId: socket.user.id,
+      userName: socket.user.userName,
+      isTyping: !!isTyping,
+    });
+  });
 });
 
 setIO(io);
