@@ -15,6 +15,7 @@ import {
   FileText,
   Download,
   SmilePlus,
+  PackageCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -43,6 +44,18 @@ import VerificationBadge from "@/components/common/verification-badge";
 const QUICK_EMOJIS = ["👍", "❤️", "😂", "🔥", "🙏", "😮"];
 const MAX_FILE = 8 * 1024 * 1024;
 const ALLOWED = ["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"];
+
+/* Prefilled prompts for "delivery materials & logistics" coordination.
+   Shown above the composer whenever the chat context is an order, so
+   the seller/agent/buyer can ask about packaging, pickup, dimensions
+   and special handling in one click. */
+const DELIVERY_QUICK_PROMPTS = [
+  "What packaging are you using? Box / bag / wrap?",
+  "Estimated total weight and dimensions?",
+  "What's the best pickup time and address?",
+  "Any fragile items I should handle with care?",
+  "Do you need cold-chain or special handling?",
+];
 
 function fileToDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -263,6 +276,20 @@ export function ChatPanel({ context, conversation: presetConversation }) {
         </div>
       </div>
 
+      {/* Delivery materials / logistics banner — only on order chats */}
+      {activeConversation?.context === "order" ? (
+        <div className="flex items-start gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-amber-900">
+          <PackageCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <div className="text-[11px] font-semibold leading-snug">
+            <span className="font-bold uppercase tracking-wide">Delivery & materials</span>
+            <span className="ml-1 text-amber-800">
+              Use this thread to coordinate packaging, pickup timing,
+              dimensions and special handling with the buyer and delivery agent.
+            </span>
+          </div>
+        </div>
+      ) : null}
+
       {/* Messages */}
       <div className="flex-1 space-y-1 overflow-y-auto px-3 py-3">
         {isLoading && messages.length === 0 ? (
@@ -281,6 +308,89 @@ export function ChatPanel({ context, conversation: presetConversation }) {
             const showDate =
               !prev || dateLabel(prev.createdAt) !== dateLabel(m.createdAt);
             const readByOther = (m.readBy || []).some((r) => (r?._id || r)?.toString() !== myId);
+
+            /* Payment-receipt card — full-width centered block. Shows
+               the payer's avatar + name beneath the receipt so the
+               recipient (seller / delivery agent) instantly sees who
+               paid and how to reach them. */
+            if (m.cardData?.kind === "payment-receipt") {
+              const card = m.cardData;
+              return (
+                <div key={m._id}>
+                  {showDate && (
+                    <div className="my-2 flex justify-center">
+                      <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                        {dateLabel(m.createdAt)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="my-3 flex justify-center">
+                    <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50 shadow-sm">
+                      <div className="flex items-center justify-between border-b border-emerald-200 bg-emerald-100/70 px-4 py-2">
+                        <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-emerald-800">
+                          <Check className="h-3.5 w-3.5" />
+                          Payment received
+                        </div>
+                        <span className="text-xs font-semibold text-emerald-700">
+                          {fmtTime(m.createdAt)}
+                        </span>
+                      </div>
+                      <div className="space-y-3 p-4">
+                        <div className="text-center">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                            Amount paid
+                          </p>
+                          <p className="mt-0.5 text-2xl font-black text-emerald-900">
+                            {Number(card.amount || 0).toFixed(2)}{" "}
+                            <span className="text-base font-bold">{card.currency || "USD"}</span>
+                          </p>
+                          {card.paymentMethod ? (
+                            <p className="mt-0.5 text-[11px] font-medium uppercase text-emerald-700">
+                              via {card.paymentMethod}
+                            </p>
+                          ) : null}
+                        </div>
+
+                        {/* Payer contact card — name + avatar directly beneath
+                            the receipt so the seller sees exactly who paid. */}
+                        <div className="rounded-xl border border-emerald-200 bg-white p-3">
+                          <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                            From
+                          </p>
+                          <div className="flex items-center gap-3">
+                            <UserAvatar
+                              src={card.payerPhoto}
+                              name={card.payerName}
+                              size="md"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-extrabold text-slate-900">
+                                {card.payerName || "Buyer"}
+                              </p>
+                              {card.payerEmail ? (
+                                <p className="truncate text-xs font-medium text-slate-600">
+                                  {card.payerEmail}
+                                </p>
+                              ) : null}
+                              {card.payerPhone ? (
+                                <p className="truncate text-xs font-medium text-slate-600">
+                                  📞 {card.payerPhone}
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                          {card.payerNotes ? (
+                            <p className="mt-2 rounded-md bg-slate-50 px-2 py-1.5 text-xs italic text-slate-700">
+                              "{card.payerNotes}"
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
 
             return (
               <div key={m._id}>
@@ -506,6 +616,27 @@ export function ChatPanel({ context, conversation: presetConversation }) {
           ))}
         </div>
       )}
+
+      {/* Delivery materials quick prompts — order chats only, hidden
+          once the thread has 3+ messages so it doesn't clutter mature
+          conversations. */}
+      {activeConversation?.context === "order" && messages.length < 3 && !editing ? (
+        <div className="flex flex-wrap gap-1.5 border-t border-border bg-muted/40 px-3 py-2">
+          <span className="self-center text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+            Ask about delivery
+          </span>
+          {DELIVERY_QUICK_PROMPTS.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              onClick={() => setDraft(prompt)}
+              className="rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground transition hover:border-primary hover:bg-primary/10"
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {/* Composer */}
       <form onSubmit={handleSend} className="flex items-center gap-2 border-t border-border p-3">

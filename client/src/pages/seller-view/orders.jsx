@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import { useNavigate } from "react-router-dom";
 import { fetchSellerOrders, updateSubOrderStatus } from "@/store/seller/shop-slice";
 import {
   Calendar,
   DollarSign,
   Eye,
+  ImageOff,
   MapPin,
+  MessageCircle,
   Package,
+  Phone,
   ReceiptText,
+  StickyNote,
   Truck,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -22,8 +27,6 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/use-toast";
-import { ChatDialog } from "@/components/common/chat-panel";
-import { Phone, StickyNote } from "lucide-react";
 
 const money = (value) =>
   new Intl.NumberFormat("en-US", {
@@ -51,6 +54,7 @@ function getSubOrder(order) {
 
 function SellerOrders() {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const { orders, isLoading } = useSelector((state) => state.sellerShop);
   const { toast } = useToast();
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -97,6 +101,32 @@ function SellerOrders() {
         });
       }
     });
+  };
+
+  const handleContactBuyer = (order) => {
+    const orderId = getOrderId(order);
+    const subOrderId = getSubOrder(order)._id;
+    if (!orderId || !subOrderId) {
+      toast({
+        title: "Cannot open chat",
+        description: "Missing order reference for this conversation.",
+        variant: "destructive",
+      });
+      return;
+    }
+    /* Mirror the buyer's messages page exactly: redirect to the seller's
+       MessagesInbox with the order conversation pre-selected. The
+       inbox upserts the conversation server-side via openConversation. */
+    navigate("/seller/messages", {
+      state: {
+        openContext: {
+          context: "order",
+          orderId,
+          subOrderId,
+        },
+      },
+    });
+    setSelectedOrder(null);
   };
 
   return (
@@ -193,9 +223,17 @@ function SellerOrders() {
                         Start Processing
                       </Button>
                     ) : null}
+                    {/* Shipping requires reviewing the products first — open
+                        the detail sheet and confirm there. */}
                     {status === "processing" ? (
-                      <Button size="sm" onClick={() => handleStatusUpdate(order, "shipped")}>
-                        Mark Shipped
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setSelectedOrder(order)}
+                        className="gap-1.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                      >
+                        <Truck className="h-4 w-4" />
+                        Review &amp; Ship
                       </Button>
                     ) : null}
                     {["pending", "processing"].includes(status) ? (
@@ -221,30 +259,92 @@ function SellerOrders() {
       )}
 
       <Sheet open={Boolean(selectedOrder)} onOpenChange={(open) => !open && setSelectedOrder(null)}>
-        <SheetContent side="right" className="w-[420px] overflow-y-auto sm:w-[620px]">
+        <SheetContent side="right" className="w-[420px] overflow-y-auto sm:w-[640px]">
           {selectedOrder ? (
             <>
               <SheetHeader>
-                <SheetTitle>Order #{getOrderId(selectedOrder).slice(-8).toUpperCase()}</SheetTitle>
+                <SheetTitle className="text-xl font-extrabold text-[#0f172a]">
+                  Order #{getOrderId(selectedOrder).slice(-8).toUpperCase()}
+                </SheetTitle>
                 <SheetDescription>
-                  Seller sub-order details and buyer delivery information.
+                  Review the items in this sub-order before marking it as shipped.
                 </SheetDescription>
               </SheetHeader>
+
               <div className="mt-6 space-y-5">
-                {/* Buyer contact + direct chat */}
-                <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-4">
+                {/* Items first — the seller's primary review surface */}
+                <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-black uppercase text-blue-700">Buyer contact</p>
-                    <ChatDialog
-                      context={{
-                        context: "order",
-                        orderId: getOrderId(selectedOrder),
-                        subOrderId: getSubOrder(selectedOrder)._id,
-                      }}
-                      label="Contact buyer"
-                    />
+                    <p className="text-xs font-black uppercase text-slate-600">
+                      Products in this order ({(getSubOrder(selectedOrder).items || []).length})
+                    </p>
+                    <Badge
+                      variant="outline"
+                      className={statusStyles[getSubOrder(selectedOrder).status || "pending"] || statusStyles.pending}
+                    >
+                      {getSubOrder(selectedOrder).status || "pending"}
+                    </Badge>
                   </div>
-                  <div className="mt-2 grid gap-1.5 text-sm font-semibold text-[#0f172a]">
+
+                  {(getSubOrder(selectedOrder).items || []).map((item, index) => (
+                    <div
+                      key={`${item.productId || item.title}-${index}`}
+                      className="flex gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm"
+                    >
+                      <div className="h-20 w-20 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+                        {item.image ? (
+                          <img
+                            src={item.image}
+                            alt={item.title || "Product"}
+                            className="h-full w-full object-cover"
+                            onError={(e) => {
+                              e.currentTarget.style.display = "none";
+                            }}
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-slate-400">
+                            <ImageOff className="h-6 w-6" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-bold text-[#0f172a]">
+                          {item.title || "Product"}
+                        </p>
+                        <p className="mt-0.5 text-xs font-semibold text-slate-600">
+                          Qty <span className="text-[#0f172a]">{item.quantity || 1}</span>
+                          {" · "}
+                          Unit {money(item.price)}
+                        </p>
+                        <p className="mt-1 text-xs font-bold text-emerald-700">
+                          Line total {money(Number(item.price || 0) * Number(item.quantity || 1))}
+                        </p>
+                        {item.productId ? (
+                          <p className="mt-1 truncate text-[10px] font-mono text-slate-400">
+                            SKU {String(item.productId).slice(-10).toUpperCase()}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Buyer contact + direct chat — redirects to /seller/messages */}
+                <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-black uppercase text-blue-700">
+                      Buyer contact
+                    </p>
+                    <Button
+                      size="sm"
+                      onClick={() => handleContactBuyer(selectedOrder)}
+                      className="gap-1.5 bg-blue-600 text-white hover:bg-blue-700"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      Contact buyer
+                    </Button>
+                  </div>
+                  <div className="mt-3 grid gap-1.5 text-sm font-semibold text-[#0f172a]">
                     {selectedOrder.addressInfo?.phone && (
                       <p className="flex items-center gap-2">
                         <Phone className="h-4 w-4 text-blue-600" />
@@ -252,19 +352,22 @@ function SellerOrders() {
                       </p>
                     )}
                     {selectedOrder.addressInfo?.notes && (
-                      <p className="flex items-start gap-2 text-gray-600">
+                      <p className="flex items-start gap-2 text-slate-700">
                         <StickyNote className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
                         {selectedOrder.addressInfo.notes}
                       </p>
                     )}
                     {!selectedOrder.addressInfo?.phone && !selectedOrder.addressInfo?.notes && (
-                      <p className="text-gray-500">Use chat to reach the buyer.</p>
+                      <p className="text-slate-600">
+                        Open chat to coordinate delivery materials, packaging and pickup with the buyer.
+                      </p>
                     )}
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
-                  <p className="text-xs font-black uppercase text-gray-500">Payment & payout</p>
+                {/* Payment & payout */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <p className="text-xs font-black uppercase text-slate-600">Payment & payout</p>
                   <div className="mt-2 grid gap-2 text-sm font-semibold text-[#0f172a]">
                     <p>Method: {selectedOrder.paymentMethod || "N/A"}</p>
                     <p>Status: {selectedOrder.paymentStatus || "N/A"}</p>
@@ -278,19 +381,20 @@ function SellerOrders() {
                       const net = sub.netPayout != null ? Number(sub.netPayout) : gross - commission;
                       return (
                         <div className="mt-1 rounded-md bg-white p-3 text-xs">
-                          <div className="flex justify-between"><span className="text-gray-500">Gross</span><span className="font-bold">{money(gross)}</span></div>
-                          <div className="flex justify-between"><span className="text-gray-500">Commission ({feePct}%)</span><span className="font-bold text-amber-700">− {money(commission)}</span></div>
-                          <div className="mt-1 flex justify-between border-t pt-1"><span className="font-bold text-gray-700">Net payout</span><span className="font-black text-blue-700">{money(net)}</span></div>
+                          <div className="flex justify-between"><span className="text-slate-600">Gross</span><span className="font-bold">{money(gross)}</span></div>
+                          <div className="flex justify-between"><span className="text-slate-600">Commission ({feePct}%)</span><span className="font-bold text-amber-700">− {money(commission)}</span></div>
+                          <div className="mt-1 flex justify-between border-t pt-1"><span className="font-bold text-slate-700">Net payout</span><span className="font-black text-blue-700">{money(net)}</span></div>
                         </div>
                       );
                     })()}
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
-                  <p className="text-xs font-black uppercase text-gray-500">Delivery address</p>
+                {/* Delivery address */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <p className="text-xs font-black uppercase text-slate-600">Delivery address</p>
                   <p className="mt-2 flex items-start gap-2 text-sm font-semibold text-[#0f172a]">
-                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" />
+                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-600" />
                     <span>
                       {selectedOrder.addressInfo?.address || "No address provided"}
                       {selectedOrder.addressInfo?.city ? `, ${selectedOrder.addressInfo.city}` : ""}
@@ -299,19 +403,37 @@ function SellerOrders() {
                   </p>
                 </div>
 
-                <div className="space-y-3">
-                  <p className="text-xs font-black uppercase text-gray-500">Items</p>
-                  {(getSubOrder(selectedOrder).items || []).map((item, index) => (
-                    <div
-                      key={`${item.productId || item.title}-${index}`}
-                      className="rounded-lg border border-gray-200 bg-white p-4"
-                    >
-                      <p className="font-bold text-[#0f172a]">{item.title || "Product"}</p>
-                      <p className="mt-1 text-sm font-semibold text-gray-500">
-                        Qty {item.quantity || 1} x {money(item.price)}
-                      </p>
-                    </div>
-                  ))}
+                {/* Sticky action bar: only after the seller has had a chance to
+                    review the items above */}
+                <div className="sticky bottom-0 -mx-6 border-t border-slate-200 bg-white p-4">
+                  <p className="mb-2 text-xs font-semibold text-slate-600">
+                    Confirm the items above match what you're packing, then update the order status.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {(getSubOrder(selectedOrder).status || "pending") === "pending" ? (
+                      <Button onClick={() => handleStatusUpdate(selectedOrder, "processing")}>
+                        Start processing
+                      </Button>
+                    ) : null}
+                    {(getSubOrder(selectedOrder).status || "pending") === "processing" ? (
+                      <Button
+                        onClick={() => handleStatusUpdate(selectedOrder, "shipped")}
+                        className="bg-emerald-600 text-white hover:bg-emerald-700"
+                      >
+                        <Truck className="mr-1 h-4 w-4" />
+                        Mark as shipped
+                      </Button>
+                    ) : null}
+                    {["pending", "processing"].includes(getSubOrder(selectedOrder).status || "pending") ? (
+                      <Button
+                        variant="outline"
+                        className="border-red-200 text-red-700 hover:bg-red-50"
+                        onClick={() => handleStatusUpdate(selectedOrder, "cancelled")}
+                      >
+                        Cancel
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
               </div>
             </>

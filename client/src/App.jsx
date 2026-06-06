@@ -29,6 +29,7 @@ const AdminFeatures = lazy(() => import("./pages/admin-view/features"));
 const AdminSellers = lazy(() => import("./pages/admin-view/sellers"));
 const AdminUsers = lazy(() => import("./pages/admin-view/users"));
 const AdminSupport = lazy(() => import("./pages/admin-view/support"));
+const AdminMessages = lazy(() => import("./pages/admin-view/messages"));
 
 // Seller portal (lazy)
 const SellerLayout = lazy(() => import("./components/seller-view/layout"));
@@ -55,6 +56,7 @@ const DeliveryJobsPage = lazy(() => import("./pages/delivery-view/jobs"));
 const DeliveryMyActiveOrders = lazy(() => import("./pages/delivery-view/my-orders"));
 const DeliveryEarnings = lazy(() => import("./pages/delivery-view/earnings"));
 const DeliveryProfile = lazy(() => import("./pages/delivery-view/profile"));
+const DeliveryMessages = lazy(() => import("./pages/delivery-view/messages"));
 
 
 function App() {
@@ -119,6 +121,7 @@ function App() {
           <Route path="features" element={<AdminFeatures />} />
           <Route path="sellers" element={<AdminSellers />} />
           <Route path="users" element={<AdminUsers />} />
+          <Route path="messages" element={<AdminMessages />} />
           <Route path="support" element={<AdminSupport />} />
         </Route>
 
@@ -180,6 +183,7 @@ function App() {
           <Route path="my-orders" element={<DeliveryMyActiveOrders />} />
           <Route path="earnings" element={<DeliveryEarnings />} />
           <Route path="profile" element={<DeliveryProfile />} />
+          <Route path="messages" element={<DeliveryMessages />} />
         </Route>
 
         <Route

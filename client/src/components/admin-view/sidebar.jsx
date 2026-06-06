@@ -3,6 +3,7 @@ import {
   ChartNoAxesCombined,
   LayoutDashboard,
   LifeBuoy,
+  MessageCircle,
   ShoppingBasket,
   Store,
   Users,
@@ -20,6 +21,7 @@ const adminSidebarMenuItems = [
   { id: "orders", label: "Orders", path: "/admin/orders", icon: <BadgeCheck /> },
   { id: "sellers", label: "Sellers", path: "/admin/sellers", icon: <Store /> },
   { id: "users", label: "Users", path: "/admin/users", icon: <Users /> },
+  { id: "messages", label: "Messages", path: "/admin/messages", icon: <MessageCircle /> },
   { id: "support", label: "Support Inbox", path: "/admin/support", icon: <LifeBuoy /> },
 ];
 

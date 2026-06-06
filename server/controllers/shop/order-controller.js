@@ -3,6 +3,104 @@ const Cart = require("../../models/Cart");
 const Product = require("../../models/Product");
 const Shop = require("../../models/Shop");
 const PlatformConfig = require("../../models/PlatformConfig");
+const Conversation = require("../../models/Conversation");
+const Message = require("../../models/Message");
+const User = require("../../models/User");
+const { emitMessage } = require("../../helpers/socket");
+
+/**
+ * Post a "payment-receipt" system message to each sub-order's
+ * conversation so the seller (and the delivery agent, if assigned)
+ * immediately sees the buyer's contact card — name, profile photo,
+ * email, phone, paid amount — inside the chat.
+ *
+ * The conversation is created if it doesn't exist yet (buyer ↔ seller
+ * ↔ optional delivery agent) using the same deterministic key the
+ * regular chat flow uses, so opening the chat from the orders page
+ * lands on the exact same thread.
+ */
+async function postPaymentReceiptMessages(order) {
+  const buyer = await User.findById(order.userId).select(
+    "userName email profilePhoto"
+  );
+  if (!buyer) return;
+
+  const payerName = buyer.userName || "Buyer";
+  const payerPhoto = buyer.profilePhoto || "";
+  const payerEmail = buyer.email || "";
+  const payerPhone = order.addressInfo?.phone || "";
+  const payerNotes = order.addressInfo?.notes || "";
+
+  for (const sub of order.subOrders || []) {
+    const sellerId = sub.items?.[0]?.sellerId || null;
+    if (!sellerId) continue;
+
+    const key = `order:${order._id}:${sub._id}`;
+    const participants = [
+      { user: order.userId, role: "user" },
+      { user: sellerId, role: "seller" },
+    ];
+    if (sub.deliveryAgent) {
+      participants.push({
+        user: sub.deliveryAgent.toString(),
+        role: "delivery_agent",
+      });
+    }
+
+    let conversation = await Conversation.findOne({ key });
+    if (!conversation) {
+      conversation = await Conversation.create({
+        key,
+        context: "order",
+        orderRef: order._id,
+        subOrderRef: sub._id,
+        participants,
+        title: sub.shopName ? `Order · ${sub.shopName}` : "Order delivery chat",
+      });
+    } else {
+      conversation.participants = participants;
+      await conversation.save();
+    }
+
+    const cardData = {
+      kind: "payment-receipt",
+      payerId: order.userId.toString(),
+      payerName,
+      payerPhoto,
+      payerEmail,
+      payerPhone,
+      payerNotes,
+      amount: Number(sub.subTotal || 0),
+      currency: "USD",
+      paymentMethod: order.paymentMethod || "card",
+      paidAt: new Date(),
+    };
+
+    const message = await Message.create({
+      conversation: conversation._id,
+      sender: order.userId,
+      senderName: payerName,
+      senderRole: "user",
+      type: "system",
+      text: `Payment received — ${payerName} just paid ${cardData.amount.toFixed(
+        2
+      )} ${cardData.currency} for this order.`,
+      cardData,
+      readBy: [order.userId],
+    });
+
+    conversation.lastMessage = `💳 Payment received from ${payerName}`;
+    conversation.lastMessageAt = message.createdAt;
+    await conversation.save();
+
+    try {
+      emitMessage(conversation, message.toObject());
+    } catch (emitErr) {
+      console.warn("[postPaymentReceiptMessages] socket emit failed:", emitErr.message);
+    }
+  }
+}
+
 
 /**
  * Apply the platform selling commission to a paid order.
@@ -490,6 +588,15 @@ const capturePayment = async (req, res) => {
     }
 
     await order.save();
+
+    /* Post the buyer's contact card into each sub-order's chat so the
+       seller sees who paid and how to reach them the moment payment
+       clears. Best-effort — chat failure must not roll back payment. */
+    try {
+      await postPaymentReceiptMessages(order);
+    } catch (chatErr) {
+      console.error("[capturePayment] receipt message failed:", chatErr.message);
+    }
 
     res.status(200).json({
       success: true,

@@ -4,6 +4,7 @@ import {
   DollarSign,
   Package,
   UserCog,
+  MessageCircle,
 } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -20,6 +21,12 @@ const deliverySidebarMenuItems = [
     label: "My Active Deliveries",
     path: "/delivery/my-orders",
     icon: <Compass className="w-5 h-5" />,
+  },
+  {
+    id: "messages",
+    label: "Messages",
+    path: "/delivery/messages",
+    icon: <MessageCircle className="w-5 h-5" />,
   },
   {
     id: "earnings",
