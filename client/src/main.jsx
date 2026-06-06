@@ -6,14 +6,17 @@ import { Provider } from "react-redux";
 import store from "./store/store.js";
 import { Toaster } from "./components/ui/toaster.jsx";
 import { LanguageProvider } from "./context/LanguageContext.jsx";
+import { ThemeProvider } from "./context/ThemeContext.jsx";
 
 createRoot(document.getElementById("root")).render(
   <BrowserRouter>
     <Provider store={store}>
-      <LanguageProvider>
-        <App />
-        <Toaster />
-      </LanguageProvider>
+      <ThemeProvider>
+        <LanguageProvider>
+          <App />
+          <Toaster />
+        </LanguageProvider>
+      </ThemeProvider>
     </Provider>
   </BrowserRouter>
 );

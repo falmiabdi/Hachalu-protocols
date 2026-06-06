@@ -155,6 +155,37 @@ export const resendRegistrationOtp = createAsyncThunk(
   }
 );
 
+// Account media (avatar + banner) — any role.
+export const fetchAccountMedia = createAsyncThunk(
+  "/auth/fetchAccountMedia",
+  async (_, { rejectWithValue }) => {
+    try {
+      const res = await axios.get(`${API_BASE_URL}/api/auth/account/media`, {
+        withCredentials: true,
+      });
+      return res.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || { success: false, message: getApiErrorMessage(error, "Failed to load media.") });
+    }
+  }
+);
+
+export const updateAccountMedia = createAsyncThunk(
+  "/auth/updateAccountMedia",
+  async ({ profilePhoto, profileBanner }, { rejectWithValue }) => {
+    try {
+      const res = await axios.put(
+        `${API_BASE_URL}/api/auth/account/media`,
+        { profilePhoto, profileBanner },
+        { withCredentials: true }
+      );
+      return res.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data || { success: false, message: getApiErrorMessage(error, "Update failed.") });
+    }
+  }
+);
+
 export const forgotPassword = createAsyncThunk(
   "/auth/forgotPassword",
   async ({ email }, { rejectWithValue }) => {

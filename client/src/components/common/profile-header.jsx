@@ -31,6 +31,8 @@ export default function ProfileHeader({
   onBannerSelect,
   busy = false,
   right = null,
+  bannerAspect = "4 / 1", // personal 4:1 (1584×396); company pages pass "5.9 / 1"
+  bannerHint = "Recommended 1584 × 396 · max 8MB · PNG/JPG",
 }) {
   const avatarInput = useRef(null);
   const bannerInput = useRef(null);
@@ -40,8 +42,8 @@ export default function ProfileHeader({
       className="overflow-hidden rounded-2xl border shadow-sm"
       style={{ backgroundColor: T.cardDark, borderColor: T.borderDark }}
     >
-      {/* Banner — 4:1 */}
-      <div className="relative w-full" style={{ aspectRatio: "4 / 1", backgroundColor: T.mapDark }}>
+      {/* Banner — configurable aspect ratio */}
+      <div className="relative w-full" style={{ aspectRatio: bannerAspect, backgroundColor: T.mapDark }}>
         {banner ? (
           <img src={banner} alt="Profile banner" className="h-full w-full object-cover" />
         ) : (
@@ -50,7 +52,7 @@ export default function ProfileHeader({
             style={{ background: `linear-gradient(120deg, ${T.mapDark} 0%, ${T.surfaceDark} 100%)` }}
           >
             <span className="text-xs font-semibold" style={{ color: T.textSecondary }}>
-              Recommended 1584 × 396 · max 8MB · PNG/JPG
+              {bannerHint}
             </span>
           </div>
         )}

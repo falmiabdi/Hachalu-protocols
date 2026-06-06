@@ -6,6 +6,7 @@ import ChangePassword from "@/components/shopping-view/change-password";
 import WishlistTab from "@/components/shopping-view/wishlist";
 import { ChatPanel } from "@/components/common/chat-panel";
 import MessagesInbox from "@/components/common/messages-inbox";
+import ManageAccountPanel from "@/components/common/manage-account-panel";
 
 function ShoppingAccount() {
   return (
@@ -21,6 +22,7 @@ function ShoppingAccount() {
           <Tabs defaultValue="orders">
             <TabsList>
               <TabsTrigger value="orders">Orders</TabsTrigger>
+              <TabsTrigger value="manage">Manage Account</TabsTrigger>
               <TabsTrigger value="wishlist">Wishlist</TabsTrigger>
               <TabsTrigger value="messages">Messages</TabsTrigger>
               <TabsTrigger value="address">Address</TabsTrigger>
@@ -29,6 +31,15 @@ function ShoppingAccount() {
             </TabsList>
             <TabsContent value="orders">
               <ShoppingOrders />
+            </TabsContent>
+            <TabsContent value="manage">
+              <div className="py-4">
+                <h3 className="mb-1 text-lg font-bold text-foreground">Manage Account</h3>
+                <p className="mb-4 text-sm text-muted-foreground">
+                  Personalize your profile — update your picture and cover banner anytime.
+                </p>
+                <ManageAccountPanel />
+              </div>
             </TabsContent>
             <TabsContent value="wishlist">
               <WishlistTab />

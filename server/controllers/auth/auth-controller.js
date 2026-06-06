@@ -983,9 +983,52 @@ const changePassword = async (req, res) => {
   }
 };
 
+/* ─────────────────────────────────────────────────────────────
+   ACCOUNT MEDIA (avatar + banner) — works for EVERY role.
+   GET  /api/auth/account/media        → current media
+   PUT  /api/auth/account/media        → { profilePhoto?, profileBanner? }
+   Stored as image URLs or base64 data URLs on the User document.
+───────────────────────────────────────────────────────────── */
+const getAccountMedia = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select("profilePhoto profileBanner");
+    if (!user) return res.status(404).json({ success: false, message: "User not found." });
+    return res.status(200).json({
+      success: true,
+      data: { profilePhoto: user.profilePhoto || "", profileBanner: user.profileBanner || "" },
+    });
+  } catch (e) {
+    console.error("[getAccountMedia]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+const updateAccountMedia = async (req, res) => {
+  try {
+    const { profilePhoto, profileBanner } = req.body;
+    const user = await User.findById(req.user.id);
+    if (!user) return res.status(404).json({ success: false, message: "User not found." });
+
+    if (profilePhoto !== undefined) user.profilePhoto = profilePhoto;
+    if (profileBanner !== undefined) user.profileBanner = profileBanner;
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile media updated.",
+      data: { profilePhoto: user.profilePhoto || "", profileBanner: user.profileBanner || "" },
+    });
+  } catch (e) {
+    console.error("[updateAccountMedia]", e);
+    res.status(500).json({ success: false, message: "Could not update profile media." });
+  }
+};
+
 module.exports = {
   registerUser,
   loginUser,
+  getAccountMedia,
+  updateAccountMedia,
   logoutUser,
   authMiddleware,
   requireRole,

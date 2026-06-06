@@ -13,6 +13,8 @@ const {
   resendRegistrationOtp,
   forgotPassword,
   resetPassword,
+  getAccountMedia,
+  updateAccountMedia,
 } = require("../../controllers/auth/auth-controller");
 
 const router = express.Router();
@@ -94,6 +96,14 @@ router.post("/change-password-first-time", authMiddleware, changePasswordFirstTi
  * Body: { currentPassword, newPassword, confirmPassword }
  */
 router.post("/change-password", authMiddleware, changePassword);
+
+/*
+ * Account media (avatar + banner) — any authenticated role.
+ *   GET /api/auth/account/media
+ *   PUT /api/auth/account/media   { profilePhoto?, profileBanner? }
+ */
+router.get("/account/media", authMiddleware, getAccountMedia);
+router.put("/account/media", authMiddleware, updateAccountMedia);
 
 const Shop = require("../../models/Shop");
 
