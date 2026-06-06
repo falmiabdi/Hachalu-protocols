@@ -8,6 +8,7 @@ import {
 import { useToast } from "@/components/ui/use-toast";
 import ProfileHeader from "@/components/common/profile-header";
 import { deliveryTheme as T } from "@/lib/delivery-theme";
+import { uploadFile } from "@/lib/upload";
 import {
   Truck,
   Star,
@@ -102,11 +103,11 @@ export default function DeliveryProfile() {
   const handleDoc = async (key, file) => {
     if (!file) return;
     try {
-      const dataUrl = await fileToDataUrl(file);
-      set(key, dataUrl);
-      toast({ title: `${file.name} attached` });
-    } catch {
-      toast({ title: "Could not read file", variant: "destructive" });
+      const url = await uploadFile(file); // upload → store URL (no 413)
+      set(key, url);
+      toast({ title: `${file.name} uploaded` });
+    } catch (err) {
+      toast({ title: "Could not upload file", variant: "destructive", description: err?.message });
     }
   };
 
@@ -123,8 +124,8 @@ export default function DeliveryProfile() {
     }
     setMediaBusy(true);
     try {
-      const dataUrl = await fileToDataUrl(file);
-      const next = { ...form, [key]: dataUrl };
+      const url = await uploadFile(file); // upload → store URL (no 413)
+      const next = { ...form, [key]: url };
       setForm(next);
       await dispatch(updateDeliveryProfile(next)).unwrap();
       toast({ title: key === "profilePhoto" ? "Photo updated" : "Cover updated" });
@@ -161,7 +162,7 @@ export default function DeliveryProfile() {
     }
     setBadgeBusy(badgeKey);
     try {
-      const documentUrl = await fileToDataUrl(file);
+      const documentUrl = await uploadFile(file); // upload → store URL (no 413)
       await dispatch(requestBadge({ badgeType: badgeKey, documentUrl })).unwrap();
       toast({ title: "Badge request submitted" });
       dispatch(fetchMyDeliveryProfile());

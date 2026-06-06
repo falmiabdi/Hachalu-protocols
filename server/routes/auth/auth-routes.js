@@ -15,7 +15,9 @@ const {
   resetPassword,
   getAccountMedia,
   updateAccountMedia,
+  uploadAccountFile,
 } = require("../../controllers/auth/auth-controller");
+const { upload } = require("../../helpers/cloudinary");
 
 const router = express.Router();
 
@@ -104,6 +106,13 @@ router.post("/change-password", authMiddleware, changePassword);
  */
 router.get("/account/media", authMiddleware, getAccountMedia);
 router.put("/account/media", authMiddleware, updateAccountMedia);
+
+/*
+ * POST /api/auth/upload  (multipart/form-data, field "file")
+ * Uploads an image/PDF to Cloudinary, returns { url }. Use this instead of
+ * sending base64 in JSON to avoid 413 Payload Too Large.
+ */
+router.post("/upload", authMiddleware, upload.single("file"), uploadAccountFile);
 
 const Shop = require("../../models/Shop");
 

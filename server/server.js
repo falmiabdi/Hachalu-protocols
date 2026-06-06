@@ -69,7 +69,10 @@ app.use(
 );
 
 app.use(cookieParser());
-app.use(express.json());
+// Raised from the 100kb default so base64 data-URL payloads (legacy doc/badge
+// uploads) don't 413. Prefer the multipart /api/auth/upload route for images.
+app.use(express.json({ limit: "25mb" }));
+app.use(express.urlencoded({ limit: "25mb", extended: true }));
 
 /* ── Auth ─────────────────────────────────────────────────── */
 app.use("/api/auth", authRouter);

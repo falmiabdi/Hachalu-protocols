@@ -1003,6 +1003,36 @@ const getAccountMedia = async (req, res) => {
   }
 };
 
+/* Upload an image or PDF to Cloudinary and return its URL. The client then
+   stores just the URL (tiny) instead of a multi-MB base64 string — which is
+   what was causing 413 Payload Too Large on profile saves.
+   Route uses multer (memory) → field name "file". */
+const { imageUploadUtil } = require("../../helpers/cloudinary");
+const uploadAccountFile = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "No file uploaded (field 'file')." });
+    }
+    const mime = req.file.mimetype || "";
+    if (/^video\//i.test(mime)) {
+      return res.status(415).json({ success: false, message: "Video files are not allowed." });
+    }
+    if (!/^image\//.test(mime) && mime !== "application/pdf") {
+      return res.status(415).json({ success: false, message: "Only images or PDF are allowed." });
+    }
+    if (req.file.size > 8 * 1024 * 1024) {
+      return res.status(413).json({ success: false, message: "File must be 8MB or smaller." });
+    }
+
+    const dataUri = `data:${mime};base64,${req.file.buffer.toString("base64")}`;
+    const result = await imageUploadUtil(dataUri);
+    return res.status(200).json({ success: true, url: result.secure_url || result.url });
+  } catch (e) {
+    console.error("[uploadAccountFile]", e);
+    res.status(500).json({ success: false, message: "Upload failed. Please try again." });
+  }
+};
+
 const updateAccountMedia = async (req, res) => {
   try {
     const { profilePhoto, profileBanner } = req.body;
@@ -1029,6 +1059,7 @@ module.exports = {
   loginUser,
   getAccountMedia,
   updateAccountMedia,
+  uploadAccountFile,
   logoutUser,
   authMiddleware,
   requireRole,

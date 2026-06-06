@@ -38,6 +38,7 @@ import {
 } from "@/store/chat/chat-slice";
 import { getSocket } from "@/lib/socket";
 import UserAvatar from "@/components/common/user-avatar";
+import VerificationBadge from "@/components/common/verification-badge";
 
 const QUICK_EMOJIS = ["👍", "❤️", "😂", "🔥", "🙏", "😮"];
 const MAX_FILE = 8 * 1024 * 1024;
@@ -84,6 +85,7 @@ export function ChatPanel({ context, conversation: presetConversation }) {
   const [busy, setBusy] = useState(false);
   const [typingUsers, setTypingUsers] = useState({}); // userId -> name
   const [reactingId, setReactingId] = useState(null); // message id whose palette is open
+  const [lightbox, setLightbox] = useState(null); // { url, name } for the image viewer
 
   const bottomRef = useRef(null);
   const fileRef = useRef(null);
@@ -219,21 +221,32 @@ export function ChatPanel({ context, conversation: presetConversation }) {
 
   const typingNames = Object.values(typingUsers);
 
-  // The "other" participant — drives the header avatar + verified badge.
+  // Map participant userId → user, so each message can show its sender avatar.
+  const participantById = useMemo(() => {
+    const map = {};
+    (activeConversation?.participants || []).forEach((p) => {
+      const u = p.user;
+      const id = (u?._id || u)?.toString();
+      if (id) map[id] = u;
+    });
+    return map;
+  }, [activeConversation]);
+
+  // The "other" participant — drives the header avatar + verification badge.
   const other = (activeConversation?.participants || []).find(
     (p) => (p.user?._id || p.user)?.toString() !== myId
   )?.user;
-  const otherVerified = !!other?.sellerInfo?.isVerified;
   const headerName = other?.userName || activeConversation?.title || "Conversation";
 
   return (
     <div className="flex h-[30rem] flex-col rounded-lg border border-border bg-background">
       {/* Header */}
       <div className="flex items-center gap-3 border-b border-border bg-muted px-4 py-2.5">
-        <UserAvatar src={other?.profilePhoto} name={headerName} verified={otherVerified} size="sm" />
+        <UserAvatar src={other?.profilePhoto} name={headerName} size="sm" />
         <div className="min-w-0">
           <p className="flex items-center gap-1 truncate text-sm font-semibold text-foreground">
             {activeConversation?.title || headerName}
+            <VerificationBadge user={other} size="sm" />
             {other?.role && (
               <span className="rounded-full bg-background px-1.5 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">
                 {other.role.replace("_", " ")}
@@ -261,7 +274,9 @@ export function ChatPanel({ context, conversation: presetConversation }) {
           </div>
         ) : (
           messages.map((m, idx) => {
-            const mine = (m.sender?._id || m.sender)?.toString() === myId;
+            const senderId = (m.sender?._id || m.sender)?.toString();
+            const mine = senderId === myId;
+            const senderUser = participantById[senderId];
             const prev = messages[idx - 1];
             const showDate =
               !prev || dateLabel(prev.createdAt) !== dateLabel(m.createdAt);
@@ -277,7 +292,15 @@ export function ChatPanel({ context, conversation: presetConversation }) {
                   </div>
                 )}
 
-                <div className={`group flex ${mine ? "justify-end" : "justify-start"}`}>
+                <div className={`group flex items-end gap-2 ${mine ? "justify-end" : "justify-start"}`}>
+                  {!mine && (
+                    <UserAvatar
+                      src={senderUser?.profilePhoto}
+                      name={m.senderName || senderUser?.userName || "?"}
+                      size="xs"
+                      className="mb-1"
+                    />
+                  )}
                   <div className="relative max-w-[78%]">
                     {/* Hover toolbar */}
                     {!m.deleted && (
@@ -353,9 +376,9 @@ export function ChatPanel({ context, conversation: presetConversation }) {
                           {(m.attachments || []).some((a) => a.kind === "image") && (
                             <div className="mb-1 grid grid-cols-2 gap-1">
                               {m.attachments.filter((a) => a.kind === "image").map((a, i) => (
-                                <a key={i} href={a.url} target="_blank" rel="noreferrer" title="Open / download">
-                                  <img src={a.url} alt={a.name} className="h-28 w-full rounded-lg object-cover" />
-                                </a>
+                                <button key={i} type="button" onClick={() => setLightbox(a)} title="Click to zoom">
+                                  <img src={a.url} alt={a.name} className="h-28 w-full rounded-2xl object-cover transition-transform hover:scale-[1.02]" />
+                                </button>
                               ))}
                             </div>
                           )}
@@ -413,6 +436,38 @@ export function ChatPanel({ context, conversation: presetConversation }) {
         )}
         <div ref={bottomRef} />
       </div>
+
+      {/* Image lightbox (zoom + download) */}
+      {lightbox && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setLightbox(null)}
+        >
+          <img
+            src={lightbox.url}
+            alt={lightbox.name || "image"}
+            className="max-h-[85vh] max-w-[90vw] rounded-2xl object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
+          <div className="absolute right-4 top-4 flex gap-2" onClick={(e) => e.stopPropagation()}>
+            <a
+              href={lightbox.url}
+              download={lightbox.name || "image"}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+              title="Download"
+            >
+              <Download className="h-4 w-4" />
+            </a>
+            <button
+              onClick={() => setLightbox(null)}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+              title="Close"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Reply / edit banner */}
       {(replyTo || editing) && (

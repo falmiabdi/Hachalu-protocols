@@ -4,19 +4,11 @@ import { fetchAccountMedia, updateAccountMedia } from "@/store/auth-slice";
 import { useToast } from "@/components/ui/use-toast";
 import ProfileHeader from "@/components/common/profile-header";
 import { getVerificationTier } from "@/components/common/verification-badge";
+import { uploadFile } from "@/lib/upload";
 import { Camera, ImagePlus, Loader2 } from "lucide-react";
 
 const MAX = 8 * 1024 * 1024;
 const OK = ["image/png", "image/jpeg"];
-
-function readImage(file) {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(r.result);
-    r.onerror = reject;
-    r.readAsDataURL(file);
-  });
-}
 
 /**
  * ManageAccountPanel — avatar + banner management for ANY role.
@@ -59,8 +51,8 @@ export default function ManageAccountPanel({
     }
     setBusy(true);
     try {
-      const dataUrl = await readImage(file);
-      const next = { ...media, [key]: dataUrl };
+      const url = await uploadFile(file); // → Cloudinary URL (small payload)
+      const next = { ...media, [key]: url };
       const res = await dispatch(updateAccountMedia(next)).unwrap();
       setMedia(res.data || next);
       toast({ title: key === "profilePhoto" ? "Profile picture updated" : "Banner updated" });

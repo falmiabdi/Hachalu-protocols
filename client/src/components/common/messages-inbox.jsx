@@ -3,17 +3,23 @@ import { useDispatch, useSelector } from "react-redux";
 import { fetchConversations } from "@/store/chat/chat-slice";
 import { ChatPanel } from "@/components/common/chat-panel";
 import UserAvatar from "@/components/common/user-avatar";
-import { MessageCircle } from "lucide-react";
+import VerificationBadge, { getVerificationTier } from "@/components/common/verification-badge";
+import { LifeBuoy, MessageCircle, ArrowLeft, Mail, CalendarDays, MessageSquare } from "lucide-react";
 
-const CONTEXT_LABEL = {
-  shop: "Seller",
-  order: "Order",
-  job: "Delivery",
-  support: "Support",
+const fmtListTime = (d) => {
+  if (!d) return "";
+  const date = new Date(d);
+  const today = new Date();
+  if (date.toDateString() === today.toDateString())
+    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return date.toLocaleDateString([], { month: "short", day: "numeric" });
 };
 
+const fmtJoined = (d) =>
+  d ? new Date(d).toLocaleDateString([], { month: "short", year: "numeric" }) : "—";
+
 /**
- * MessagesInbox — a conversation list + active chat, for ANY role.
+ * MessagesInbox — a Telegram/WhatsApp-style conversation list + active chat + profile panel, for ANY role.
  *
  * Lists every conversation the user participates in (seller chats,
  * delivery chats, order threads, support) so buyers, sellers and agents
@@ -36,65 +42,158 @@ export default function MessagesInbox({ filter, emptyHint = "No conversations ye
 
   const list = (conversations || []).filter((c) => (filter ? filter(c) : true));
 
+  // The other participant on the selected thread (for the profile panel).
+  const other = selected?.participants?.find(
+    (p) => (p.user?._id || p.user)?.toString() !== myId
+  )?.user;
+  const images = (selected?.messages || []).flatMap((m) =>
+    (m.attachments || []).filter((a) => a.kind === "image")
+  );
+
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[300px_1fr]">
-      {/* Conversation list */}
-      <div className="space-y-2">
-        {list.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-            {emptyHint}
-          </div>
-        ) : (
-          list.map((c) => {
-            const other = c.participants?.find(
-              (p) => (p.user?._id || p.user)?.toString() !== myId
-            )?.user;
-            const name = other?.userName || c.title || "Conversation";
-            const active = selected?._id === c._id;
-            return (
-              <button
-                key={c._id}
-                onClick={() => setSelected(c)}
-                className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition ${
-                  active ? "border-primary bg-primary/5" : "border-border bg-background hover:border-muted-foreground/40"
-                }`}
-              >
-                <UserAvatar
-                  src={other?.profilePhoto}
-                  name={name}
-                  verified={!!other?.sellerInfo?.isVerified}
-                  size="md"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <p className="truncate text-sm font-bold text-foreground">{name}</p>
-                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-bold uppercase text-muted-foreground">
-                      {CONTEXT_LABEL[c.context] || c.context}
-                    </span>
-                  </div>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {c.lastMessage || "No messages yet"}
-                  </p>
-                </div>
-                {c.unread > 0 && (
-                  <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-primary-foreground">
-                    {c.unread}
-                  </span>
-                )}
-              </button>
-            );
-          })
-        )}
+    <div className="animate-fade-in p-4 md:p-6">
+      <div className="mb-4 flex items-center gap-2 border-b border-border pb-4">
+        <MessageCircle className="h-6 w-6 text-blue-600" />
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
+            Messages
+          </h1>
+          <p className="text-xs font-semibold text-muted-foreground">
+            All your conversations in one place
+          </p>
+        </div>
       </div>
 
-      {/* Active conversation */}
-      <div>
-        {selected ? (
-          <ChatPanel conversation={selected} />
-        ) : (
-          <div className="flex h-[30rem] flex-col items-center justify-center rounded-xl border border-dashed border-border text-muted-foreground">
-            <MessageCircle className="mb-2 h-10 w-10" />
-            <p className="text-sm">Select a conversation to start chatting.</p>
+      <div className="overflow-hidden rounded-2xl border border-border bg-background shadow-sm lg:grid lg:h-[calc(100vh-12rem)] lg:grid-cols-[320px_1fr] xl:grid-cols-[320px_1fr_300px]">
+        {/* ── Conversation list ─────────────────────────────── */}
+        <div className={`border-border lg:border-r ${selected ? "hidden lg:block" : "block"} overflow-y-auto`}>
+          {list.length === 0 ? (
+            <div className="p-8 text-center text-sm text-muted-foreground">{emptyHint}</div>
+          ) : (
+            list.map((c) => {
+              const otherUser = c.participants?.find(
+                (p) => (p.user?._id || p.user)?.toString() !== myId
+              )?.user;
+              const name = otherUser?.userName || c.title || "Conversation";
+              const active = selected?._id === c._id;
+              return (
+                <button
+                  key={c._id}
+                  onClick={() => setSelected(c)}
+                  className={`flex w-full items-center gap-3 border-b border-border px-3 py-3 text-left transition ${
+                    active ? "bg-blue-50 dark:bg-blue-500/10" : "hover:bg-muted"
+                  }`}
+                >
+                  <UserAvatar src={otherUser?.profilePhoto} name={name} verified={!!otherUser?.sellerInfo?.isVerified} size="md" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="flex items-center gap-1 truncate text-sm font-bold text-foreground">
+                        {name}
+                        <VerificationBadge user={otherUser} size="sm" />
+                      </p>
+                      <span className="shrink-0 text-[10px] text-muted-foreground">{fmtListTime(c.lastMessageAt)}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-xs text-muted-foreground">{c.lastMessage || "No messages yet"}</p>
+                      {c.unread > 0 && (
+                        <span
+                          className="ml-auto inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-white"
+                          style={{ backgroundColor: "#EF4444" }}
+                        >
+                          {c.unread}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        {/* ── Chat window ───────────────────────────────────── */}
+        <div className={`flex flex-col ${selected ? "block" : "hidden lg:flex"}`}>
+          {selected ? (
+            <div className="flex h-full flex-col">
+              {/* Mobile back bar */}
+              <button
+                onClick={() => setSelected(null)}
+                className="flex items-center gap-2 border-b border-border px-4 py-2 text-sm font-semibold text-foreground lg:hidden"
+              >
+                <ArrowLeft className="h-4 w-4" /> Back
+              </button>
+              <div className="flex-1 p-3">
+                <ChatPanel conversation={selected} />
+              </div>
+            </div>
+          ) : (
+            <div className="flex h-[28rem] flex-col items-center justify-center text-muted-foreground lg:h-full">
+              <MessageCircle className="mb-2 h-10 w-10" />
+              <p className="text-sm">Select a conversation to start chatting.</p>
+            </div>
+          )}
+        </div>
+
+        {/* ── Profile panel (desktop xl only) ───────────────── */}
+        {selected && (
+          <div className="hidden border-l border-border bg-muted/30 p-5 xl:block overflow-y-auto">
+            <div className="flex flex-col items-center text-center">
+              <UserAvatar
+                src={other?.profilePhoto}
+                name={other?.userName || "Unknown"}
+                verified={!!other?.sellerInfo?.isVerified}
+                size="xl"
+              />
+              <p className="mt-3 flex items-center gap-1 text-lg font-extrabold text-foreground">
+                {other?.userName || "Unknown"}
+                <VerificationBadge user={other} size="md" />
+              </p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {other?.role?.replace("_", " ") || "user"}
+              </p>
+              <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-600">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" /> Online
+              </span>
+            </div>
+
+            <dl className="mt-6 space-y-4 text-sm">
+              <div className="flex items-start gap-3">
+                <Mail className="mt-0.5 h-4 w-4 text-muted-foreground" />
+                <div className="min-w-0">
+                  <dt className="text-[11px] font-bold uppercase text-muted-foreground">Email</dt>
+                  <dd className="truncate text-foreground">{other?.email || "—"}</dd>
+                </div>
+              </div>
+              <div className="flex items-start gap-3">
+                <CalendarDays className="mt-0.5 h-4 w-4 text-muted-foreground" />
+                <div>
+                  <dt className="text-[11px] font-bold uppercase text-muted-foreground">Joined</dt>
+                  <dd className="text-foreground">{fmtJoined(other?.createdAt || selected?.createdAt)}</dd>
+                </div>
+              </div>
+              <div className="flex items-start gap-3">
+                <MessageSquare className="mt-0.5 h-4 w-4 text-muted-foreground" />
+                <div>
+                  <dt className="text-[11px] font-bold uppercase text-muted-foreground">Messages</dt>
+                  <dd className="text-foreground">{selected?.messages?.length || 0}</dd>
+                </div>
+              </div>
+            </dl>
+
+            {images.length > 0 && (
+              <div className="mt-6">
+                <p className="mb-2 text-[11px] font-bold uppercase text-muted-foreground">
+                  Uploaded images ({images.length})
+                </p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {images.slice(0, 9).map((a, i) => (
+                    <a key={i} href={a.url} target="_blank" rel="noreferrer">
+                      <img src={a.url} alt="" className="h-16 w-full rounded-lg object-cover" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
