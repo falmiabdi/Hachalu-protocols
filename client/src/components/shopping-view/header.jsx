@@ -1,4 +1,16 @@
-import { HousePlug, Heart, LogOut, Menu, ShoppingCart, UserCog } from "lucide-react";
+import {
+  HousePlug,
+  Heart,
+  LogOut,
+  Menu,
+  ShoppingCart,
+  UserCog,
+  Package,
+  MessageCircle,
+  LayoutDashboard,
+  ShieldAlert,
+  Clock,
+} from "lucide-react";
 import {
   Link,
   useLocation,
@@ -17,13 +29,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
-import { Avatar, AvatarFallback } from "../ui/avatar";
 import { logoutUser } from "@/store/auth-slice";
 import UserCartWrapper from "./cart-wrapper";
 import { useEffect, useState } from "react";
 import { fetchCartItems } from "@/store/shop/cart-slice";
 import { fetchWishlist } from "@/store/shop/wishlist-slice";
 import { Label } from "../ui/label";
+import UserAvatar from "@/components/common/user-avatar";
+import VerificationBadge, {
+  getVerificationTier,
+} from "@/components/common/verification-badge";
 
 function MenuItems() {
   const navigate = useNavigate();
@@ -68,6 +83,63 @@ function MenuItems() {
 import { LanguageSwitcher } from "../common/language-switcher";
 import ThemeToggle from "../common/theme-toggle";
 
+/* Verification status pill rendered inside the dropdown header. Mirrors the
+   spec's three states (Verified Seller / Pending / Verified Admin) and
+   maps role + sellerInfo to the canonical tier system used elsewhere. */
+function VerificationStatusPill({ user }) {
+  const tier = getVerificationTier(user);
+  const role = user?.role;
+
+  if (role === "admin" || role === "superadmin") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+        <VerificationBadge tier={3} size="sm" reserveSpace={false} />
+        Verified Admin
+      </span>
+    );
+  }
+
+  if (role === "seller") {
+    if (user?.sellerInfo?.isVerified || user?.verificationStatus === "verified" || tier >= 2) {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+          <VerificationBadge tier={2} size="sm" reserveSpace={false} />
+          Verified Seller
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+        <Clock className="h-3 w-3" />
+        Pending Verification
+      </span>
+    );
+  }
+
+  if (tier >= 2) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+        <VerificationBadge tier={2} size="sm" reserveSpace={false} />
+        Verified Account
+      </span>
+    );
+  }
+  if (tier === 1) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+        <VerificationBadge tier={1} size="sm" reserveSpace={false} />
+        Email Verified
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:bg-slate-700 dark:text-slate-300">
+      <ShieldAlert className="h-3 w-3" />
+      Not Verified
+    </span>
+  );
+}
+
 function HeaderRightContent() {
   const { user, isAuthenticated } = useSelector((state) => state.auth);
   const { cartItems } = useSelector((state) => state.shopCart);
@@ -85,8 +157,6 @@ function HeaderRightContent() {
       dispatch(fetchWishlist());
     }
   }, [dispatch, user]);
-
-  console.log(cartItems, "Falmi");
 
   if (!isAuthenticated) {
     return (
@@ -109,6 +179,13 @@ function HeaderRightContent() {
       </div>
     );
   }
+
+  // Avatar source — buyer photo on top-level profilePhoto, seller photo on
+  // sellerInfo.profileImage. Fall back to initials inside UserAvatar.
+  const avatarSrc = user?.profilePhoto || user?.sellerInfo?.profileImage || "";
+  const tier = getVerificationTier(user);
+  const isSeller = user?.role === "seller";
+  const isAdmin = user?.role === "admin" || user?.role === "superadmin";
 
   return (
     <div className="flex lg:items-center lg:flex-row flex-col gap-4">
@@ -147,22 +224,104 @@ function HeaderRightContent() {
       </Sheet>
 
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Avatar className="bg-black">
-            <AvatarFallback className="bg-black text-white font-extrabold">
-              {user?.userName ? user.userName[0].toUpperCase() : "U"}
-            </AvatarFallback>
-          </Avatar>
+        <DropdownMenuTrigger
+          asChild
+          aria-label={`Open profile menu for ${user?.userName || "user"}`}
+        >
+          <button
+            type="button"
+            className="rounded-full outline-none ring-offset-2 ring-offset-[#0f172a] transition focus-visible:ring-2 focus-visible:ring-blue-400"
+          >
+            <UserAvatar
+              src={avatarSrc}
+              name={user?.userName || "U"}
+              verified={tier >= 2}
+              size="nav"
+            />
+            <span className="sr-only">Open profile menu</span>
+          </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="right" className="w-56">
-          <DropdownMenuLabel>Logged in as {user?.userName}</DropdownMenuLabel>
-          <DropdownMenuSeparator />
+
+        <DropdownMenuContent
+          align="end"
+          sideOffset={8}
+          className="w-72 p-0 bg-background text-foreground"
+        >
+          {/* Profile header card */}
+          <div className="border-b border-border bg-muted/50 p-4">
+            <div className="flex items-start gap-3">
+              <UserAvatar
+                src={avatarSrc}
+                name={user?.userName || "U"}
+                verified={tier >= 2}
+                size="lg"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-1 truncate text-sm font-extrabold text-foreground">
+                  {user?.userName || "User"}
+                  <VerificationBadge tier={tier} size="sm" reserveSpace={false} />
+                </p>
+                <p className="mt-0.5 truncate text-[11px] font-medium text-muted-foreground">
+                  {user?.email || ""}
+                </p>
+                <div className="mt-2">
+                  <VerificationStatusPill user={user} />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Account actions */}
+          <DropdownMenuLabel className="px-3 pt-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            Account
+          </DropdownMenuLabel>
           <DropdownMenuItem onClick={() => navigate("/shop/account")}>
             <UserCog className="mr-2 h-4 w-4" />
-            Account
+            My Account
           </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => navigate("/shop/account")}>
+            <Package className="mr-2 h-4 w-4" />
+            Orders
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => navigate("/shop/account")}>
+            <Heart className="mr-2 h-4 w-4" />
+            Wishlist
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => navigate("/shop/account")}>
+            <MessageCircle className="mr-2 h-4 w-4" />
+            Messages
+          </DropdownMenuItem>
+
+          {(isSeller || isAdmin) && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="px-3 pt-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                Workspace
+              </DropdownMenuLabel>
+              {isSeller && (
+                <DropdownMenuItem onClick={() => navigate("/seller/dashboard")}>
+                  <LayoutDashboard className="mr-2 h-4 w-4" />
+                  Seller Dashboard
+                </DropdownMenuItem>
+              )}
+              {isAdmin && (
+                <DropdownMenuItem
+                  onClick={() =>
+                    navigate(user?.role === "superadmin" ? "/superadmin/dashboard" : "/admin/dashboard")
+                  }
+                >
+                  <LayoutDashboard className="mr-2 h-4 w-4" />
+                  Admin Dashboard
+                </DropdownMenuItem>
+              )}
+            </>
+          )}
+
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={handleLogout}>
+          <DropdownMenuItem
+            onClick={handleLogout}
+            className="text-rose-600 focus:text-rose-700 dark:text-rose-400"
+          >
             <LogOut className="mr-2 h-4 w-4" />
             Logout
           </DropdownMenuItem>

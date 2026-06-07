@@ -2,6 +2,7 @@ const Conversation = require("../../models/Conversation");
 const Message = require("../../models/Message");
 const Order = require("../../models/Order");
 const DeliveryJob = require("../../models/DeliveryJob");
+const Shop = require("../../models/Shop");
 const {
   emitMessage,
   emitToConversation,
@@ -103,11 +104,22 @@ async function resolveContext({ context, orderId, subOrderId, jobId, sellerId },
     const subOrder = order.subOrders.id(subOrderId);
     if (!subOrder) return null;
 
-    const sellerId = subOrder.items?.[0]?.sellerId || null;
+    /* CHECKOUT STORES `subOrder.shopId` AND `items[].sellerId` AS THE
+       SHOP DOCUMENT'S _id — not the seller's User._id. We need the
+       seller's User._id here, otherwise the seller is never marked as a
+       participant and `getOrCreateConversation` rejects their own
+       "Contact buyer" call with a 403, leaving the composer disabled
+       and the buyer profile blank. Resolve via Shop.sellerId. */
+    const shopRef = subOrder.shopId || subOrder.items?.[0]?.sellerId || null;
+    let sellerUserId = null;
+    if (shopRef) {
+      const shop = await Shop.findById(shopRef).select("sellerId");
+      sellerUserId = shop?.sellerId ? shop.sellerId.toString() : null;
+    }
     const agentId = subOrder.deliveryAgent ? subOrder.deliveryAgent.toString() : null;
 
     const participants = [{ user: order.userId, role: "user" }];
-    if (sellerId) participants.push({ user: sellerId, role: "seller" });
+    if (sellerUserId) participants.push({ user: sellerUserId, role: "seller" });
     if (agentId) participants.push({ user: agentId, role: "delivery_agent" });
 
     return {
@@ -191,7 +203,10 @@ const getOrCreateConversation = async (req, res) => {
       await conversation.save();
     }
 
-    await conversation.populate("participants.user", "userName email role profilePhoto sellerInfo.isVerified");
+    await conversation.populate(
+      "participants.user",
+      "userName email role profilePhoto sellerInfo.isVerified sellerInfo.profileImage createdAt"
+    );
 
     res.status(200).json({ success: true, data: conversation });
   } catch (e) {
@@ -212,7 +227,10 @@ const getMyConversations = async (req, res) => {
 
     const conversations = await Conversation.find(filter)
       .sort({ lastMessageAt: -1 })
-      .populate("participants.user", "userName email role profilePhoto sellerInfo.isVerified");
+      .populate(
+        "participants.user",
+        "userName email role profilePhoto sellerInfo.isVerified sellerInfo.profileImage createdAt"
+      );
 
     // Attach unread counts
     const withUnread = await Promise.all(

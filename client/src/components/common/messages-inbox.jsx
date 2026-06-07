@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchConversations } from "@/store/chat/chat-slice";
+import { getSocket } from "@/lib/socket";
 import { ChatPanel } from "@/components/common/chat-panel";
 import UserAvatar from "@/components/common/user-avatar";
 import VerificationBadge, { getVerificationTier } from "@/components/common/verification-badge";
@@ -33,13 +34,28 @@ const fmtJoined = (d) =>
  */
 export default function MessagesInbox({ filter, emptyHint = "No conversations yet.", preselectKey }) {
   const dispatch = useDispatch();
-  const { conversations } = useSelector((s) => s.chat);
+  const { conversations, messages, activeConversation } = useSelector((s) => s.chat);
   const { user } = useSelector((s) => s.auth);
   const myId = (user?.id || user?._id)?.toString();
   const [selected, setSelected] = useState(null);
 
+  /* Keep the conversation list live AND fully populated for EVERY role,
+     mirroring the admin shell (admin-view/sidebar.jsx). Without this a
+     buyer-initiated DM (and the buyer's populated profile) only surfaced
+     after a manual page reload — support "worked" only because the
+     always-mounted admin sidebar refetches on these same socket events.
+     The refetch pulls the fully-populated list, so the new thread appears
+     in real time with the other party's name/email/role/avatar. */
   useEffect(() => {
     dispatch(fetchConversations());
+    const socket = getSocket();
+    const refetch = () => dispatch(fetchConversations());
+    socket.on("conversation:updated", refetch);
+    socket.on("message:new", refetch);
+    return () => {
+      socket.off("conversation:updated", refetch);
+      socket.off("message:new", refetch);
+    };
   }, [dispatch]);
 
   /* Auto-select the requested conversation as soon as it appears in
@@ -51,13 +67,30 @@ export default function MessagesInbox({ filter, emptyHint = "No conversations ye
     if (match) setSelected(match);
   }, [preselectKey, conversations, selected?.key]);
 
+  /* Re-point the open thread at the freshly fetched object whenever the
+     list refreshes. `selected` is a click-time snapshot, so without this
+     a thread selected before its participants were populated would keep
+     showing "Unknown"/"—" even after a good refetch lands. */
+  useEffect(() => {
+    if (!selected?._id) return;
+    const fresh = (conversations || []).find((c) => c._id === selected._id);
+    if (fresh && fresh !== selected) setSelected(fresh);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversations]);
+
   const list = (conversations || []).filter((c) => (filter ? filter(c) : true));
 
   // The other participant on the selected thread (for the profile panel).
   const other = selected?.participants?.find(
     (p) => (p.user?._id || p.user)?.toString() !== myId
   )?.user;
-  const images = (selected?.messages || []).flatMap((m) =>
+  /* Message count + shared-images grid come from the OPEN thread's loaded
+     messages (state.chat.messages), since a Conversation never carries its
+     own messages array. Gate on the selected thread being the active one
+     so we never render another thread's data. */
+  const viewingActive = selected?._id && activeConversation?._id === selected._id;
+  const threadMessages = viewingActive ? messages || [] : [];
+  const images = threadMessages.flatMap((m) =>
     (m.attachments || []).filter((a) => a.kind === "image")
   );
 
@@ -75,7 +108,7 @@ export default function MessagesInbox({ filter, emptyHint = "No conversations ye
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-border bg-background shadow-sm lg:grid lg:h-[calc(100vh-12rem)] lg:grid-cols-[320px_1fr] xl:grid-cols-[320px_1fr_300px]">
+      <div className="overflow-hidden rounded-2xl border border-border bg-background shadow-sm lg:grid lg:h-[calc(100vh-12rem)] lg:grid-cols-[320px_1fr_300px]">
         {/* ── Conversation list ─────────────────────────────── */}
         <div className={`border-border lg:border-r ${selected ? "hidden lg:block" : "block"} overflow-y-auto`}>
           {list.length === 0 ? (
@@ -95,7 +128,12 @@ export default function MessagesInbox({ filter, emptyHint = "No conversations ye
                     active ? "bg-blue-50 dark:bg-blue-500/10" : "hover:bg-muted"
                   }`}
                 >
-                  <UserAvatar src={otherUser?.profilePhoto} name={name} verified={!!otherUser?.sellerInfo?.isVerified} size="md" />
+                  <UserAvatar
+                    src={otherUser?.profilePhoto || otherUser?.sellerInfo?.profileImage}
+                    name={name}
+                    verified={!!otherUser?.sellerInfo?.isVerified}
+                    size="md"
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <p className="flex items-center gap-1 truncate text-sm font-bold text-foreground">
@@ -145,12 +183,15 @@ export default function MessagesInbox({ filter, emptyHint = "No conversations ye
           )}
         </div>
 
-        {/* ── Profile panel (desktop xl only) ───────────────── */}
+        {/* ── Profile panel (desktop lg+) ───────────────────
+            Mirrors the support team's pattern so a buyer who initiates
+            a shop DM has their userName/email/role/avatar visible to the
+            seller as soon as the thread is opened — not just on xl. */}
         {selected && (
-          <div className="hidden border-l border-border bg-muted/30 p-5 xl:block overflow-y-auto">
+          <div className="hidden border-l border-border bg-muted/30 p-5 lg:block overflow-y-auto">
             <div className="flex flex-col items-center text-center">
               <UserAvatar
-                src={other?.profilePhoto}
+                src={other?.profilePhoto || other?.sellerInfo?.profileImage}
                 name={other?.userName || "Unknown"}
                 verified={!!other?.sellerInfo?.isVerified}
                 size="xl"
@@ -186,7 +227,7 @@ export default function MessagesInbox({ filter, emptyHint = "No conversations ye
                 <MessageSquare className="mt-0.5 h-4 w-4 text-muted-foreground" />
                 <div>
                   <dt className="text-[11px] font-bold uppercase text-muted-foreground">Messages</dt>
-                  <dd className="text-foreground">{selected?.messages?.length || 0}</dd>
+                  <dd className="text-foreground">{threadMessages.length}</dd>
                 </div>
               </div>
             </dl>

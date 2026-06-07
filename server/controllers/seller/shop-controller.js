@@ -367,20 +367,40 @@ const getSellerOrders = async (req, res) => {
       .limit(parseInt(limit))
       .lean();
 
+    /* Pull each buyer's contact card so the seller sees who paid
+       without having to follow a separate lookup. Batched: one
+       distinct user query per page rather than per-order. */
+    const buyerIds = [...new Set(orders.map((o) => String(o.userId)).filter(Boolean))];
+    const buyers = await User.find({ _id: { $in: buyerIds } })
+      .select("userName email profilePhoto")
+      .lean();
+    const buyerById = Object.fromEntries(buyers.map((b) => [String(b._id), b]));
+
     // For each parent order, expose only this seller's sub-order slice
-    const result = orders.map((order) => ({
-      orderId: order._id,
-      buyerUserId: order.userId,
-      addressInfo: order.addressInfo,
-      paymentMethod: order.paymentMethod,
-      paymentStatus: order.paymentStatus,
-      paymentId: order.paymentId,
-      payerId: order.payerId,
-      totalAmount: order.totalAmount,
-      platformFeePercent: order.platformFeePercent,
-      orderDate: order.orderDate,
-      mySubOrder: getSellerSubOrder(order, shop._id),
-    }));
+    const result = orders.map((order) => {
+      const buyer = buyerById[String(order.userId)] || null;
+      return {
+        orderId: order._id,
+        buyerUserId: order.userId,
+        buyer: buyer
+          ? {
+              _id: buyer._id,
+              userName: buyer.userName,
+              email: buyer.email,
+              profilePhoto: buyer.profilePhoto || "",
+            }
+          : null,
+        addressInfo: order.addressInfo,
+        paymentMethod: order.paymentMethod,
+        paymentStatus: order.paymentStatus,
+        paymentId: order.paymentId,
+        payerId: order.payerId,
+        totalAmount: order.totalAmount,
+        platformFeePercent: order.platformFeePercent,
+        orderDate: order.orderDate,
+        mySubOrder: getSellerSubOrder(order, shop._id),
+      };
+    });
 
     const total = await Order.countDocuments(matchStage);
 

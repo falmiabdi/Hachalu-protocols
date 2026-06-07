@@ -22,6 +22,9 @@ const SIZES = {
   xs: { box: "h-6 w-6", text: "text-[10px]", check: "h-3 w-3" },
   sm: { box: "h-8 w-8", text: "text-xs", check: "h-3.5 w-3.5" },
   md: { box: "h-10 w-10", text: "text-sm", check: "h-4 w-4" },
+  // Responsive navbar size: 40px on mobile, 48px on md+, matches the
+  // marketplace navbar spec.
+  nav: { box: "h-10 w-10 md:h-12 md:w-12", text: "text-sm md:text-base", check: "h-4 w-4 md:h-[18px] md:w-[18px]" },
   lg: { box: "h-16 w-16", text: "text-lg", check: "h-5 w-5" },
   xl: { box: "h-24 w-24", text: "text-2xl", check: "h-6 w-6" },
 };

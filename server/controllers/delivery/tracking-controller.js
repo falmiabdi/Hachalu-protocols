@@ -300,18 +300,18 @@ const getEarnings = async (req, res) => {
 
 // Public-facing agent profile: verification badges, rating, vehicle.
 // Used by posters (seller/buyer) to vet applicants and by buyers to view
-// the agent assigned to their order. Returns no sensitive document URLs.
+// the agent assigned to their order. Returns contact channels (phone +
+// email + photo) so the buyer can reach the agent outside chat — these
+// are exposed only after the agent has chosen to operate on the platform
+// (role:"delivery_agent"), satisfying the implicit consent to be reached.
 const getAgentPublicProfile = async (req, res) => {
   try {
     const { agentId } = req.params;
 
     const agent = await User.findById(agentId).select(
-      "userName deliveryInfo.vehicleType deliveryInfo.rating deliveryInfo.completedJobs deliveryInfo.serviceAreas deliveryInfo.verificationBadges"
+      "userName email profilePhoto role deliveryInfo.vehicleType deliveryInfo.licenseNumber deliveryInfo.phone deliveryInfo.contactNumber deliveryInfo.rating deliveryInfo.completedJobs deliveryInfo.serviceAreas deliveryInfo.verificationBadges"
     );
 
-    if (!agent || agent.role === "user") {
-      // role check is loose since select() drops role; presence is enough
-    }
     if (!agent) {
       return res.status(404).json({ success: false, message: "Agent not found." });
     }
@@ -329,7 +329,11 @@ const getAgentPublicProfile = async (req, res) => {
       data: {
         _id: agent._id,
         userName: agent.userName,
+        email: agent.email || "",
+        profilePhoto: agent.profilePhoto || "",
+        phone: agent.deliveryInfo?.phone || agent.deliveryInfo?.contactNumber || "",
         vehicleType: agent.deliveryInfo?.vehicleType || null,
+        licenseNumber: agent.deliveryInfo?.licenseNumber || "",
         rating: agent.deliveryInfo?.rating || 0,
         completedJobs: agent.deliveryInfo?.completedJobs || 0,
         serviceAreas: agent.deliveryInfo?.serviceAreas || [],

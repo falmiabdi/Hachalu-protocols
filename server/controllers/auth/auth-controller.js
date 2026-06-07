@@ -125,6 +125,35 @@ const buildUserPayload = (user) => ({
   requiresPasswordChange: !!user.requiresPasswordChange,
 });
 
+/* Profile + verification fields needed by the navbar avatar / dropdown.
+   These are deliberately NOT placed into the JWT (kept lean) — they ride
+   on the login + check-auth response only. The client mirrors them into
+   the auth slice so <UserAvatar> can render the actual photo and
+   <VerificationBadge> can derive the tier. */
+const attachProfileFields = (userPayload, dbUser) => {
+  if (!dbUser) return userPayload;
+  userPayload.profilePhoto = dbUser.profilePhoto || "";
+  userPayload.profileBanner = dbUser.profileBanner || "";
+  userPayload.emailVerified = !!dbUser.emailVerified;
+  // Top-level "isVerified" for non-seller / non-agent roles; defaults false.
+  userPayload.isVerified = !!dbUser.isVerified;
+  if (dbUser.sellerInfo) {
+    userPayload.sellerInfo = {
+      isVerified: !!dbUser.sellerInfo.isVerified,
+      profileImage: dbUser.sellerInfo.profileImage || "",
+    };
+  }
+  if (dbUser.deliveryInfo?.verificationBadges) {
+    userPayload.deliveryInfo = {
+      verificationBadges: dbUser.deliveryInfo.verificationBadges.map((b) => ({
+        badgeType: b.badgeType,
+        status: b.status,
+      })),
+    };
+  }
+  return userPayload;
+};
+
 const attachSellerShopFields = async (userPayload) => {
   if (userPayload.role !== "seller") return userPayload;
   const shop = await Shop.findOne({ sellerId: userPayload.id });
@@ -409,6 +438,7 @@ const loginUser = async (req, res) => {
     /* ── 3. Build session (including first-time seller password change) ─ */
     let userPayload = buildUserPayload(checkUser);
     userPayload = await attachSellerShopFields(userPayload);
+    userPayload = attachProfileFields(userPayload, checkUser);
     setAuthCookie(res, userPayload);
 
     if (checkUser.requiresPasswordChange) {
@@ -1155,5 +1185,6 @@ module.exports = {
   resendRegistrationOtp,
   forgotPassword,
   resetPassword,
+  attachProfileFields,
   JWT_SECRET,
 };

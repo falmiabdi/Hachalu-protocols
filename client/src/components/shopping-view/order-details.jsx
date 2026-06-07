@@ -1,11 +1,12 @@
 import { DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { Loader2, Truck, MapPin, Check } from "lucide-react";
+import { Loader2, Truck, MapPin, Check, Mail, Phone } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import axios from "axios";
 import { API_BASE_URL } from "@/lib/api";
 import { ChatDialog } from "@/components/common/chat-panel";
+import UserAvatar from "@/components/common/user-avatar";
 import VerifiedBadge from "@/components/common/verified-badge";
 
 // Canonical delivery lifecycle for the buyer-facing tracking bar.
@@ -51,6 +52,9 @@ function StatusTimeline({ status }) {
 }
 
 // Shows the delivery agent assigned to a sub-order + a live chat button.
+// Now surfaces the agent's phone + email alongside the in-app chat so the
+// buyer has multiple channels the moment the contract is signed and the
+// agent-handoff card lands in their order conversation.
 function AgentContact({ orderId, subOrder }) {
   const agentId = subOrder?.deliveryAgent;
   const [agent, setAgent] = useState(null);
@@ -70,28 +74,53 @@ function AgentContact({ orderId, subOrder }) {
   if (!agentId) return null;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-      <div className="flex items-center gap-3">
-        <div className="rounded-full bg-blue-50 p-2 text-blue-600">
-          <Truck className="h-4 w-4" />
-        </div>
-        <div>
-          <div className="flex items-center gap-1.5">
-            <p className="text-sm font-bold text-slate-800">
-              {agent?.userName || "Your delivery agent"}
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <UserAvatar
+            src={agent?.profilePhoto}
+            name={agent?.userName || "Agent"}
+            verified={!!agent?.isVerified}
+            size="md"
+          />
+          <div>
+            <div className="flex items-center gap-1.5">
+              <p className="text-sm font-bold text-slate-800">
+                {agent?.userName || "Your delivery agent"}
+              </p>
+              {agent?.isVerified && <VerifiedBadge size="sm" showLabel={false} />}
+            </div>
+            <p className="text-[11px] text-slate-500">
+              {subOrder.shopName ? `${subOrder.shopName} · ` : ""}
+              <Truck className="inline h-3 w-3" /> {agent?.vehicleType || "agent"} · status {subOrder.status}
             </p>
-            {agent?.isVerified && <VerifiedBadge size="sm" showLabel={false} />}
+            {agent?.licenseNumber ? (
+              <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                License {agent.licenseNumber}
+              </p>
+            ) : null}
           </div>
-          <p className="text-[11px] text-slate-500">
-            {subOrder.shopName ? `${subOrder.shopName} · ` : ""}
-            {agent?.vehicleType || "agent"} · status {subOrder.status}
-          </p>
         </div>
+        <ChatDialog
+          context={{ context: "order", orderId, subOrderId: subOrder._id }}
+          label="Message agent"
+        />
       </div>
-      <ChatDialog
-        context={{ context: "order", orderId, subOrderId: subOrder._id }}
-        label="Message agent"
-      />
+
+      {(agent?.phone || agent?.email) && (
+        <div className="mt-3 grid gap-1.5 border-t border-slate-200 pt-2 text-xs font-medium text-slate-700">
+          {agent?.phone ? (
+            <a href={`tel:${agent.phone}`} className="flex items-center gap-2 hover:text-blue-700">
+              <Phone className="h-3.5 w-3.5 text-blue-600" /> {agent.phone}
+            </a>
+          ) : null}
+          {agent?.email ? (
+            <a href={`mailto:${agent.email}`} className="flex items-center gap-2 truncate hover:text-blue-700">
+              <Mail className="h-3.5 w-3.5 text-blue-600" /> {agent.email}
+            </a>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,14 +1,14 @@
 import { useRef } from "react";
 import { Camera, ImagePlus } from "lucide-react";
 import UserAvatar from "./user-avatar";
-import { deliveryTheme as T } from "@/lib/delivery-theme";
 
 /**
  * ProfileHeader — cover banner (4:1) with an overlapping avatar.
  *
  * Read-only by default; pass `editable` + `onAvatarSelect(file)` /
- * `onBannerSelect(file)` to show upload overlays. Themed for the dark
- * delivery portal (charcoal + bold gold) but reusable anywhere.
+ * `onBannerSelect(file)` to show upload overlays. Themed with neutral
+ * design tokens (bg-card / bg-muted / foreground) so it adapts to light
+ * and dark and is reusable across every role.
  *
  * Props:
  *   name, subtitle      – identity text
@@ -38,20 +38,14 @@ export default function ProfileHeader({
   const bannerInput = useRef(null);
 
   return (
-    <div
-      className="overflow-hidden rounded-2xl border shadow-sm"
-      style={{ backgroundColor: T.cardDark, borderColor: T.borderDark }}
-    >
+    <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
       {/* Banner — configurable aspect ratio */}
-      <div className="relative w-full" style={{ aspectRatio: bannerAspect, backgroundColor: T.mapDark }}>
+      <div className="relative w-full bg-muted" style={{ aspectRatio: bannerAspect }}>
         {banner ? (
           <img src={banner} alt="Profile banner" className="h-full w-full object-cover" />
         ) : (
-          <div
-            className="flex h-full w-full items-center justify-center"
-            style={{ background: `linear-gradient(120deg, ${T.mapDark} 0%, ${T.surfaceDark} 100%)` }}
-          >
-            <span className="text-xs font-semibold" style={{ color: T.textSecondary }}>
+          <div className="flex h-full w-full items-center justify-center bg-muted">
+            <span className="text-xs font-semibold text-muted-foreground">
               {bannerHint}
             </span>
           </div>
@@ -63,8 +57,7 @@ export default function ProfileHeader({
               type="button"
               disabled={busy}
               onClick={() => bannerInput.current?.click()}
-              className="absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold shadow disabled:opacity-60"
-              style={{ backgroundColor: "rgba(0,0,0,0.55)", color: T.textPrimary }}
+              className="absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-lg bg-black/55 px-3 py-1.5 text-xs font-bold text-white shadow disabled:opacity-60"
             >
               <ImagePlus className="h-3.5 w-3.5" />
               {banner ? "Change cover" : "Add cover"}
@@ -85,7 +78,7 @@ export default function ProfileHeader({
       {/* Avatar + identity */}
       <div className="flex items-end gap-4 px-6 pb-5">
         <div className="relative -mt-10">
-          <div className="rounded-full p-1" style={{ backgroundColor: T.cardDark }}>
+          <div className="rounded-full bg-card p-1">
             <UserAvatar src={avatar} name={name} tier={tier} verified={verified} size="xl" />
           </div>
           {editable && (
@@ -95,8 +88,7 @@ export default function ProfileHeader({
                 disabled={busy}
                 onClick={() => avatarInput.current?.click()}
                 aria-label="Change profile photo"
-                className="absolute bottom-1 right-1 inline-flex h-7 w-7 items-center justify-center rounded-full shadow disabled:opacity-60"
-                style={{ backgroundColor: T.gold, color: "#121417" }}
+                className="absolute bottom-1 right-1 inline-flex h-7 w-7 items-center justify-center rounded-full bg-primary text-primary-foreground shadow disabled:opacity-60"
               >
                 <Camera className="h-3.5 w-3.5" />
               </button>
@@ -113,11 +105,11 @@ export default function ProfileHeader({
 
         <div className="flex flex-1 items-end justify-between pb-1">
           <div>
-            <h2 className="text-xl font-extrabold leading-tight" style={{ color: T.textPrimary }}>
+            <h2 className="text-xl font-extrabold leading-tight text-foreground">
               {name || "Your name"}
             </h2>
             {subtitle && (
-              <p className="text-xs font-semibold" style={{ color: T.textSecondary }}>
+              <p className="text-xs font-semibold text-muted-foreground">
                 {subtitle}
               </p>
             )}

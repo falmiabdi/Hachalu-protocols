@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import { useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import {
   fetchAvailableOrders,
@@ -6,8 +6,8 @@ import {
   fetchMyDeliveryProfile,
 } from "@/store/delivery/tracking-slice";
 import { Package, Truck } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { deliveryTheme as T } from "@/lib/delivery-theme";
 import ProfileHeader from "@/components/common/profile-header";
 
 function DeliveryDashboard() {
@@ -27,11 +27,7 @@ function DeliveryDashboard() {
     });
   };
 
-  const ordersList = availableOrders.length > 0 ? availableOrders : [
-    { _id: "1", subOrderId: "sub1", parentOrder: "order101", shippingAddress: "123 Mercato St, Addis Ababa", deliveryFee: 8.50 },
-    { _id: "2", subOrderId: "sub2", parentOrder: "order102", shippingAddress: "45 Bole Road, Addis Ababa", deliveryFee: 12.00 },
-  ];
-
+  const ordersList = Array.isArray(availableOrders) ? availableOrders : [];
   const info = deliveryProfile?.deliveryInfo || {};
 
   return (
@@ -45,80 +41,71 @@ function DeliveryDashboard() {
         verified={(info.verificationBadges || []).some((b) => b.status === "approved")}
       />
 
-      <div className="pb-4 border-b" style={{ borderColor: T.borderDark }}>
-        <h1 className="text-3xl font-extrabold tracking-tight" style={{ color: T.textPrimary }}>
+      <div className="pb-4 border-b border-gray-100">
+        <h1 className="text-3xl font-extrabold tracking-tight text-[#0f172a]">
           Available Shipments
         </h1>
-        <p className="font-semibold text-xs mt-1" style={{ color: T.textSecondary }}>
+        <p className="mt-1 text-xs font-semibold text-gray-400">
           Browse, accept and pick up shipped packages across the marketplace.
         </p>
       </div>
 
       {isLoading ? (
         <div className="space-y-4">
-          <Skeleton className="h-24" style={{ backgroundColor: T.surfaceDark }} />
-          <Skeleton className="h-24" style={{ backgroundColor: T.surfaceDark }} />
+          <Skeleton className="h-24 bg-gray-200" />
+          <Skeleton className="h-24 bg-gray-200" />
+        </div>
+      ) : ordersList.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed bg-white p-16 shadow-sm">
+          <div className="mb-4 rounded-full bg-blue-50 p-4 text-blue-600">
+            <Package className="h-12 w-12" />
+          </div>
+          <h2 className="text-lg font-bold text-[#0f172a]">No available shipments right now</h2>
+          <p className="mt-1 max-w-sm text-center text-sm font-medium text-gray-400">
+            New shipped packages from across the marketplace will appear here for you to accept.
+          </p>
         </div>
       ) : (
         <div className="space-y-4">
           {ordersList.map((order) => (
-            <div
+            <Card
               key={order._id}
-              className="group overflow-hidden rounded-xl border shadow-sm transition-all duration-300 hover:-translate-y-0.5"
-              style={{ backgroundColor: T.cardDark, borderColor: T.borderDark }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = T.surfaceDark;
-                e.currentTarget.style.borderColor = T.gold;
-                e.currentTarget.style.boxShadow = `0 8px 30px ${T.goldGlow}`;
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = T.cardDark;
-                e.currentTarget.style.borderColor = T.borderDark;
-                e.currentTarget.style.boxShadow = "";
-              }}
+              className="overflow-hidden rounded-lg border border-gray-100 bg-white shadow-sm transition-all hover:shadow-md"
             >
-              <div className="p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
+              <CardContent className="flex flex-col gap-6 p-6 md:flex-row md:items-center md:justify-between">
                 <div className="flex items-center gap-4">
-                  <div className="p-3 rounded-xl" style={{ backgroundColor: T.goldSoft, color: T.gold }}>
-                    <Package className="w-6 h-6 animate-pulse" />
+                  <div className="rounded-lg bg-[#0f172a]/5 p-3 text-[#0f172a]">
+                    <Package className="h-6 w-6" />
                   </div>
                   <div>
-                    <h3 className="font-extrabold text-sm" style={{ color: T.textPrimary }}>
+                    <h3 className="text-sm font-extrabold text-[#0f172a]">
                       Deliver to: {order.shippingAddress}
                     </h3>
-                    <p className="text-xxs font-semibold mt-1" style={{ color: T.textSecondary }}>
-                      Parent ID: #{order.parentOrder} • Sub ID: #{order.subOrderId}
+                    <p className="mt-1 text-xs font-semibold text-gray-500">
+                      Parent ID: #{order.parentOrder} · Sub ID: #{order.subOrderId}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-5">
                   <div className="text-right">
-                    <span
-                      className="text-xxs font-extrabold uppercase tracking-wider block"
-                      style={{ color: T.textSecondary }}
-                    >
+                    <span className="block text-[10px] font-black uppercase tracking-wider text-gray-400">
                       Payout Fee
                     </span>
-                    <span className="text-lg font-black" style={{ color: T.goldBright }}>
-                      ${order.deliveryFee.toFixed(2)}
+                    <span className="text-lg font-black text-emerald-600">
+                      ${Number(order.deliveryFee || 0).toFixed(2)}
                     </span>
                   </div>
                   <button
                     onClick={() => handleAcceptOrder(order.parentOrder, order.subOrderId)}
-                    className="font-black text-xs px-4 py-2.5 rounded-lg flex items-center gap-2 transition-all duration-200 hover:brightness-110"
-                    style={{
-                      backgroundColor: T.gold,
-                      color: "#121417",
-                      boxShadow: `0 4px 16px ${T.goldGlow}`,
-                    }}
+                    className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-black text-white shadow-sm transition-all duration-200 hover:bg-blue-700"
                   >
-                    <Truck className="w-4 h-4" />
+                    <Truck className="h-4 w-4" />
                     <span>Accept Job</span>
                   </button>
                 </div>
-              </div>
-            </div>
+              </CardContent>
+            </Card>
           ))}
         </div>
       )}

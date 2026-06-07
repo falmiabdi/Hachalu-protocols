@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { useDispatch, useSelector } from "react-redux";
+import { useDispatch } from "react-redux";
 import MessagesInbox from "@/components/common/messages-inbox";
 import { openConversation, fetchConversations } from "@/store/chat/chat-slice";
 
@@ -15,7 +15,6 @@ import { openConversation, fetchConversations } from "@/store/chat/chat-slice";
 function SellerMessages() {
   const dispatch = useDispatch();
   const location = useLocation();
-  const { conversations } = useSelector((s) => s.chat);
   const [pendingKey, setPendingKey] = useState(null);
 
   /* When the seller arrives from "Contact Buyer", we want to:
@@ -27,7 +26,7 @@ function SellerMessages() {
     if (!openContext) return;
     (async () => {
       const action = await dispatch(openConversation(openContext));
-      const convo = action.payload;
+      const convo = action.payload?.data;
       if (convo?.key) setPendingKey(convo.key);
       dispatch(fetchConversations());
     })();
@@ -38,7 +37,6 @@ function SellerMessages() {
       <MessagesInbox
         emptyHint="No conversations yet. Buyers will reach out about their orders here."
         preselectKey={pendingKey}
-        conversations={conversations}
       />
     </div>
   );

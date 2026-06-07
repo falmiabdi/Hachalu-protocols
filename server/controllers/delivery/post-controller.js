@@ -2,6 +2,9 @@ const DeliveryJob = require("../../models/DeliveryJob");
 const User = require("../../models/User");
 const Order = require("../../models/Order");
 const Shop = require("../../models/Shop");
+const Conversation = require("../../models/Conversation");
+const Message = require("../../models/Message");
+const { emitMessage } = require("../../helpers/socket");
 const { notifyAgentOfSelection } = require("../../helpers/notification-helper");
 
 let GoogleGenAI;
@@ -381,6 +384,67 @@ const cancelJob = async (req, res) => {
   }
 };
 
+// Post a system "agent-handoff" message into the order conversation so the
+// buyer (and seller) receive the agent's contact card the instant the
+// bilateral contract is fully signed. Mirrors the existing payment-receipt
+// card pattern (type:"order", cardData.kind:"agent-handoff") so ChatPanel
+// renders it without any new message-shape plumbing.
+async function postAgentHandoffCard(job) {
+  const agent = await User.findById(job.selectedAgentId).select(
+    "userName email profilePhoto deliveryInfo"
+  );
+  if (!agent) return;
+
+  const conversation = await Conversation.findOne({
+    key: `order:${job.orderRef}:${job.subOrderRef}`,
+  });
+  if (!conversation) return;
+
+  // Make sure the agent is a participant — same defensive pattern used in
+  // chat-controller when an admin first replies to a support thread.
+  const agentIdStr = job.selectedAgentId.toString();
+  const alreadyIn = conversation.participants.some(
+    (p) => (p.user?._id || p.user)?.toString() === agentIdStr
+  );
+  if (!alreadyIn) {
+    conversation.participants.push({ user: job.selectedAgentId, role: "delivery_agent" });
+  }
+
+  const cardData = {
+    kind: "agent-handoff",
+    jobId: job._id.toString(),
+    contractRef: `SG-CONT-${job._id.toString().substring(0, 8).toUpperCase()}`,
+    agentId: agentIdStr,
+    agentName: agent.userName || "Delivery agent",
+    agentPhoto: agent.profilePhoto || "",
+    agentEmail: agent.email || "",
+    agentPhone: agent.deliveryInfo?.phone || agent.deliveryInfo?.contactNumber || "",
+    vehicleType: agent.deliveryInfo?.vehicleType || job.requiredVehicleType || "",
+    licenseNumber: agent.deliveryInfo?.licenseNumber || "",
+    pickupAddress: job.pickupLocation?.address || "",
+    deliveryAddress: job.deliveryLocation?.address || "",
+    estimatedDays: job.estimatedDays || null,
+    unreachablePlan: job.contractTerms?.unreachablePlan || "Hold at local hub",
+  };
+
+  const message = await Message.create({
+    conversation: conversation._id,
+    sender: job.selectedAgentId, // system-of-record: the agent owns the handoff
+    senderName: agent.userName || "Delivery agent",
+    senderRole: "delivery_agent",
+    type: "order",
+    text: "",
+    cardData,
+    readBy: [job.selectedAgentId],
+  });
+
+  conversation.lastMessage = "🚚 Delivery agent assigned";
+  conversation.lastMessageAt = message.createdAt;
+  await conversation.save();
+
+  emitMessage(conversation, message.toObject());
+}
+
 // Sign the bilateral delivery contract (poster or selected agent)
 const signContract = async (req, res) => {
   try {
@@ -438,6 +502,19 @@ const signContract = async (req, res) => {
     });
 
     await job.save();
+
+    // Post the agent-handoff card into the linked order conversation once the
+    // contract is fully executed. This is the canonical buyer↔agent handoff:
+    // the buyer sees the assigned agent's contact card (avatar, phone, email,
+    // vehicle, plate, contract reference) inside the order thread they
+    // already use to talk to the seller, with no extra page to navigate to.
+    if (bothSigned && job.jobType === "order_delivery" && job.orderRef && job.subOrderRef) {
+      try {
+        await postAgentHandoffCard(job);
+      } catch (handoffErr) {
+        console.error("[signContract] Failed to post handoff card:", handoffErr);
+      }
+    }
 
     res.status(200).json({
       success: true,

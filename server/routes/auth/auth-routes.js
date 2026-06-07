@@ -123,8 +123,9 @@ const Shop = require("../../models/Shop");
  */
 router.get("/check-auth", authMiddleware, async (req, res) => {
   const User = require("../../models/User");
+  const { attachProfileFields } = require("../../controllers/auth/auth-controller");
   const dbUser = await User.findById(req.user.id).select(
-    "requiresPasswordChange role userName email language"
+    "requiresPasswordChange role userName email language profilePhoto profileBanner emailVerified isVerified sellerInfo deliveryInfo.verificationBadges"
   );
 
   if (!dbUser) {
@@ -144,6 +145,11 @@ router.get("/check-auth", authMiddleware, async (req, res) => {
     userPayload.shopStatus = shop ? shop.status : "pending";
     userPayload.verificationStatus = shop ? shop.verificationStatus : "pending";
   }
+
+  // Hydrate profilePhoto + verification fields so the navbar can render
+  // the real avatar and the correct verification badge without an extra
+  // round-trip on every page mount.
+  userPayload = attachProfileFields(userPayload, dbUser);
 
   res.status(200).json({
     success: true,

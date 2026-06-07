@@ -16,6 +16,10 @@ import {
   Download,
   SmilePlus,
   PackageCheck,
+  Truck,
+  Mail,
+  Phone,
+  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -249,16 +253,22 @@ export function ChatPanel({ context, conversation: presetConversation }) {
   const other = (activeConversation?.participants || []).find(
     (p) => (p.user?._id || p.user)?.toString() !== myId
   )?.user;
+  // Prefer the other party's real name (buyer userName for shop DMs, admin
+  // userName for support replies) over the generic conversation title.
+  // Without this, shop-context threads displayed "Shop enquiry" and hid the
+  // buyer's identity from the seller — support "looked fine" only because
+  // its title already contained the user name ("Support · Jane").
   const headerName = other?.userName || activeConversation?.title || "Conversation";
+  const otherAvatar = other?.profilePhoto || other?.sellerInfo?.profileImage || "";
 
   return (
     <div className="flex h-[30rem] flex-col rounded-lg border border-border bg-background">
       {/* Header */}
       <div className="flex items-center gap-3 border-b border-border bg-muted px-4 py-2.5">
-        <UserAvatar src={other?.profilePhoto} name={headerName} size="sm" />
+        <UserAvatar src={otherAvatar} name={headerName} size="sm" />
         <div className="min-w-0">
           <p className="flex items-center gap-1 truncate text-sm font-semibold text-foreground">
-            {activeConversation?.title || headerName}
+            {headerName}
             <VerificationBadge user={other} size="sm" />
             {other?.role && (
               <span className="rounded-full bg-background px-1.5 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">
@@ -269,9 +279,11 @@ export function ChatPanel({ context, conversation: presetConversation }) {
           <p className="truncate text-xs text-muted-foreground">
             {typingNames.length
               ? `${typingNames.join(", ")} typing…`
-              : (activeConversation?.participants || [])
-                  .map((p) => p.user?.userName || p.role)
-                  .join(" · ")}
+              : other?.email
+                ? other.email
+                : (activeConversation?.participants || [])
+                    .map((p) => p.user?.userName || p.role)
+                    .join(" · ")}
           </p>
         </div>
       </div>
@@ -385,6 +397,110 @@ export function ChatPanel({ context, conversation: presetConversation }) {
                             </p>
                           ) : null}
                         </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            /* Agent-handoff card — auto-posted into the order conversation
+               when the bilateral delivery contract is fully signed. Shows
+               the assigned delivery agent's name, photo, vehicle, contact
+               channels (phone + email) and contract reference, so the
+               buyer can call/email the agent the moment pickup begins. */
+            if (m.cardData?.kind === "agent-handoff") {
+              const card = m.cardData;
+              return (
+                <div key={m._id}>
+                  {showDate && (
+                    <div className="my-2 flex justify-center">
+                      <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                        {dateLabel(m.createdAt)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="my-3 flex justify-center">
+                    <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-blue-200 bg-blue-50 shadow-sm">
+                      <div className="flex items-center justify-between border-b border-blue-200 bg-blue-100/70 px-4 py-2">
+                        <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-blue-800">
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          Delivery agent assigned
+                        </div>
+                        <span className="text-xs font-semibold text-blue-700">
+                          {fmtTime(m.createdAt)}
+                        </span>
+                      </div>
+                      <div className="space-y-3 p-4">
+                        <div className="flex items-center gap-3">
+                          <UserAvatar
+                            src={card.agentPhoto}
+                            name={card.agentName}
+                            size="md"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-extrabold text-slate-900">
+                              {card.agentName || "Delivery agent"}
+                            </p>
+                            <p className="truncate text-[11px] font-semibold uppercase text-blue-700">
+                              <Truck className="mr-1 inline h-3 w-3" />
+                              {card.vehicleType || "vehicle"}
+                              {card.licenseNumber ? ` · Lic ${card.licenseNumber}` : ""}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Contact channels — exposed only after both parties
+                            signed the contract, satisfying the agent's
+                            implicit consent to be reached by the buyer. */}
+                        <div className="grid gap-1.5 rounded-xl border border-blue-200 bg-white p-3 text-xs font-medium text-slate-700">
+                          {card.agentPhone ? (
+                            <a
+                              href={`tel:${card.agentPhone}`}
+                              className="flex items-center gap-2 hover:text-blue-700"
+                            >
+                              <Phone className="h-3.5 w-3.5 text-blue-600" />
+                              {card.agentPhone}
+                            </a>
+                          ) : null}
+                          {card.agentEmail ? (
+                            <a
+                              href={`mailto:${card.agentEmail}`}
+                              className="flex items-center gap-2 truncate hover:text-blue-700"
+                            >
+                              <Mail className="h-3.5 w-3.5 text-blue-600" />
+                              {card.agentEmail}
+                            </a>
+                          ) : null}
+                          {!card.agentPhone && !card.agentEmail ? (
+                            <p className="italic text-slate-500">
+                              Use this thread to coordinate — contact details not on file.
+                            </p>
+                          ) : null}
+                        </div>
+
+                        <div className="grid gap-1 text-[11px] font-semibold text-slate-600">
+                          {card.pickupAddress ? (
+                            <p>📍 Pickup: <span className="font-bold text-slate-800">{card.pickupAddress}</span></p>
+                          ) : null}
+                          {card.deliveryAddress ? (
+                            <p>🏁 Drop-off: <span className="font-bold text-slate-800">{card.deliveryAddress}</span></p>
+                          ) : null}
+                          {card.estimatedDays ? (
+                            <p>⏱ ETA: {card.estimatedDays} day{card.estimatedDays > 1 ? "s" : ""}</p>
+                          ) : null}
+                          {card.contractRef ? (
+                            <p className="mt-1 font-mono text-[10px] text-blue-700">
+                              Contract {card.contractRef}
+                            </p>
+                          ) : null}
+                        </div>
+
+                        {card.unreachablePlan ? (
+                          <p className="rounded-md bg-amber-50 px-2 py-1.5 text-[11px] italic text-amber-900">
+                            If unreachable: {card.unreachablePlan}
+                          </p>
+                        ) : null}
                       </div>
                     </div>
                   </div>

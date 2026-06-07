@@ -7,6 +7,7 @@ import {
   DollarSign,
   Eye,
   ImageOff,
+  Mail,
   MapPin,
   MessageCircle,
   Package,
@@ -27,6 +28,7 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/use-toast";
+import UserAvatar from "@/components/common/user-avatar";
 
 const money = (value) =>
   new Intl.NumberFormat("en-US", {
@@ -344,6 +346,27 @@ function SellerOrders() {
                       Contact buyer
                     </Button>
                   </div>
+
+                  {/* Avatar + name + email captured at payment time */}
+                  <div className="mt-3 flex items-center gap-3 rounded-lg bg-white p-3">
+                    <UserAvatar
+                      src={selectedOrder.buyer?.profilePhoto}
+                      name={selectedOrder.buyer?.userName || "Buyer"}
+                      size="md"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-extrabold text-[#0f172a]">
+                        {selectedOrder.buyer?.userName || "Buyer"}
+                      </p>
+                      {selectedOrder.buyer?.email ? (
+                        <p className="mt-0.5 flex items-center gap-1 truncate text-xs font-medium text-slate-600">
+                          <Mail className="h-3 w-3 shrink-0" />
+                          {selectedOrder.buyer.email}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+
                   <div className="mt-3 grid gap-1.5 text-sm font-semibold text-[#0f172a]">
                     {selectedOrder.addressInfo?.phone && (
                       <p className="flex items-center gap-2">
