@@ -10,6 +10,7 @@ const {
   uploadShopImage,
   getSellerDashboard,
   getSellerOrders,
+  getDispatchableOrders,
   updateSubOrderStatus,
   updateSellerProfileImage,
   getSellerProfileDetails,
@@ -91,6 +92,15 @@ router.get("/dashboard", getSellerDashboard);
  * Query params: ?status=processing&page=1&limit=20
  */
 router.get("/orders", getSellerOrders);
+
+/*
+ * GET /api/seller/orders/dispatchable
+ * Sub-orders the seller can post as a delivery dispatch right now
+ * (status pending/processing/shipped, no active DeliveryJob already
+ * covering them, no agent assigned yet). Backs the order-picker
+ * grid that opens when the seller clicks "Post Dispatch".
+ */
+router.get("/orders/dispatchable", getDispatchableOrders);
 
 /*
  * PUT /api/seller/orders/:orderId/sub/:subOrderId/status

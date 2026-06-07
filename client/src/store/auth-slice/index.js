@@ -351,6 +351,16 @@ const authSlice = createSlice({
           state.isAuthenticated = true;
         }
       })
+      /* updateAccountMedia — keep the cached user's avatar/banner in sync so
+         the account banner, navbar avatar, etc. update live after a change,
+         without waiting for the next auth refresh. */
+      .addCase(updateAccountMedia.fulfilled, (state, action) => {
+        const media = action.payload?.data;
+        if (state.user && media) {
+          state.user.profilePhoto = media.profilePhoto || "";
+          state.user.profileBanner = media.profileBanner || "";
+        }
+      })
       .addCase(logoutUser.fulfilled, (state) => {
         state.isLoading = false;
         state.user = null;

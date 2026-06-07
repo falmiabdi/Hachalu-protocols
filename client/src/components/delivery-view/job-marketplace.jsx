@@ -17,6 +17,11 @@ import {
   ShieldCheck,
   FileText,
   CheckCircle,
+  Package,
+  ImageOff,
+  MapPin,
+  User as UserIcon,
+  X,
 } from "lucide-react";
 
 export default function JobMarketplace() {
@@ -29,7 +34,12 @@ export default function JobMarketplace() {
   const [bidPrice, setBidPrice] = useState(1000);
   const [bidProposal, setBidProposal] = useState("");
   const [bidLoading, setBidLoading] = useState(false);
-  
+
+  // Detail-view modal — null = no modal open, otherwise the full job
+  // object whose card the agent clicked. Lets the courier see every
+  // package thumbnail / buyer detail / contract term before applying.
+  const [detailJob, setDetailJob] = useState(null);
+
   const [updatingLogJobId, setUpdatingLogJobId] = useState(null);
   const [logLoading, setLogLoading] = useState(false);
 
@@ -250,56 +260,263 @@ export default function JobMarketplace() {
           {(!availableJobs || availableJobs.length === 0) ? (
             <p className="text-xs text-gray-400 italic">No available openings. Standard alerts active.</p>
           ) : (
-            availableJobs.map(job => (
-              <div key={job._id} className="bg-white rounded-3xl border border-gray-100 p-5 shadow-sm space-y-4">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] uppercase font-bold p-1 bg-amber-50 text-amber-800 border rounded">
-                        🏺 {job.itemType}
-                      </span>
+            availableJobs.map((job) => {
+              // Order-linked jobs carry a snapshot of the buyer's cart
+              // captured at posting time — render the first product
+              // thumbnail and item count so the agent grasps the
+              // parcel at a glance.
+              const snap = job.orderSnapshot;
+              const heroImage = snap?.items?.find((i) => i.image)?.image;
+              const isOrderLinked = job.jobType === "order_delivery";
+              return (
+                <div
+                  key={job._id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setDetailJob(job)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setDetailJob(job);
+                    }
+                  }}
+                  className="bg-white rounded-3xl border border-gray-100 p-5 shadow-sm space-y-4 cursor-pointer transition hover:border-blue-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <div className="flex gap-3">
+                    {/* Hero thumbnail — product photo for order-linked jobs,
+                        category emoji card for free-form jobs. */}
+                    <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                      {heroImage ? (
+                        <img src={heroImage} alt={job.itemTitle} className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-slate-300">
+                          <Package className="h-6 w-6" />
+                        </div>
+                      )}
                     </div>
-                    <h4 className="font-display font-bold text-gray-900 text-base mt-2">{job.itemTitle}</h4>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] uppercase font-bold p-1 bg-amber-50 text-amber-800 border rounded">
+                          🏺 {job.itemType}
+                        </span>
+                        {isOrderLinked && (
+                          <span className="text-[10px] uppercase font-bold px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-100 rounded">
+                            From order
+                          </span>
+                        )}
+                        {snap?.itemCount > 0 && (
+                          <span className="text-[10px] font-mono text-slate-500">
+                            {snap.itemCount} item{snap.itemCount === 1 ? "" : "s"}
+                          </span>
+                        )}
+                      </div>
+                      <h4 className="font-display font-bold text-gray-900 text-base mt-1 truncate">{job.itemTitle}</h4>
+                      <p className="mt-0.5 text-[11px] font-bold text-gray-500">
+                        {job.pickupLocation?.address?.split(",")[0] || "Origin"} → {job.deliveryLocation?.address?.split(",")[0] || "Destination"}
+                        {snap?.buyerName && <span className="ml-2 text-slate-400">· buyer {snap.buyerName}</span>}
+                      </p>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <span className="text-[10px] uppercase text-gray-400 font-bold block">Payout</span>
+                      <span className="text-sm font-black text-emerald-700">{job.payout} ETB</span>
+                    </div>
                   </div>
-                  <div className="text-left sm:text-right">
-                    <span className="text-[10px] uppercase text-gray-400 font-bold block">Proposed route</span>
-                    <span className="text-xs font-bold text-gray-800">{job.pickupLocation?.address?.split(",")[0]} → {job.deliveryLocation?.address?.split(",")[0]}</span>
+
+                  {/* Extra image strip for order-linked jobs with several products */}
+                  {snap?.items?.length > 1 && (
+                    <div className="flex gap-1">
+                      {snap.items.slice(0, 6).map((it, idx) => (
+                        <div key={`${it.productId}-${idx}`} className="h-10 w-10 overflow-hidden rounded border border-slate-150 bg-slate-50">
+                          {it.image ? (
+                            <img src={it.image} alt={it.title} className="h-full w-full object-cover" />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-slate-300">
+                              <ImageOff className="h-3.5 w-3.5" />
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                      {snap.items.length > 6 && (
+                        <div className="flex h-10 w-10 items-center justify-center rounded border border-slate-150 bg-slate-50 text-[10px] font-bold text-slate-500">
+                          +{snap.items.length - 6}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-gray-50 p-3 rounded-2xl text-[11px]">
+                    <div>
+                      <span className="font-bold text-gray-400 block text-[9px] uppercase">Specified Delivery limits</span>
+                      <span className="font-semibold text-gray-800">{job.estimatedDays} Days Duration</span>
+                    </div>
+                    <div>
+                      <span className="font-bold text-gray-400 block text-[9px] uppercase">Damage policy rate</span>
+                      <span className="font-black text-orange-950">{job.contractTerms?.agentLiabilityPercent}% penalty</span>
+                    </div>
+                    <div className="col-span-2 sm:col-span-1">
+                      <span className="font-bold text-gray-400 block text-[9px] uppercase">Required Recipient backup</span>
+                      <span className="font-medium text-amber-900 line-clamp-1">{job.contractTerms?.unreachablePlan}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-between items-center pt-3 border-t border-gray-100">
+                    <span className="text-[10px] text-gray-500">
+                      Payment Escrow: <strong>{job.paymentMethod?.toUpperCase() || job.payoutMethod?.toUpperCase()}</strong>
+                    </span>
+                    <button
+                      onClick={(e) => {
+                        // Stop the card's click handler so we don't open
+                        // the detail modal on top of the bid modal.
+                        e.stopPropagation();
+                        handleOpenBidModal(job._id);
+                      }}
+                      className="bg-yellow-500 hover:bg-yellow-600 font-bold px-4 py-2 text-brand-dark rounded-xl text-xs transition shadow flex items-center gap-1"
+                    >
+                      Apply for Carriage <ChevronRight className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
-
-                <p className="text-xs text-gray-500 italic">"{job.itemDescription || "Awaiting details..."}"</p>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-gray-50 p-3 rounded-2xl text-[11px]">
-                  <div>
-                    <span className="font-bold text-gray-400 block text-[9px] uppercase">Specified Delivery limits</span>
-                    <span className="font-semibold text-gray-800">{job.estimatedDays} Days Duration</span>
-                  </div>
-                  <div>
-                    <span className="font-bold text-gray-400 block text-[9px] uppercase">Damage policy rate</span>
-                    <span className="font-black text-orange-950">{job.contractTerms?.agentLiabilityPercent}% penalty</span>
-                  </div>
-                  <div className="col-span-2 sm:col-span-1">
-                    <span className="font-bold text-gray-400 block text-[9px] uppercase">Required Recipient backup</span>
-                    <span className="font-medium text-amber-900 line-clamp-1">{job.contractTerms?.unreachablePlan}</span>
-                  </div>
-                </div>
-
-                <div className="flex justify-between items-center pt-3 border-t border-gray-100">
-                  <span className="text-[10px] text-gray-500">
-                    Payment Escrow: <strong>{job.paymentMethod?.toUpperCase()}</strong>
-                  </span>
-                  <button
-                    onClick={() => handleOpenBidModal(job._id)}
-                    className="bg-yellow-500 hover:bg-yellow-600 font-bold px-4 py-2 text-brand-dark rounded-xl text-xs transition shadow flex items-center gap-1"
-                  >
-                    Apply for Carriage <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>
+
+      {/* DETAIL MODAL — opens when an agent clicks a marketplace card.
+          Shows every product image, full route + buyer info, and the
+          contract terms so the courier can decide before bidding. */}
+      {detailJob && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={() => setDetailJob(null)}
+        >
+          <div
+            className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] uppercase font-bold p-1 bg-amber-50 text-amber-800 border rounded">
+                    🏺 {detailJob.itemType}
+                  </span>
+                  {detailJob.jobType === "order_delivery" && (
+                    <span className="text-[10px] uppercase font-bold px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-100 rounded">
+                      Order-linked
+                    </span>
+                  )}
+                </div>
+                <h3 className="mt-1 font-display text-lg font-extrabold text-slate-900">
+                  {detailJob.itemTitle}
+                </h3>
+                <p className="text-[11px] text-slate-500 italic">
+                  "{detailJob.itemDescription || "Awaiting details from poster…"}"
+                </p>
+              </div>
+              <button
+                onClick={() => setDetailJob(null)}
+                className="rounded-lg border border-slate-200 bg-slate-50 p-1.5 text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Product gallery (only for order-linked jobs) */}
+            {detailJob.orderSnapshot?.items?.length > 0 && (
+              <div className="mt-4">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Parcel contents ({detailJob.orderSnapshot.itemCount} item{detailJob.orderSnapshot.itemCount === 1 ? "" : "s"})
+                </p>
+                <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
+                  {detailJob.orderSnapshot.items.map((it, idx) => (
+                    <div key={`${it.productId}-${idx}`} className="rounded-xl border border-slate-200 bg-white p-2">
+                      <div className="h-24 w-full overflow-hidden rounded-lg bg-slate-50">
+                        {it.image ? (
+                          <img src={it.image} alt={it.title} className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-slate-300">
+                            <ImageOff className="h-6 w-6" />
+                          </div>
+                        )}
+                      </div>
+                      <p className="mt-1.5 truncate text-[11px] font-bold text-slate-700">
+                        {it.title || "Item"}
+                      </p>
+                      <p className="text-[10px] text-slate-500">
+                        Qty {it.quantity} · {it.price} ETB
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Route + buyer */}
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs">
+                <p className="text-[10px] font-bold uppercase text-slate-400">Pickup</p>
+                <p className="mt-1 flex items-start gap-1.5 font-semibold text-slate-700">
+                  <MapPin className="h-3.5 w-3.5 mt-0.5 shrink-0 text-blue-600" />
+                  {detailJob.pickupLocation?.address || "Origin"}
+                </p>
+                <p className="mt-3 text-[10px] font-bold uppercase text-slate-400">Drop-off</p>
+                <p className="mt-1 flex items-start gap-1.5 font-semibold text-slate-700">
+                  <MapPin className="h-3.5 w-3.5 mt-0.5 shrink-0 text-emerald-600" />
+                  {detailJob.deliveryLocation?.address || "Destination"}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs space-y-2">
+                <p className="text-[10px] font-bold uppercase text-slate-400">Recipient</p>
+                <p className="flex items-center gap-1.5 font-semibold text-slate-700">
+                  <UserIcon className="h-3.5 w-3.5 text-slate-500" />
+                  {detailJob.orderSnapshot?.buyerName || "—"}
+                </p>
+                {detailJob.orderSnapshot?.buyerCity && (
+                  <p className="text-slate-500">📍 {detailJob.orderSnapshot.buyerCity}</p>
+                )}
+                <p className="text-[10px] font-bold uppercase text-slate-400 pt-1">Transit Limit</p>
+                <p className="font-semibold text-slate-700">{detailJob.estimatedDays} day{detailJob.estimatedDays === 1 ? "" : "s"}</p>
+                <p className="text-[10px] font-bold uppercase text-slate-400 pt-1">Payout</p>
+                <p className="font-black text-emerald-700">{detailJob.payout} ETB · {detailJob.payoutMethod?.toUpperCase() || detailJob.paymentMethod?.toUpperCase()}</p>
+              </div>
+            </div>
+
+            {/* Contract terms */}
+            <div className="mt-5 rounded-xl border border-amber-100 bg-amber-50/60 p-3 text-xs space-y-2">
+              <p className="text-[10px] font-bold uppercase text-amber-700">Contract terms</p>
+              <p className="text-slate-700">
+                <span className="font-bold">Damage liability:</span>{" "}
+                <span className="text-orange-900 font-black">{detailJob.contractTerms?.agentLiabilityPercent}%</span> on the courier
+              </p>
+              <p className="text-slate-700">
+                <span className="font-bold">Unreachable receiver:</span>{" "}
+                {detailJob.contractTerms?.unreachablePlan || "Hold at local hub"}
+              </p>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                onClick={() => setDetailJob(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
+              >
+                Close
+              </button>
+              <button
+                onClick={() => {
+                  handleOpenBidModal(detailJob._id);
+                  setDetailJob(null);
+                }}
+                className="flex items-center gap-1 rounded-xl bg-yellow-500 px-4 py-2 text-xs font-bold text-brand-dark hover:bg-yellow-600"
+              >
+                Apply for Carriage <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* BID MODAL OVERLAY */}
       {biddingJobId && (

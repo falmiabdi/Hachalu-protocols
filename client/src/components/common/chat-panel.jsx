@@ -49,18 +49,6 @@ const QUICK_EMOJIS = ["👍", "❤️", "😂", "🔥", "🙏", "😮"];
 const MAX_FILE = 8 * 1024 * 1024;
 const ALLOWED = ["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"];
 
-/* Prefilled prompts for "delivery materials & logistics" coordination.
-   Shown above the composer whenever the chat context is an order, so
-   the seller/agent/buyer can ask about packaging, pickup, dimensions
-   and special handling in one click. */
-const DELIVERY_QUICK_PROMPTS = [
-  "What packaging are you using? Box / bag / wrap?",
-  "Estimated total weight and dimensions?",
-  "What's the best pickup time and address?",
-  "Any fragile items I should handle with care?",
-  "Do you need cold-chain or special handling?",
-];
-
 function fileToDataUrl(file) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
@@ -116,6 +104,21 @@ export function ChatPanel({ context, conversation: presetConversation }) {
     return () => dispatch(clearActiveConversation());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(context), presetConversation?._id]);
+
+  /* Composer reset: when the active conversation changes, drop the
+     half-typed draft, pending attachments, reply quote and any in-progress
+     edit from the previous thread. Without this, switching from "Buyer"
+     to "Delivery Agent" carried the buyer's draft + reply banner into
+     the agent's input field. */
+  useEffect(() => {
+    setDraft("");
+    setAttachments([]);
+    setReplyTo(null);
+    setEditing(null);
+    setReactingId(null);
+    setLightbox(null);
+    setTypingUsers({});
+  }, [conversationId]);
 
   /* Load history, join room, subscribe to all live events. */
   useEffect(() => {
@@ -288,8 +291,11 @@ export function ChatPanel({ context, conversation: presetConversation }) {
         </div>
       </div>
 
-      {/* Delivery materials / logistics banner — only on order chats */}
-      {activeConversation?.context === "order" ? (
+      {/* Delivery materials / logistics banner — only on order chats, and
+          only for sellers/delivery agents who actually coordinate the
+          shipment. Buyers don't post jobs, so the static "Delivery &
+          materials" sign is just clutter for them and is hidden. */}
+      {activeConversation?.context === "order" && user?.role !== "user" ? (
         <div className="flex items-start gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-amber-900">
           <PackageCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <div className="text-[11px] font-semibold leading-snug">
@@ -732,27 +738,6 @@ export function ChatPanel({ context, conversation: presetConversation }) {
           ))}
         </div>
       )}
-
-      {/* Delivery materials quick prompts — order chats only, hidden
-          once the thread has 3+ messages so it doesn't clutter mature
-          conversations. */}
-      {activeConversation?.context === "order" && messages.length < 3 && !editing ? (
-        <div className="flex flex-wrap gap-1.5 border-t border-border bg-muted/40 px-3 py-2">
-          <span className="self-center text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-            Ask about delivery
-          </span>
-          {DELIVERY_QUICK_PROMPTS.map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              onClick={() => setDraft(prompt)}
-              className="rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground transition hover:border-primary hover:bg-primary/10"
-            >
-              {prompt}
-            </button>
-          ))}
-        </div>
-      ) : null}
 
       {/* Composer */}
       <form onSubmit={handleSend} className="flex items-center gap-2 border-t border-border p-3">

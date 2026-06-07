@@ -3,6 +3,7 @@ const Product = require("../../models/Product");
 const Order = require("../../models/Order");
 const User = require("../../models/User");
 const PlatformConfig = require("../../models/PlatformConfig");
+const DeliveryJob = require("../../models/DeliveryJob");
 const { imageUploadUtil } = require("../../helpers/cloudinary");
 
 function getShopIdMatchValues(shopId) {
@@ -619,12 +620,175 @@ const getSellerProfileDetails = async (req, res) => {
   }
 };
 
+/* ─────────────────────────────────────────────────────────────
+   GET DISPATCHABLE ORDERS  (Seller "Post Dispatch" picker)
+   Backs the order-picker that opens when a seller clicks "Post
+   Dispatch". Returns sub-orders that are STILL waiting for a
+   courier — anything not yet handed to one and not already done.
+
+   We intentionally do NOT filter on paymentStatus here: COD orders
+   never reach "paid" until the courier collects cash, so requiring
+   paid would hide every COD order from the picker. The "no active
+   DeliveryJob" check still prevents double-posting.
+
+   Each row is shaped so the client can autofill the Post Job form
+   without an extra lookup: items[] with images + price + qty, buyer
+   addressInfo, shop pickup hints, and an estimated payout.
+───────────────────────────────────────────────────────────── */
+const getDispatchableOrders = async (req, res) => {
+  try {
+    const shop = await Shop.findOne({ sellerId: req.user.id });
+    if (!shop) {
+      return res.status(404).json({ success: false, message: "Shop not found." });
+    }
+
+    const shopIdMatchValues = getShopIdMatchValues(shop._id);
+    // Statuses that still need a courier. Once a parcel is delivered /
+    // completed / cancelled there's nothing left to dispatch. We allow
+    // pending → in_transit so the seller can post early (e.g. find a
+    // courier before they finish processing) or late (e.g. they
+    // hand-couriered it and are formalising the record).
+    const dispatchableStatuses = [
+      "pending",
+      "processing",
+      "shipped",
+      "in_transit",
+    ];
+
+    const orders = await Order.find({
+      "subOrders.shopId": { $in: shopIdMatchValues },
+      "subOrders.status": { $in: dispatchableStatuses },
+    })
+      .sort({ orderDate: -1 })
+      .lean();
+
+    // Pull every DeliveryJob already covering one of this seller's
+    // sub-orders, so we can hide orders that have an active job. One
+    // query for the whole page rather than per-order.
+    const subOrderIds = [];
+    for (const order of orders) {
+      const sub = getSellerSubOrder(order, shop._id);
+      if (sub?._id) subOrderIds.push(sub._id);
+    }
+    const existingJobs = subOrderIds.length
+      ? await DeliveryJob.find({
+          subOrderRef: { $in: subOrderIds },
+          status: { $nin: ["cancelled"] },
+        }).select("subOrderRef")
+      : [];
+    const blockedSubOrders = new Set(
+      existingJobs.map((j) => j.subOrderRef.toString())
+    );
+
+    // Batched buyer lookup so the picker card shows who's expecting the parcel.
+    const buyerIds = [...new Set(orders.map((o) => String(o.userId)).filter(Boolean))];
+    const buyers = await User.find({ _id: { $in: buyerIds } })
+      .select("userName email profilePhoto")
+      .lean();
+    const buyerById = Object.fromEntries(buyers.map((b) => [String(b._id), b]));
+
+    // Pickup hints for the dispatch form: the shop's own address.
+    const pickup = {
+      city: shop.location?.city || "",
+      region: shop.location?.region || "",
+      address: [
+        shop.location?.address,
+        shop.location?.city,
+        shop.location?.region,
+      ]
+        .filter(Boolean)
+        .join(", "),
+    };
+
+    const result = [];
+    let skippedHasJob = 0;
+    let skippedHasAgent = 0;
+    for (const order of orders) {
+      const sub = getSellerSubOrder(order, shop._id);
+      if (!sub || !sub._id) continue;
+      if (!dispatchableStatuses.includes(sub.status)) continue;
+      if (blockedSubOrders.has(sub._id.toString())) {
+        skippedHasJob += 1;
+        continue;
+      }
+      // Skip if an agent is ALREADY assigned via some other flow.
+      if (sub.deliveryAgent) {
+        skippedHasAgent += 1;
+        continue;
+      }
+
+      const buyer = buyerById[String(order.userId)] || null;
+      // Light item snapshot — only the bits the form needs to render
+      // thumbnails and compute defaults (title, qty, price). Avoids
+      // shipping the full product document over the wire.
+      const items = (sub.items || []).map((it) => ({
+        productId: it.productId,
+        title: it.title,
+        image: it.image,
+        price: Number(it.price) || 0,
+        quantity: Number(it.quantity) || 1,
+      }));
+      const itemCount = items.reduce((sum, it) => sum + it.quantity, 0);
+      const grossValue = items.reduce((sum, it) => sum + it.price * it.quantity, 0);
+
+      result.push({
+        orderId: order._id,
+        subOrderId: sub._id,
+        orderDate: order.orderDate,
+        status: sub.status,
+        paymentStatus: order.paymentStatus,
+        paymentMethod: order.paymentMethod,
+        shopName: sub.shopName || shop.shopName || "",
+        items,
+        itemCount,
+        grossValue,
+        buyer: buyer
+          ? {
+              _id: buyer._id,
+              userName: buyer.userName,
+              email: buyer.email,
+              profilePhoto: buyer.profilePhoto || "",
+            }
+          : null,
+        addressInfo: order.addressInfo || {},
+        pickup,
+      });
+    }
+
+    // Help debugging the "no orders show" case: when the picker is
+    // empty, log WHY so the seller can see in server logs whether the
+    // orders were filtered out because of an existing job, an agent,
+    // or simply because there are no matching orders at all.
+    console.log(
+      `[getDispatchableOrders] sellerId=${req.user.id} matched=${orders.length} ` +
+        `returned=${result.length} skippedHasJob=${skippedHasJob} skippedHasAgent=${skippedHasAgent}`
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: result,
+      // Surface the filter reasons so the UI can show "you have N
+      // orders, but they're already on a dispatch" rather than the
+      // generic empty state when applicable.
+      meta: {
+        matchedOrderCount: orders.length,
+        skippedHasJob,
+        skippedHasAgent,
+      },
+    });
+  } catch (e) {
+    console.error("[getDispatchableOrders]", e);
+    res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
 module.exports = {
   getShopProfile,
   updateShopProfile,
   uploadShopImage,
   getSellerDashboard,
   getSellerOrders,
+  getDispatchableOrders,
   updateSubOrderStatus,
   updateSellerProfileImage,
   getSellerProfileDetails,

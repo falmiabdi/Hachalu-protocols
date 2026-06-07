@@ -6,6 +6,12 @@ const initialState = {
   shop: null,
   dashboardStats: null,
   orders: [],
+  // Orders the seller can dispatch right now (paid, not yet in-transit,
+  // no active DeliveryJob). Powers the "Post Dispatch" order picker.
+  dispatchableOrders: [],
+  // Why the picker is empty when it is — e.g. matched=3 but all on
+  // existing jobs. Lets the UI explain that rather than say "nothing".
+  dispatchableMeta: null,
   currentOrderDetails: null,
 };
 
@@ -59,6 +65,19 @@ export const fetchSellerOrders = createAsyncThunk(
   async (params = {}) => {
     const query = new URLSearchParams(params).toString();
     const response = await axios.get(`${BASE_URL}/orders?${query}`, {
+      withCredentials: true,
+    });
+    return response?.data;
+  }
+);
+
+// Backs the "Post Dispatch" order picker. Pulls every paid sub-order
+// the seller could legitimately dispatch — i.e. one that isn't already
+// covered by an active DeliveryJob and hasn't moved past "shipped".
+export const fetchDispatchableOrders = createAsyncThunk(
+  "/seller/fetchDispatchableOrders",
+  async () => {
+    const response = await axios.get(`${BASE_URL}/orders/dispatchable`, {
       withCredentials: true,
     });
     return response?.data;
@@ -127,6 +146,15 @@ const sellerShopSlice = createSlice({
       .addCase(fetchSellerOrders.rejected, (state) => {
         state.isLoading = false;
         state.orders = [];
+      })
+      // Dispatchable orders — drives the Post Dispatch picker.
+      .addCase(fetchDispatchableOrders.fulfilled, (state, action) => {
+        state.dispatchableOrders = action.payload?.data || [];
+        state.dispatchableMeta = action.payload?.meta || null;
+      })
+      .addCase(fetchDispatchableOrders.rejected, (state) => {
+        state.dispatchableOrders = [];
+        state.dispatchableMeta = null;
       });
   },
 });

@@ -3,6 +3,7 @@ const Message = require("../../models/Message");
 const Order = require("../../models/Order");
 const DeliveryJob = require("../../models/DeliveryJob");
 const Shop = require("../../models/Shop");
+const User = require("../../models/User");
 const {
   emitMessage,
   emitToConversation,
@@ -172,6 +173,69 @@ function canAccess(conversation, user) {
   return false;
 }
 
+/* Participant fields the client profile panel + chat header read. */
+const PARTICIPANT_FIELDS =
+  "userName email role profilePhoto sellerInfo.isVerified sellerInfo.profileImage sellerInfo.logo sellerInfo.businessName deliveryInfo.verificationBadges createdAt";
+
+/* Resolve every conversation's participant.user for display, from raw ids.
+
+   Buyer/agent/admin participants are real Users and resolve normally. But the
+   SELLER participant on order/shop threads stores a SHOP _id (order items carry
+   sellerId = shopId; product.seller is a Shop ref), which has no matching User
+   and otherwise renders as "Unknown". Those ids are resolved against the Shop
+   collection and presented with the shop's branding — shopName, logo and
+   verified status — so the buyer/admin sees e.g. "ShamsuMall" with its logo and
+   a verified badge. Works for existing AND new conversations (no migration).
+
+   Operates on plain objects (use .lean() / .toObject()); mutates participant.user. */
+async function resolveParticipants(conversations) {
+  const ids = new Set();
+  for (const c of conversations) {
+    for (const p of c.participants || []) {
+      const id = (p.user && (p.user._id || p.user))?.toString();
+      if (id) ids.add(id);
+    }
+  }
+  if (!ids.size) return conversations;
+  const idList = [...ids];
+
+  const users = await User.find({ _id: { $in: idList } }).select(PARTICIPANT_FIELDS).lean();
+  const byId = {};
+  users.forEach((u) => { byId[u._id.toString()] = u; });
+
+  // Ids that aren't Users are seller Shop ids — brand them with shop identity.
+  const missing = idList.filter((id) => !byId[id]);
+  if (missing.length) {
+    const shops = await Shop.find({ _id: { $in: missing } })
+      .select("shopName logo verificationStatus createdAt")
+      .lean();
+    shops.forEach((s) => {
+      byId[s._id.toString()] = {
+        _id: s._id,
+        userName: s.shopName || "Shop",
+        role: "seller",
+        profilePhoto: s.logo || "",
+        sellerInfo: {
+          isVerified: s.verificationStatus === "verified",
+          logo: s.logo || "",
+          profileImage: s.logo || "",
+          businessName: s.shopName || "",
+        },
+        isShop: true,
+        createdAt: s.createdAt,
+      };
+    });
+  }
+
+  for (const c of conversations) {
+    for (const p of c.participants || []) {
+      const id = (p.user && (p.user._id || p.user))?.toString();
+      if (id && byId[id]) p.user = byId[id];
+    }
+  }
+  return conversations;
+}
+
 /* ── Find or create the conversation for a context ───────────── */
 const getOrCreateConversation = async (req, res) => {
   try {
@@ -203,12 +267,10 @@ const getOrCreateConversation = async (req, res) => {
       await conversation.save();
     }
 
-    await conversation.populate(
-      "participants.user",
-      "userName email role profilePhoto sellerInfo.isVerified sellerInfo.profileImage createdAt"
-    );
+    const data = conversation.toObject();
+    await resolveParticipants([data]);
 
-    res.status(200).json({ success: true, data: conversation });
+    res.status(200).json({ success: true, data });
   } catch (e) {
     console.error("[getOrCreateConversation]", e);
     res.status(500).json({ success: false, message: "Server error." });
@@ -227,10 +289,7 @@ const getMyConversations = async (req, res) => {
 
     const conversations = await Conversation.find(filter)
       .sort({ lastMessageAt: -1 })
-      .populate(
-        "participants.user",
-        "userName email role profilePhoto sellerInfo.isVerified sellerInfo.profileImage createdAt"
-      );
+      .lean();
 
     // Attach unread counts
     const withUnread = await Promise.all(
@@ -240,9 +299,12 @@ const getMyConversations = async (req, res) => {
           sender: { $ne: req.user.id },
           readBy: { $ne: req.user.id },
         });
-        return { ...c.toObject(), unread };
+        return { ...c, unread };
       })
     );
+
+    // Resolve participant identities (sellers → shop branding, others → users).
+    await resolveParticipants(withUnread);
 
     res.status(200).json({ success: true, data: withUnread });
   } catch (e) {
@@ -313,6 +375,49 @@ const sendMessage = async (req, res) => {
     }
     if (!canAccess(conversation, req.user)) {
       return res.status(403).json({ success: false, message: "Access denied." });
+    }
+
+    // Self-heal stale participant list for order threads. The conversation
+    // is first created at payment time (postPaymentReceiptMessages) before
+    // any agent is assigned; if the agent assignment happened in the past
+    // and missed the participant attach in assignAgentToJob (legacy data),
+    // the agent would never receive socket events and getMyConversations
+    // would hide the thread from them. Re-resolving the context here
+    // ensures every message send pulls in whoever is currently on the
+    // sub-order — buyer, seller (resolved via Shop → User), and the
+    // assigned delivery agent.
+    if (conversation.context === "order" && conversation.orderRef && conversation.subOrderRef) {
+      try {
+        const resolved = await resolveContext(
+          {
+            context: "order",
+            orderId: conversation.orderRef.toString(),
+            subOrderId: conversation.subOrderRef.toString(),
+          },
+          req.user
+        );
+        if (resolved?.participants?.length) {
+          const before = new Set(
+            conversation.participants.map((p) => (p.user?._id || p.user)?.toString())
+          );
+          let changed = false;
+          for (const p of resolved.participants) {
+            const id = (p.user?._id || p.user)?.toString();
+            if (id && !before.has(id)) {
+              conversation.participants.push(p);
+              changed = true;
+            }
+          }
+          if (changed) {
+            // Save here so emitMessage below sees the refreshed list and
+            // pings every participant's personal room — including the
+            // agent who was previously missing.
+            await conversation.save();
+          }
+        }
+      } catch (refreshErr) {
+        console.error("[sendMessage] participant refresh failed:", refreshErr.message);
+      }
     }
 
     // When an admin first replies to a support thread, add them as a

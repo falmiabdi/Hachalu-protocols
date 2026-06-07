@@ -26,6 +26,26 @@ const DeliveryJobSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       default: null,
     },
+    /* Snapshot of the linked sub-order at posting time. Lets the agent's
+       marketplace card render product thumbnails / item counts / buyer
+       city WITHOUT a per-card Order lookup, and survives even if the
+       parent Order is later edited. Populated only for order_delivery
+       jobs; null for direct_job. */
+    orderSnapshot: {
+      itemCount: { type: Number, default: 0 },
+      grossValue: { type: Number, default: 0 },
+      buyerCity: { type: String, default: "" },
+      buyerName: { type: String, default: "" },
+      items: [
+        {
+          productId: { type: String },
+          title: { type: String },
+          image: { type: String },
+          price: { type: Number },
+          quantity: { type: Number },
+        },
+      ],
+    },
     itemTitle: {
       type: String,
       required: true,

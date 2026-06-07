@@ -4,8 +4,25 @@ const Order = require("../../models/Order");
 const Shop = require("../../models/Shop");
 const Conversation = require("../../models/Conversation");
 const Message = require("../../models/Message");
-const { emitMessage } = require("../../helpers/socket");
+const { emitMessage, emitToParticipants } = require("../../helpers/socket");
 const { notifyAgentOfSelection } = require("../../helpers/notification-helper");
+
+/* Helper: shopId on sub-orders / cart items is stored as the raw value
+   AND its string form across legacy data. Match both so we can find the
+   right shop document regardless of how the order was written. */
+function shopIdMatchValues(shopId) {
+  return [shopId, shopId.toString()];
+}
+
+function findSellerSubOrder(order, shopId) {
+  const shopIdText = shopId.toString();
+  return (order.subOrders || []).find((sub) => {
+    if (!sub?.shopId) return false;
+    return shopIdMatchValues(sub.shopId).some(
+      (val) => String(val) === shopIdText
+    );
+  });
+}
 
 let GoogleGenAI;
 try {
@@ -37,7 +54,14 @@ const determineVehicleType = (weight) => {
   return "truck";
 };
 
-// Create a new job manually (direct_job)
+// Create a new job. Supports two modes:
+//   1. direct_job:    seller posts a custom dispatch with manually-typed fields.
+//   2. order_delivery: seller picks one of their own paid sub-orders and the
+//                      form is autofilled from it. The orderId+subOrderId
+//                      passed here let us verify ownership, prevent duplicate
+//                      dispatches for the same parcel, and snapshot product
+//                      images so the agent's marketplace card is rich without
+//                      a per-card Order lookup.
 const createJob = async (req, res) => {
   try {
     const {
@@ -57,17 +81,103 @@ const createJob = async (req, res) => {
       deliveryWindow,
       contractTerms,
       agentLiabilityPercent,
-      unreachableReceiverPlan
+      unreachableReceiverPlan,
+      orderId,
+      subOrderId,
     } = req.body;
 
     if (!itemTitle || !pickupLocation || !deliveryLocation) {
       return res.status(400).json({ success: false, message: "Missing required fields." });
     }
 
+    /* ── Optional order linkage ─────────────────────────────────
+       When the seller picked an existing sub-order in the Post
+       Dispatch picker, we wire the new DeliveryJob to that order
+       so:
+         • assignAgentToJob can later set subOrder.deliveryAgent
+         • the buyer↔seller↔agent chat thread is keyed correctly
+         • agents see real product thumbnails in the marketplace
+       We refuse silently if another active job already covers the
+       same parcel — the picker filters those out, but a stale tab
+       could still hit this. */
+    let orderSnapshot = null;
+    let jobType = "direct_job";
+    let orderRef = null;
+    let subOrderRef = null;
+
+    if (orderId && subOrderId) {
+      const order = await Order.findById(orderId);
+      if (!order) {
+        return res.status(404).json({ success: false, message: "Linked order not found." });
+      }
+      const shop = await Shop.findOne({ sellerId: req.user.id });
+      if (!shop) {
+        return res.status(403).json({ success: false, message: "Only the order's seller can dispatch it." });
+      }
+      const sub = order.subOrders.id(subOrderId) || findSellerSubOrder(order, shop._id);
+      if (!sub || sub._id.toString() !== subOrderId) {
+        return res.status(404).json({ success: false, message: "Sub-order not found." });
+      }
+      // Ownership check: the sub-order's shopId must belong to this seller.
+      const ownsSub = shopIdMatchValues(shop._id).some(
+        (v) => String(v) === String(sub.shopId)
+      );
+      if (!ownsSub) {
+        return res.status(403).json({ success: false, message: "You don't own this sub-order." });
+      }
+      // Block double-posting of the same parcel.
+      const dup = await DeliveryJob.findOne({
+        subOrderRef: sub._id,
+        status: { $nin: ["cancelled"] },
+      }).select("_id status");
+      if (dup) {
+        return res.status(409).json({
+          success: false,
+          message: "A dispatch is already active for this order.",
+        });
+      }
+
+      orderRef = order._id;
+      subOrderRef = sub._id;
+      jobType = "order_delivery";
+
+      const items = (sub.items || []).map((it) => ({
+        productId: it.productId,
+        title: it.title,
+        image: it.image,
+        price: Number(it.price) || 0,
+        quantity: Number(it.quantity) || 1,
+      }));
+      const itemCount = items.reduce((sum, it) => sum + it.quantity, 0);
+      const grossValue = items.reduce(
+        (sum, it) => sum + it.price * it.quantity,
+        0
+      );
+
+      let buyerName = "";
+      try {
+        const buyer = await User.findById(order.userId).select("userName");
+        buyerName = buyer?.userName || "";
+      } catch (_) {
+        /* buyer lookup is best-effort — never block job creation */
+      }
+
+      orderSnapshot = {
+        itemCount,
+        grossValue,
+        buyerCity: order.addressInfo?.city || "",
+        buyerName,
+        items,
+      };
+    }
+
     const job = new DeliveryJob({
       postedBy: req.user.id,
       posterType: req.user.role === "seller" ? "seller" : "user",
-      jobType: "direct_job",
+      jobType,
+      orderRef,
+      subOrderRef,
+      orderSnapshot,
       itemTitle,
       itemType: itemType || "general",
       itemDescription: itemDescription || "",
@@ -95,7 +205,9 @@ const createJob = async (req, res) => {
         {
           timestamp: new Date(),
           status: "posted",
-          note: "Direct cargo delivery job posted on marketplace.",
+          note: jobType === "order_delivery"
+            ? "Sub-order dispatch posted to courier network."
+            : "Direct cargo delivery job posted on marketplace.",
           location: pickupLocation.address || "Origin",
           updatedBy: "poster",
         },
@@ -268,6 +380,39 @@ async function assignAgentToJob(job, agentId, finalProposedPrice) {
         });
         await order.save();
       }
+    }
+
+    // Add the agent to the order conversation IMMEDIATELY (not only on
+    // contract sign / handoff). Otherwise the agent can't see the buyer's
+    // messages, the buyer's messages don't trigger their `user:<id>` socket
+    // ping, and canAccess() rejects the agent if they try to open the
+    // thread — that's the "seller talks to agent, message never arrives"
+    // bug. Mirrors the participant-attach pattern used in
+    // postAgentHandoffCard / sendMessage's support upsert.
+    try {
+      const conversation = await Conversation.findOne({
+        key: `order:${job.orderRef}:${job.subOrderRef}`,
+      });
+      if (conversation) {
+        const agentIdStr = agentId.toString();
+        const alreadyIn = conversation.participants.some(
+          (p) => (p.user?._id || p.user)?.toString() === agentIdStr
+        );
+        if (!alreadyIn) {
+          conversation.participants.push({ user: agentId, role: "delivery_agent" });
+          await conversation.save();
+          // Ping the agent's personal room so their inbox (and the
+          // seller's / buyer's lists) refresh and the thread appears
+          // without a manual reload.
+          emitToParticipants(conversation, "conversation:updated", {
+            conversationId: conversation._id.toString(),
+            lastMessage: conversation.lastMessage,
+            lastMessageAt: conversation.lastMessageAt,
+          });
+        }
+      }
+    } catch (convErr) {
+      console.error("[assignAgentToJob] participant attach failed:", convErr.message);
     }
   }
 

@@ -28,9 +28,9 @@ export function getVerificationTier(user) {
 }
 
 const TIERS = {
-  1: { Icon: BadgeCheck, color: "text-slate-400", label: "Basic — email verified" },
-  2: { Icon: ShieldCheck, color: "text-blue-600", label: "Verified account" },
-  3: { Icon: Crown, color: "text-amber-500", label: "Official / Trusted" },
+  1: { Icon: BadgeCheck, color: "text-[#1D9BF0]", label: "Basic — email verified" },
+  2: { Icon: ShieldCheck, color: "text-[#1D9BF0]", label: "Verified account" },
+  3: { Icon: Crown, color: "text-[#1D9BF0]", label: "Official / Trusted" },
 };
 
 const SIZES = { sm: "h-3.5 w-3.5", md: "h-4 w-4", lg: "h-5 w-5" };

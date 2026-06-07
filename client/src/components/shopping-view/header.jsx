@@ -8,8 +8,6 @@ import {
   Package,
   MessageCircle,
   LayoutDashboard,
-  ShieldAlert,
-  Clock,
 } from "lucide-react";
 import {
   Link,
@@ -39,6 +37,7 @@ import UserAvatar from "@/components/common/user-avatar";
 import VerificationBadge, {
   getVerificationTier,
 } from "@/components/common/verification-badge";
+import VerificationStatusPill from "@/components/common/verification-status-pill";
 
 function MenuItems() {
   const navigate = useNavigate();
@@ -82,63 +81,6 @@ function MenuItems() {
 
 import { LanguageSwitcher } from "../common/language-switcher";
 import ThemeToggle from "../common/theme-toggle";
-
-/* Verification status pill rendered inside the dropdown header. Mirrors the
-   spec's three states (Verified Seller / Pending / Verified Admin) and
-   maps role + sellerInfo to the canonical tier system used elsewhere. */
-function VerificationStatusPill({ user }) {
-  const tier = getVerificationTier(user);
-  const role = user?.role;
-
-  if (role === "admin" || role === "superadmin") {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
-        <VerificationBadge tier={3} size="sm" reserveSpace={false} />
-        Verified Admin
-      </span>
-    );
-  }
-
-  if (role === "seller") {
-    if (user?.sellerInfo?.isVerified || user?.verificationStatus === "verified" || tier >= 2) {
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
-          <VerificationBadge tier={2} size="sm" reserveSpace={false} />
-          Verified Seller
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
-        <Clock className="h-3 w-3" />
-        Pending Verification
-      </span>
-    );
-  }
-
-  if (tier >= 2) {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
-        <VerificationBadge tier={2} size="sm" reserveSpace={false} />
-        Verified Account
-      </span>
-    );
-  }
-  if (tier === 1) {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-        <VerificationBadge tier={1} size="sm" reserveSpace={false} />
-        Email Verified
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:bg-slate-700 dark:text-slate-300">
-      <ShieldAlert className="h-3 w-3" />
-      Not Verified
-    </span>
-  );
-}
 
 function HeaderRightContent() {
   const { user, isAuthenticated } = useSelector((state) => state.auth);

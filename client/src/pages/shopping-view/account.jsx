@@ -1,4 +1,5 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useSelector } from "react-redux";
 import accImg from "@/assets/suit (1).png";
 import Address from "@/components/shopping-view/address";
 import ShoppingOrders from "@/components/shopping-view/orders";
@@ -9,11 +10,17 @@ import MessagesInbox from "@/components/common/messages-inbox";
 import ManageAccountPanel from "@/components/common/manage-account-panel";
 
 function ShoppingAccount() {
+  const { user } = useSelector((state) => state.auth);
+  // Show the banner the buyer set themselves (Manage Account → Change Banner);
+  // fall back to the default storefront image when they haven't uploaded one.
+  const bannerSrc = user?.profileBanner || accImg;
+
   return (
     <div className="flex flex-col">
-      <div className="relative h-[300px] w-full overflow-hidden">
+      <div className="relative h-[300px] w-full overflow-hidden bg-muted">
         <img
-          src={accImg}
+          src={bannerSrc}
+          alt={user?.userName ? `${user.userName}'s banner` : "Account banner"}
           className="h-full w-full object-cover object-center"
         />
       </div>
@@ -45,7 +52,7 @@ function ShoppingAccount() {
               <WishlistTab />
             </TabsContent>
             <TabsContent value="messages">
-              <div className="py-4">
+              <div className="pt-6 md:pt-8">
                 <h3 className="mb-1 text-lg font-bold text-foreground">Your Messages</h3>
                 <p className="mb-4 text-sm text-muted-foreground">
                   Chat with sellers about products and orders, and coordinate with delivery agents.

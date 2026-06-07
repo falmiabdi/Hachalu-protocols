@@ -26,7 +26,14 @@ const ensureDbConnected = (res) => {
    string — NEVER deploy with the fallback in production.
 ───────────────────────────────────────────────────────────── */
 const JWT_SECRET = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "60m";
+// Longer default so refreshing the page (or returning to it after lunch) doesn't
+// silently invalidate the cookie and bounce the user back to /login. Override
+// per-environment via JWT_EXPIRES_IN (e.g. "1h" for higher-risk admin builds).
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
+// Matching cookie lifetime in milliseconds. The token cookie was previously
+// a session cookie (no maxAge) — many browsers drop session cookies on full
+// reload, which logged out delivery agents / sellers the moment they hit F5.
+const AUTH_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /* ─────────────────────────────────────────────────────────────
    OTP HELPERS
@@ -171,6 +178,11 @@ const setAuthCookie = (res, userPayload) => {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    // Persist the cookie across full reloads / browser restarts. Without
+    // maxAge this was a session cookie and got dropped on refresh in many
+    // setups — agents and sellers appeared "logged out" after F5 even though
+    // the JWT was still perfectly valid.
+    maxAge: AUTH_COOKIE_MAX_AGE_MS,
   });
 
   return token;
