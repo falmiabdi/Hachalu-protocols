@@ -184,6 +184,19 @@ const DeliveryJobSchema = new mongoose.Schema(
         proposedPrice: {
           type: Number,
         },
+        // Free-text bid pitch the agent wrote in the apply modal.
+        proposalText: {
+          type: String,
+          default: "",
+        },
+        // Stamped e-signature recorded at apply time. Used as the agent
+        // side of the bilateral contract if/when the bid is accepted.
+        agentSignature: {
+          type: String,
+          default: "",
+        },
+        // Legacy field kept for backwards compatibility with older invites
+        // that wrote { message } instead of { proposalText }.
         message: {
           type: String,
         },

@@ -1,5 +1,6 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import axios from "axios";
+import { API_BASE_URL } from "@/lib/api";
 
 const initialState = {
   isLoading: false,
@@ -18,7 +19,10 @@ const initialState = {
   availableAgents: [],
 };
 
-const BASE_URL = `${import.meta.env.VITE_API_URL}/api/delivery`;
+// Reuse the shared, fallback-protected base (defaults to http://localhost:5000
+// when VITE_API_URL is unset) so delivery calls can never silently point at
+// "undefined/api/delivery" — which 404s and looks like an auth failure.
+const BASE_URL = `${API_BASE_URL}/api/delivery`;
 
 // ─── POSTER ACTIONS ─────────────────────────────────────────────────────────────
 

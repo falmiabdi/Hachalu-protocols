@@ -54,6 +54,13 @@ axios.interceptors.response.use(
       typeof window !== "undefined"
     ) {
       alreadyRedirecting = true;
+      // Leave a breadcrumb: a stale/expired cookie otherwise bounces the
+      // user to /auth/login with no visible reason (e.g. the delivery
+      // dashboard "won't authenticate"). This says exactly which call died.
+      console.warn(
+        `[auth] 401 from ${url} — clearing token cookie and redirecting to login. ` +
+          `If you were logged in, your session cookie expired or was missing; log in again.`
+      );
       // Wipe the dead cookie so the next reload doesn't immediately
       // retry the same token.
       document.cookie = "token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";

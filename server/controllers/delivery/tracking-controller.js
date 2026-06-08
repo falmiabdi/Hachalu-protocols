@@ -2,6 +2,19 @@ const DeliveryJob = require("../../models/DeliveryJob");
 const User = require("../../models/User");
 const Order = require("../../models/Order");
 const PlatformConfig = require("../../models/PlatformConfig");
+const { emitToAll } = require("../../helpers/socket");
+const { SUB_ORDER_STATUS_FROM_JOB } = require("../delivery/post-controller");
+
+// Valid forward transitions for a DeliveryJob. `assignAgentToJob` handles
+// the posted→accepted hop, so the agent-driven endpoint only ever needs
+// the transit chain. Keeping it as a lookup table makes illegal jumps
+// (e.g. accepted→delivered) loud and centralised.
+const ALLOWED_NEXT_STATUS = {
+  accepted: ["picked_up"],
+  picked_up: ["in_transit"],
+  in_transit: ["out_for_delivery"],
+  out_for_delivery: ["delivered"],
+};
 
 // Browse jobs on the marketplace
 const browseJobs = async (req, res) => {
@@ -56,7 +69,9 @@ const browseJobs = async (req, res) => {
 const applyForJob = async (req, res) => {
   try {
     const { jobId } = req.params;
-    const { proposedPrice, message } = req.body;
+    // Client sends `proposalText` + `agentSignature`. Older callers used
+    // `message`. Accept both so nothing silently drops.
+    const { proposedPrice, proposalText, agentSignature, message } = req.body;
     const agentId = req.user.id;
 
     const job = await DeliveryJob.findById(jobId);
@@ -74,17 +89,36 @@ const applyForJob = async (req, res) => {
       return res.status(400).json({ success: false, message: "You have already applied to this job." });
     }
 
+    const pitch = proposalText || message || "";
     job.applicants.push({
       agentId,
       proposedPrice: Number(proposedPrice) || job.payout,
-      message: message || "",
+      proposalText: pitch,
+      message: pitch, // legacy mirror so older readers still see something
+      agentSignature: agentSignature || "",
       status: "applied",
     });
 
-    job.status = "posted"; // Keep status posted, so other agents can see it
+    // Stays "posted" so other agents can keep bidding.
     await job.save();
 
-    res.status(200).json({ success: true, message: "Application bid submitted successfully." });
+    // Broadcast a small bid-count delta so other agents' cards refresh
+    // their "N bids" pill live, and the poster's dashboard counter ticks
+    // up without a manual reload.
+    try {
+      emitToAll("job:bid", {
+        _id: job._id.toString(),
+        bidCount: job.applicants.length,
+      });
+    } catch (broadcastErr) {
+      console.error("[applyForJob] job:bid broadcast failed:", broadcastErr.message);
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Application bid submitted successfully.",
+      data: { jobId: job._id, bidCount: job.applicants.length },
+    });
   } catch (e) {
     console.error("[applyForJob]", e);
     res.status(500).json({ success: false, message: "Server error." });
@@ -152,6 +186,19 @@ const updateJobStatus = async (req, res) => {
       return res.status(403).json({ success: false, message: "You are not assigned to this job." });
     }
 
+    // State-machine guard. The agent can only walk the chain
+    // accepted → picked_up → in_transit → out_for_delivery → delivered
+    // (one forward hop at a time, no skipping). Anything else is a
+    // client bug — refuse instead of silently corrupting the timeline.
+    const allowedNext = ALLOWED_NEXT_STATUS[job.status] || [];
+    if (!allowedNext.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid status transition: '${job.status}' → '${status}'. ` +
+          `Allowed next: ${allowedNext.length ? allowedNext.join(", ") : "(none — job is terminal)"}.`,
+      });
+    }
+
     // Gate: cannot begin physical transit until the bilateral contract is
     // fully executed (both poster and agent have signed).
     const transitStatuses = ["picked_up", "in_transit", "out_for_delivery", "delivered"];
@@ -180,8 +227,17 @@ const updateJobStatus = async (req, res) => {
       if (order) {
         const subOrder = order.subOrders.id(job.subOrderRef);
         if (subOrder) {
-          subOrder.status = status;
+          // Translate delivery-side status (picked_up / out_for_delivery / …)
+          // into a value the subOrder enum actually accepts. The raw value
+          // still goes onto the free-text statusHistory log below for
+          // detail.
+          const mappedSubStatus = SUB_ORDER_STATUS_FROM_JOB[status];
+          if (mappedSubStatus) subOrder.status = mappedSubStatus;
+          if (!subOrder.trackingInfo) subOrder.trackingInfo = {};
           if (location) subOrder.trackingInfo.currentLocation = location;
+          if (!Array.isArray(subOrder.trackingInfo.statusHistory)) {
+            subOrder.trackingInfo.statusHistory = [];
+          }
           subOrder.trackingInfo.statusHistory.push({
             status,
             location: location || job.pickupLocation?.address || "Global Transit",
@@ -229,6 +285,21 @@ const updateJobStatus = async (req, res) => {
     }
 
     await job.save();
+
+    // Live broadcast — poster's "My Posted Jobs" board and the agent's
+    // own contracts list both refresh in place without a manual reload.
+    // Payload is intentionally minimal; consumers re-fetch the full job
+    // if they need the new tracking-log entry.
+    try {
+      emitToAll("job:status", {
+        _id: job._id.toString(),
+        status: job.status,
+        location: location || job.pickupLocation?.address || "",
+        at: new Date().toISOString(),
+      });
+    } catch (broadcastErr) {
+      console.error("[updateJobStatus] job:status broadcast failed:", broadcastErr.message);
+    }
 
     res.status(200).json({ success: true, data: job });
   } catch (e) {

@@ -9,7 +9,7 @@ import {
   inviteAgent,
 } from "@/store/delivery/tracking-slice";
 import PostDeliveryJob from "./post-delivery-job";
-import { Plus, CheckCircle, Clock, Truck, Shield, FileCheck, Loader2, PenLine, UserPlus, Star, X } from "lucide-react";
+import { Plus, CheckCircle, Clock, Truck, Shield, FileCheck, Loader2, PenLine, UserPlus, Star, X, ShieldCheck } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
 import { ChatDialog } from "@/components/common/chat-panel";
 import VerifiedBadge from "@/components/common/verified-badge";
@@ -22,6 +22,8 @@ export default function MyDeliveryJobs() {
   const [showPostingForm, setShowPostingForm] = useState(false);
   const [activeJobId, setActiveJobId] = useState(null);
   const [artisanSignatureName, setArtisanSignatureName] = useState("");
+  // Required gov-terms acknowledgement — must be ticked before Sign unlocks.
+  const [artisanAgreed, setArtisanAgreed] = useState(false);
   const [signingLoading, setSigningLoading] = useState(false);
   const [generatingContract, setGeneratingContract] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -34,6 +36,10 @@ export default function MyDeliveryJobs() {
   useEffect(() => {
     if (activeJobId) {
       dispatch(fetchJobDetails(activeJobId));
+      // New job context → reset the acknowledgement gate so the seller
+      // can't accidentally carry a previous job's "I agree" tick over.
+      setArtisanAgreed(false);
+      setArtisanSignatureName("");
     }
   }, [activeJobId, dispatch]);
 
@@ -93,9 +99,14 @@ export default function MyDeliveryJobs() {
     setGeneratingContract(true);
     try {
       const stamp = `SIG-ARTISAN-[AUTO]-TIME-${new Date().toLocaleDateString()}`;
+      // app.agentId arrives populated as a User document ({_id, userName, ...})
+      // because getJobDetails populates it. The server expects the bare id —
+      // sending the whole object would JSON-serialize to {…} and break the
+      // applicant lookup (it used to silently 400 with "Agent has not applied").
+      const rawAgentId = app.agentId?._id || app.agentId;
       await dispatch(selectAgentForJob({
         jobId: activeJobId,
-        agentId: app.agentId,
+        agentId: rawAgentId,
         proposedPrice: app.proposedPrice,
         artisanSignature: stamp
       })).unwrap();
@@ -103,7 +114,7 @@ export default function MyDeliveryJobs() {
       dispatch(fetchJobDetails(activeJobId));
       dispatch(fetchMyPostedJobs());
     } catch (err) {
-      toast({ title: "Failed to accept bid", variant: "destructive", description: err.message });
+      toast({ title: "Failed to accept bid", variant: "destructive", description: err?.message || err?.payload?.message });
     } finally {
       setGeneratingContract(false);
     }

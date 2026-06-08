@@ -45,6 +45,21 @@ const getGeminiClient = () => {
   return null;
 };
 
+/* The DeliveryJob state machine (posted→accepted→picked_up→in_transit→
+   out_for_delivery→delivered) is finer-grained than the buyer-facing
+   Order subOrder enum (pending/processing/shipped/in_transit/delivered/…).
+   This map narrows the delivery side back down to a value the subOrder
+   schema actually accepts so order.save() doesn't throw a validation
+   error. Anything not listed stays at whatever the subOrder currently
+   holds. */
+const SUB_ORDER_STATUS_FROM_JOB = {
+  accepted: "processing",
+  picked_up: "shipped",
+  in_transit: "in_transit",
+  out_for_delivery: "in_transit",
+  delivered: "delivered",
+};
+
 // Auto-determine vehicle based on weight (kg)
 const determineVehicleType = (weight) => {
   if (!weight || weight <= 5) return "bicycle";
@@ -326,7 +341,7 @@ async function generateContractText(job, poster, agent, finalProposedPrice) {
         `;
 
         const result = await client.models.generateContent({
-          model: "gemini-3.5-flash",
+          model: "gemini-1.5-flash",
           contents: prompt,
         });
         contractText = result.text || "";
@@ -364,7 +379,10 @@ TERMS OF RESPONSIBILITIES:
 // Shared assignment: set selected agent, generate + attach contract,
 // reject other applicants, and sync the linked sub-order. Returns the job.
 async function assignAgentToJob(job, agentId, finalProposedPrice) {
-  const agent = await User.findById(agentId);
+  // Accept either a raw id string or a populated user doc.
+  const agentIdStr = extractAgentId(agentId) || String(agentId);
+
+  const agent = await User.findById(agentIdStr);
   if (!agent || agent.role !== "delivery_agent") {
     const err = new Error("Delivery agent not found.");
     err.statusCode = 404;
@@ -373,11 +391,12 @@ async function assignAgentToJob(job, agentId, finalProposedPrice) {
   const poster = await User.findById(job.postedBy);
   const price = finalProposedPrice || job.payout;
 
-  job.selectedAgentId = agentId;
+  job.selectedAgentId = agentIdStr;
   job.status = "accepted";
   job.acceptedAt = new Date();
   job.applicants.forEach((a) => {
-    a.status = a.agentId.toString() === agentId.toString() ? "accepted" : "rejected";
+    const aid = (a.agentId?._id || a.agentId)?.toString();
+    a.status = aid === agentIdStr ? "accepted" : "rejected";
   });
 
   job.contractContent = await generateContractText(job, poster, agent, price);
@@ -395,8 +414,10 @@ async function assignAgentToJob(job, agentId, finalProposedPrice) {
     if (order) {
       const subOrder = order.subOrders.id(job.subOrderRef);
       if (subOrder) {
-        subOrder.status = "accepted";
-        subOrder.deliveryAgent = agentId;
+        // Buyer-facing enum doesn't have "accepted"; closest equivalent
+        // is "processing" (seller has confirmed and is preparing).
+        subOrder.status = SUB_ORDER_STATUS_FROM_JOB.accepted;
+        subOrder.deliveryAgent = agentIdStr;
         if (!subOrder.trackingInfo) subOrder.trackingInfo = {};
         if (!Array.isArray(subOrder.trackingInfo.statusHistory)) {
           subOrder.trackingInfo.statusHistory = [];
@@ -422,12 +443,11 @@ async function assignAgentToJob(job, agentId, finalProposedPrice) {
         key: `order:${job.orderRef}:${job.subOrderRef}`,
       });
       if (conversation) {
-        const agentIdStr = agentId.toString();
         const alreadyIn = conversation.participants.some(
           (p) => (p.user?._id || p.user)?.toString() === agentIdStr
         );
         if (!alreadyIn) {
-          conversation.participants.push({ user: agentId, role: "delivery_agent" });
+          conversation.participants.push({ user: agentIdStr, role: "delivery_agent" });
           await conversation.save();
           // Ping the agent's personal room so their inbox (and the
           // seller's / buyer's lists) refresh and the thread appears
@@ -453,7 +473,7 @@ async function assignAgentToJob(job, agentId, finalProposedPrice) {
   try {
     emitToAll("job:taken", {
       _id: job._id.toString(),
-      selectedAgentId: agentId.toString(),
+      selectedAgentId: agentIdStr,
     });
   } catch (broadcastErr) {
     console.error("[assignAgentToJob] job:taken broadcast failed:", broadcastErr.message);
@@ -461,11 +481,27 @@ async function assignAgentToJob(job, agentId, finalProposedPrice) {
   return job;
 }
 
+// Defensive id extractor: clients sometimes ship the populated user doc
+// (e.g. {_id, userName, deliveryInfo}) straight through to the API. We
+// accept both shapes and pull out the bare id so downstream comparisons
+// against `a.agentId.toString()` actually match.
+function extractAgentId(raw) {
+  if (!raw) return null;
+  if (typeof raw === "string") return raw;
+  if (typeof raw === "object") {
+    return (raw._id || raw.id || raw.agentId || "").toString();
+  }
+  return String(raw);
+}
+
 // Accept an existing bid from an agent who applied.
 const selectAgentForJob = async (req, res) => {
   try {
     const { jobId } = req.params;
-    const { agentId } = req.body;
+    const agentId = extractAgentId(req.body.agentId);
+    if (!agentId) {
+      return res.status(400).json({ success: false, message: "agentId is required." });
+    }
 
     const job = await DeliveryJob.findById(jobId);
     if (!job) return res.status(404).json({ success: false, message: "Job not found." });
@@ -476,7 +512,9 @@ const selectAgentForJob = async (req, res) => {
       return res.status(400).json({ success: false, message: "Job is already assigned or cancelled." });
     }
 
-    const applicant = job.applicants.find((a) => a.agentId.toString() === agentId);
+    const applicant = job.applicants.find(
+      (a) => (a.agentId?._id || a.agentId).toString() === agentId
+    );
     if (!applicant) {
       return res.status(400).json({ success: false, message: "Agent has not applied to this job." });
     }
@@ -494,7 +532,7 @@ const selectAgentForJob = async (req, res) => {
 const inviteAgentForJob = async (req, res) => {
   try {
     const { jobId } = req.params;
-    const { agentId } = req.body;
+    const agentId = extractAgentId(req.body.agentId);
     if (!agentId) {
       return res.status(400).json({ success: false, message: "agentId is required." });
     }
@@ -514,10 +552,11 @@ const inviteAgentForJob = async (req, res) => {
     }
 
     // Record the invite as an applicant if not already present.
-    if (!job.applicants.some((a) => a.agentId.toString() === agentId.toString())) {
+    if (!job.applicants.some((a) => (a.agentId?._id || a.agentId).toString() === agentId)) {
       job.applicants.push({
         agentId,
         proposedPrice: job.payout,
+        proposalText: "Direct invitation from poster.",
         message: "Direct invitation from poster.",
         status: "applied",
       });
@@ -547,8 +586,14 @@ const cancelJob = async (req, res) => {
       return res.status(403).json({ success: false, message: "Unauthorized action." });
     }
 
-    if (["accepted", "picked_up", "in_transit", "delivered"].includes(job.status)) {
-      return res.status(400).json({ success: false, message: "Cannot cancel job that is in progress or completed." });
+    // Per spec: only the poster can cancel, and only while still posted.
+    // Once an agent is assigned (or transit has begun), cancellation is a
+    // dispute concern, not a unilateral delete.
+    if (job.status !== "posted") {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot cancel — job is '${job.status}'. Only posted jobs may be cancelled.`,
+      });
     }
 
     job.status = "cancelled";
@@ -561,6 +606,17 @@ const cancelJob = async (req, res) => {
     });
 
     await job.save();
+
+    // Pull the listing out of every agent's marketplace board live.
+    try {
+      emitToAll("job:taken", {
+        _id: job._id.toString(),
+        selectedAgentId: null,
+        reason: "cancelled",
+      });
+    } catch (broadcastErr) {
+      console.error("[cancelJob] job:taken broadcast failed:", broadcastErr.message);
+    }
 
     res.status(200).json({ success: true, message: "Job successfully cancelled." });
   } catch (e) {
@@ -720,4 +776,8 @@ module.exports = {
   inviteAgentForJob,
   cancelJob,
   signContract,
+  // Shared so tracking-controller's updateJobStatus can translate its
+  // own delivery-side updates onto the linked sub-order without
+  // re-declaring the mapping.
+  SUB_ORDER_STATUS_FROM_JOB,
 };

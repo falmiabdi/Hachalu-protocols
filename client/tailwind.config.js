@@ -80,10 +80,32 @@ module.exports = {
           from: { height: "var(--radix-accordion-content-height)" },
           to: { height: "0" },
         },
+        "card-pop-in": {
+          "0%": { opacity: "0", transform: "translateY(-12px) scale(0.98)" },
+          "60%": { opacity: "1", transform: "translateY(2px) scale(1.01)" },
+          "100%": { opacity: "1", transform: "translateY(0) scale(1)" },
+        },
+        "fresh-ring": {
+          "0%, 100%": { boxShadow: "0 0 0 0 rgba(16,185,129,0.45)" },
+          "50%": { boxShadow: "0 0 0 6px rgba(16,185,129,0)" },
+        },
+        "success-pop": {
+          "0%": { opacity: "0", transform: "scale(0.6)" },
+          "60%": { opacity: "1", transform: "scale(1.15)" },
+          "100%": { opacity: "1", transform: "scale(1)" },
+        },
+        "shimmer": {
+          "0%": { backgroundPosition: "-200% 0" },
+          "100%": { backgroundPosition: "200% 0" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
+        "card-pop-in": "card-pop-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both",
+        "fresh-ring": "fresh-ring 1.8s ease-in-out infinite",
+        "success-pop": "success-pop 0.5s cubic-bezier(0.22, 1, 0.36, 1) both",
+        "shimmer": "shimmer 1.8s linear infinite",
       },
     },
   },
