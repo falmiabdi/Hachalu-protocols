@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import {
   browseJobs,
@@ -8,6 +8,7 @@ import {
   fetchAgentEarnings
 } from "@/store/delivery/tracking-slice";
 import { useToast } from "@/components/ui/use-toast";
+import { getSocket } from "@/lib/socket";
 import {
   ClipboardList,
   Globe,
@@ -22,6 +23,9 @@ import {
   MapPin,
   User as UserIcon,
   X,
+  RefreshCw,
+  Sparkles,
+  Users,
 } from "lucide-react";
 
 export default function JobMarketplace() {
@@ -45,23 +49,63 @@ export default function JobMarketplace() {
 
   // Marketplace filters (wired to browseJobs query params)
   const [filters, setFilters] = useState({ serviceArea: "", vehicleType: "", riskLevel: "" });
-
+  // Live ref into `filters` so refresh() can read the latest values
+  // without being recreated on every keystroke (which would cascade
+  // into a refetch loop).
+  const filtersRef = useRef(filters);
   useEffect(() => {
-    dispatch(browseJobs());
+    filtersRef.current = filters;
+  }, [filters]);
+
+  // Reusable refresher so the manual button, the auto-poll, and the
+  // socket subscription all go through the same code path. Stable
+  // identity (no deps) so the mount effect runs exactly once.
+  const refresh = useCallback(() => {
+    const f = filtersRef.current || {};
+    dispatch(browseJobs(
+      Object.fromEntries(Object.entries(f).filter(([, v]) => v))
+    ));
     dispatch(fetchMyContracts());
   }, [dispatch]);
 
+  useEffect(() => {
+    refresh();
+
+    // ── Live marketplace updates ────────────────────────────────────
+    // Subscribe to job-lifecycle socket events broadcast by the server:
+    //   • job:new   → a seller just posted a freight job. We refetch so
+    //                 the marketplace card shows up at the top live,
+    //                 mirroring how Upwork surfaces newly-posted jobs.
+    //   • job:taken → some other agent's bid was accepted (or the seller
+    //                 directly invited an agent). Refetch to remove the
+    //                 stale card from this agent's list.
+    const socket = getSocket();
+    const onJobChange = () => refresh();
+    socket.on("job:new", onJobChange);
+    socket.on("job:taken", onJobChange);
+
+    // Safety net: every 30 s pull a fresh list in case a socket event
+    // was dropped (intermittent network) or the marketplace was opened
+    // before the socket connected.
+    const interval = setInterval(refresh, 30000);
+
+    return () => {
+      socket.off("job:new", onJobChange);
+      socket.off("job:taken", onJobChange);
+      clearInterval(interval);
+    };
+  }, [refresh]);
+
   const applyFilters = (e) => {
     e?.preventDefault();
-    const params = Object.fromEntries(
-      Object.entries(filters).filter(([, v]) => v)
-    );
-    dispatch(browseJobs(params));
+    refresh();
   };
 
   const clearFilters = () => {
     setFilters({ serviceArea: "", vehicleType: "", riskLevel: "" });
-    dispatch(browseJobs());
+    // setFilters is async; queue the fetch on the next tick so the
+    // refresh() call reads the cleared filters from the ref.
+    setTimeout(refresh, 0);
   };
 
   const handleOpenBidModal = (jobId) => {
@@ -201,10 +245,24 @@ export default function JobMarketplace() {
 
       {/* RIGHT COLUMN: OPEN JOB BOARD */}
       <div className="lg:col-span-7 space-y-6">
-        <h3 className="font-display font-extrabold text-xl text-gray-950 mb-3 flex items-center gap-2">
-          <Globe className="w-5 h-5 text-amber-700" />
-          Open Freight Board ({availableJobs?.length || 0})
-        </h3>
+        <div className="flex items-center justify-between">
+          <h3 className="font-display font-extrabold text-xl text-gray-950 flex items-center gap-2">
+            <Globe className="w-5 h-5 text-amber-700" />
+            Open Freight Board ({availableJobs?.length || 0})
+          </h3>
+          {/* Manual refresh — useful when the agent suspects they're
+              looking at a stale list (e.g. socket reconnect). Acts as
+              an instant complement to the 30s auto-poll. */}
+          <button
+            type="button"
+            onClick={refresh}
+            disabled={isLoading}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+        </div>
 
         {/* Filter & search bar */}
         <form
@@ -258,7 +316,38 @@ export default function JobMarketplace() {
 
         <div className="space-y-4">
           {(!availableJobs || availableJobs.length === 0) ? (
-            <p className="text-xs text-gray-400 italic">No available openings. Standard alerts active.</p>
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center">
+              <Globe className="mx-auto h-8 w-8 text-slate-300" />
+              {/* Distinguish "filters are hiding everything" from "nothing
+                  posted yet" so the agent knows whether to clear filters
+                  or simply wait for new jobs. */}
+              {filters.serviceArea || filters.vehicleType || filters.riskLevel ? (
+                <>
+                  <p className="mt-3 text-sm font-bold text-slate-700">
+                    No jobs match your filters
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Try clearing them to see the full freight board.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    Clear filters
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="mt-3 text-sm font-bold text-slate-700">
+                    The freight board is quiet right now
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    New dispatches will appear here the moment a seller posts one.
+                  </p>
+                </>
+              )}
+            </div>
           ) : (
             availableJobs.map((job) => {
               // Order-linked jobs carry a snapshot of the buyer's cart
@@ -268,6 +357,13 @@ export default function JobMarketplace() {
               const snap = job.orderSnapshot;
               const heroImage = snap?.items?.find((i) => i.image)?.image;
               const isOrderLinked = job.jobType === "order_delivery";
+              // "NEW" badge for anything posted in the last hour, so
+              // the agent's eye is drawn to listings they haven't seen
+              // before. Mirrors Upwork's freshness indicator.
+              const isFresh =
+                job.postedAt &&
+                Date.now() - new Date(job.postedAt).getTime() < 60 * 60 * 1000;
+              const bidCount = (job.applicants || []).length;
               return (
                 <div
                   key={job._id}
@@ -303,6 +399,19 @@ export default function JobMarketplace() {
                         {isOrderLinked && (
                           <span className="text-[10px] uppercase font-bold px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-100 rounded">
                             From order
+                          </span>
+                        )}
+                        {isFresh && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-black uppercase text-emerald-700">
+                            <Sparkles className="h-3 w-3" /> New
+                          </span>
+                        )}
+                        {bidCount > 0 && (
+                          <span
+                            title={`${bidCount} agent${bidCount === 1 ? "" : "s"} already applied`}
+                            className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700"
+                          >
+                            <Users className="h-3 w-3" /> {bidCount} bid{bidCount === 1 ? "" : "s"}
                           </span>
                         )}
                         {snap?.itemCount > 0 && (

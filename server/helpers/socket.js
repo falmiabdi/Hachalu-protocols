@@ -51,4 +51,13 @@ function emitToParticipants(conversation, event, payload) {
   });
 }
 
-module.exports = { setIO, getIO, emitMessage, emitToConversation, emitToParticipants };
+/** Broadcast to every connected socket. Used for marketplace-level
+   events ("a new delivery job was posted") where the audience is
+   "all currently-online users", not a specific room. Each consumer
+   is responsible for filtering by role on its side. */
+function emitToAll(event, payload) {
+  if (!io) return;
+  io.emit(event, payload);
+}
+
+module.exports = { setIO, getIO, emitMessage, emitToConversation, emitToParticipants, emitToAll };

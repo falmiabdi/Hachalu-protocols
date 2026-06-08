@@ -4,7 +4,7 @@ const Order = require("../../models/Order");
 const Shop = require("../../models/Shop");
 const Conversation = require("../../models/Conversation");
 const Message = require("../../models/Message");
-const { emitMessage, emitToParticipants } = require("../../helpers/socket");
+const { emitMessage, emitToParticipants, emitToAll } = require("../../helpers/socket");
 const { notifyAgentOfSelection } = require("../../helpers/notification-helper");
 
 /* Helper: shopId on sub-orders / cart items is stored as the raw value
@@ -216,6 +216,34 @@ const createJob = async (req, res) => {
 
     await job.save();
 
+    // Live broadcast — every agent currently looking at the marketplace
+    // sees the new freight job appear at the top of their list without
+    // having to manually refresh. The client filters on role so non-
+    // agents harmlessly ignore the event. Mirrors how an Upwork client
+    // sees jobs surface live as they're posted.
+    try {
+      emitToAll("job:new", {
+        _id: job._id,
+        itemTitle: job.itemTitle,
+        itemType: job.itemType,
+        status: job.status,
+        postedAt: job.postedAt,
+        pickupLocation: job.pickupLocation,
+        deliveryLocation: job.deliveryLocation,
+        payout: job.payout,
+        estimatedDays: job.estimatedDays,
+        jobType: job.jobType,
+        orderSnapshot: job.orderSnapshot,
+        contractTerms: job.contractTerms,
+        payoutMethod: job.payoutMethod,
+        requiredVehicleType: job.requiredVehicleType,
+        riskLevel: job.riskLevel,
+        applicants: [],
+      });
+    } catch (broadcastErr) {
+      console.error("[createJob] job:new broadcast failed:", broadcastErr.message);
+    }
+
     res.status(201).json({ success: true, data: job });
   } catch (e) {
     console.error("[createJob]", e);
@@ -418,6 +446,18 @@ async function assignAgentToJob(job, agentId, finalProposedPrice) {
 
   await job.save();
   notifyAgentOfSelection(agent, job);
+  // Marketplace housekeeping: the moment a seller accepts a bid, every
+  // OTHER agent who had this job in their browse list should see it
+  // disappear (it's no longer up for grabs). Broadcast a small payload
+  // so clients can splice it out without a full refetch.
+  try {
+    emitToAll("job:taken", {
+      _id: job._id.toString(),
+      selectedAgentId: agentId.toString(),
+    });
+  } catch (broadcastErr) {
+    console.error("[assignAgentToJob] job:taken broadcast failed:", broadcastErr.message);
+  }
   return job;
 }
 

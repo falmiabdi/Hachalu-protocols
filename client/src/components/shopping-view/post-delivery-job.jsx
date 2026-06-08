@@ -407,10 +407,10 @@ export default function PostDeliveryJob({ onClose, onSuccess }) {
           </button>
           <div>
             <h2 className="font-sans font-bold text-xl text-slate-800">
-              Post Dispatch · {orderSummary.itemTitle}
+              Post Dispatch · {orderSummary.orderRef}
             </h2>
             <p className="text-xs text-slate-500">
-              Auto-filled from the order. Tweak the payout & terms below, then publish.
+              Auto-filled from the order. Set the title + payout & terms below, then publish.
             </p>
           </div>
         </div>
@@ -500,6 +500,33 @@ export default function PostDeliveryJob({ onClose, onSuccess }) {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Cargo title — what couriers see as the headline on the
+            marketplace card. Seeded with the lead product so it's
+            meaningful by default, but always editable so the seller
+            can refine the public listing language. */}
+        <div>
+          <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+            Cargo title (shown on the courier marketplace)
+          </label>
+          <input
+            type="text"
+            required
+            value={itemTitle}
+            onChange={(e) => setItemTitle(e.target.value)}
+            placeholder={orderSummary.suggestedTitle}
+            className="w-full text-sm px-3.5 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 bg-slate-50/50"
+          />
+          {orderSummary.suggestedTitle && itemTitle !== orderSummary.suggestedTitle && (
+            <button
+              type="button"
+              onClick={() => setItemTitle(orderSummary.suggestedTitle)}
+              className="mt-1 text-[10px] font-semibold text-blue-600 hover:underline"
+            >
+              Use suggested: "{orderSummary.suggestedTitle}"
+            </button>
+          )}
+        </div>
+
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Cargo Class</label>

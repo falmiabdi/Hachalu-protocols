@@ -32,6 +32,15 @@ const browseJobs = async (req, res) => {
 
     const total = await DeliveryJob.countDocuments(match);
 
+    // Diagnostic so "agent doesn't see the job" is debuggable from
+    // server logs. Logs the agent's id, the active filters, the total
+    // count of matching jobs, and how many were returned this page —
+    // matches the same shape we used for getDispatchableOrders.
+    console.log(
+      `[browseJobs] agentId=${req.user.id} total=${total} returned=${jobs.length} ` +
+        `filters=${JSON.stringify({ vehicleType, serviceArea, riskLevel })}`
+    );
+
     res.status(200).json({
       success: true,
       data: jobs,
