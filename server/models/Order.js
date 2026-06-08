@@ -60,13 +60,15 @@ const SubOrderSchema = new mongoose.Schema(
     status: {
       type: String,
       enum: [
-        "pending",      // Order placed, seller not yet confirmed
-        "processing",   // Seller confirmed and preparing
-        "shipped",      // Handed off to delivery
-        "in_transit",   // Active delivery (triggers pulse animation)
-        "delivered",    // Buyer confirmed receipt
-        "completed",    // Funds released from escrow to seller
-        "cancelled",    // Cancelled before shipping
+        "pending",                       // Order placed, seller not yet confirmed
+        "processing",                    // Seller confirmed and preparing
+        "shipped",                       // Handed off to delivery
+        "in_transit",                    // Active delivery (triggers pulse animation)
+        "delivered",                     // Legacy: kept for orders predating the buyer-confirmation gate.
+        "awaiting_buyer_confirmation",   // Agent marked physical handover done — waiting for buyer signature.
+        "closed",                        // Buyer confirmed + escrow released. Moves to history.
+        "completed",                     // Legacy synonym for closed (still used by older order paths).
+        "cancelled",                     // Cancelled before shipping (or refunded after dispute).
       ],
       default: "pending",
     },
@@ -93,6 +95,31 @@ const SubOrderSchema = new mongoose.Schema(
         },
       ],
     },
+
+    /* ── Buyer-side confirmation of receipt ──────────────────── */
+    /* Populated when the buyer signs the "I received this" form. The
+       presence of confirmedAt is the canonical signal that escrow may
+       release for this sub-order. agreed must be true; signature is
+       the typed full name kept for dispute evidence. */
+    buyerConfirmation: {
+      confirmedAt: { type: Date, default: null },
+      signature: { type: String, default: "" },
+      agreed: { type: Boolean, default: false },
+      note: { type: String, default: "" },
+    },
+
+    /* Per-sub-order dispute state; the parent Order also carries one
+       so admins can freeze the whole transaction. */
+    disputeStatus: {
+      type: String,
+      enum: ["none", "open", "resolved"],
+      default: "none",
+    },
+
+    /* Stamp set the moment releaseEscrowForSubOrder finishes for this
+       slice — distinct from order.payoutDate (which is the seller's
+       payable date after the platform hold period). */
+    escrowReleasedAt: { type: Date, default: null },
   },
   { _id: true }
 );
@@ -182,6 +209,27 @@ const OrderSchema = new mongoose.Schema(
     /* When funds become eligible for seller payout.
        Typically: delivery confirmation date + platform hold period. */
     payoutDate: { type: Date, default: null },
+
+    /* ── Dispute + admin override ────────────────────────────── */
+    /* When open, releaseEscrowForSubOrder refuses to credit anyone for
+       any sub-order on this parent — the whole transaction freezes
+       until an admin resolves the dispute. */
+    disputeStatus: {
+      type: String,
+      enum: ["none", "open", "resolved"],
+      default: "none",
+    },
+    disputeReason: { type: String, default: "" },
+    adminOverride: {
+      by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+      action: { type: String, default: "" }, // "force-release" | "refund" | "open-dispute" | "resolve-dispute"
+      reason: { type: String, default: "" },
+      at: { type: Date, default: null },
+    },
+
+    /* Stamp set when every sub-order is closed. Drives the buyer's
+       "History" tab. */
+    closedAt: { type: Date, default: null },
 
     /* ── Timestamps ──────────────────────────────────────────── */
     orderDate: { type: Date, default: Date.now },

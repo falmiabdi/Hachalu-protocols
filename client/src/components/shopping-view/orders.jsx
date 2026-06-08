@@ -105,6 +105,7 @@ function ShoppingOrders() {
         <ShoppingOrderDetailsView
           orderDetails={orderDetails}
           loading={isLoading && !orderDetails}
+          onRefresh={() => orderDetails?._id && dispatch(getOrderDetails(orderDetails._id))}
         />
       </Dialog>
     </>

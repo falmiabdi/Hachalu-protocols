@@ -155,7 +155,25 @@ const UserSchema = new mongoose.Schema(
       }],
       rating: { type: Number, default: 0, min: 0, max: 5 },
       completedJobs: { type: Number, default: 0 },
-      monthlyEarnings: { type: Number, default: 0 }
+      monthlyEarnings: { type: Number, default: 0 },
+
+      /* ── Trust score (Job-Success 100) ──────────────────────────
+         confirmedDeliveries: lifetime count of buyer-signed releases.
+         disputedDeliveries:  refunded / failed deliveries (drag on score).
+         successRate:         rolling % over the last 50 outcomes —
+                              the "trusted agent" badge unlocks at >=95.
+         recentJobOutcomes:   FIFO window of the last 50 outcomes,
+                              maintained via $push $slice -50. The
+                              window is the source of truth; successRate
+                              is just the cached read. */
+      confirmedDeliveries: { type: Number, default: 0 },
+      disputedDeliveries:  { type: Number, default: 0 },
+      successRate:         { type: Number, default: 0, min: 0, max: 100 },
+      recentJobOutcomes: [{
+        jobId:   { type: mongoose.Schema.Types.ObjectId, ref: "DeliveryJob" },
+        outcome: { type: String, enum: ["confirmed", "disputed", "refunded"] },
+        at:      { type: Date, default: Date.now },
+      }],
     },
 
     /* ── UI Language Preference ──────────────────────────────── */

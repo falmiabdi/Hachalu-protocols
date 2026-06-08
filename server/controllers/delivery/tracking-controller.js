@@ -4,6 +4,13 @@ const Order = require("../../models/Order");
 const PlatformConfig = require("../../models/PlatformConfig");
 const { emitToAll } = require("../../helpers/socket");
 const { SUB_ORDER_STATUS_FROM_JOB } = require("../delivery/post-controller");
+const { postOrderSystemCard } = require("../../helpers/escrow");
+const {
+  sendEmail,
+  emailTemplates,
+  buildDeliveryConfirmationText,
+} = require("../../helpers/email");
+const { getFrontendUrl } = require("../../config/app-urls");
 
 // Valid forward transitions for a DeliveryJob. `assignAgentToJob` handles
 // the posted→accepted hop, so the agent-driven endpoint only ever needs
@@ -221,67 +228,63 @@ const updateJobStatus = async (req, res) => {
       updatedBy: "agent",
     });
 
+    // Track the sub-order we touched so post-save side effects (email,
+    // chat card) can run AFTER persistence succeeds.
+    let touchedOrder = null;
+    let touchedSubOrder = null;
+
     // ── Sync with Orders/SubOrders if jobType === 'order_delivery' ──────────── //
     if (job.jobType === "order_delivery" && job.orderRef && job.subOrderRef) {
       const order = await Order.findById(job.orderRef);
       if (order) {
         const subOrder = order.subOrders.id(job.subOrderRef);
         if (subOrder) {
-          // Translate delivery-side status (picked_up / out_for_delivery / …)
-          // into a value the subOrder enum actually accepts. The raw value
-          // still goes onto the free-text statusHistory log below for
-          // detail.
-          const mappedSubStatus = SUB_ORDER_STATUS_FROM_JOB[status];
-          if (mappedSubStatus) subOrder.status = mappedSubStatus;
+          // When the agent flips the job to "delivered", the sub-order
+          // does NOT go straight to delivered/completed any more — the
+          // buyer-confirmation gate sits between physical handover and
+          // escrow release. For all other transitions we keep the old
+          // mapping (picked_up / in_transit / out_for_delivery).
+          if (status === "delivered") {
+            subOrder.status = "awaiting_buyer_confirmation";
+          } else {
+            const mappedSubStatus = SUB_ORDER_STATUS_FROM_JOB[status];
+            if (mappedSubStatus) subOrder.status = mappedSubStatus;
+          }
+
           if (!subOrder.trackingInfo) subOrder.trackingInfo = {};
           if (location) subOrder.trackingInfo.currentLocation = location;
           if (!Array.isArray(subOrder.trackingInfo.statusHistory)) {
             subOrder.trackingInfo.statusHistory = [];
           }
           subOrder.trackingInfo.statusHistory.push({
-            status,
+            status: status === "delivered" ? "awaiting_buyer_confirmation" : status,
             location: location || job.pickupLocation?.address || "Global Transit",
             timestamp: new Date(),
-            note: note || `Shipment status updated to '${status}' by delivery agent.`,
+            note:
+              note ||
+              (status === "delivered"
+                ? "Agent marked delivered. Awaiting buyer confirmation of receipt."
+                : `Shipment status updated to '${status}' by delivery agent.`),
           });
 
-          // If delivered, check if we need to release escrow on parent order
-          if (status === "delivered") {
-            const allDelivered = order.subOrders.every(
-              (s) => s.status === "delivered" || s.status === "completed"
-            );
+          // No more auto-release here. Escrow only flips once the buyer
+          // signs the confirmation form (or an admin overrides) via
+          // helpers/escrow.js#releaseEscrowForSubOrder.
 
-            if (allDelivered) {
-              const config = await PlatformConfig.getConfig();
-              const holdDays = config.commissionSettings.escrowHoldDays || 3;
-
-              order.orderStatus = "delivered";
-              order.escrowStatus = "released";
-              order.payoutDate = new Date(Date.now() + holdDays * 24 * 60 * 60 * 1000);
-            }
-          }
           await order.save();
+          touchedOrder = order;
+          touchedSubOrder = subOrder;
         }
       }
     }
 
-    // ── Release escrow balance to agent if status === 'delivered' ──────────── //
+    // Job-side mirror: the physical job is done, but funds are not yet
+    // disbursed. The job sits in "awaiting_buyer_confirmation" until the
+    // buyer signs or admin steps in — at which point releaseEscrowForSubOrder
+    // moves it to "closed".
     if (status === "delivered") {
+      job.status = "awaiting_buyer_confirmation";
       job.completedAt = new Date();
-
-      // Deduct commission fee
-      const config = await PlatformConfig.getConfig();
-      const deliveryFeePercent = config.commissionSettings.deliveryFeePercent || 10;
-      const commission = (job.payout * deliveryFeePercent) / 100;
-      const earnings = job.payout - commission;
-
-      // Update agent's completed jobs and monthly earnings
-      await User.findByIdAndUpdate(agentId, {
-        $inc: {
-          "deliveryInfo.completedJobs": 1,
-          "deliveryInfo.monthlyEarnings": earnings,
-        },
-      });
     }
 
     await job.save();
@@ -296,9 +299,62 @@ const updateJobStatus = async (req, res) => {
         status: job.status,
         location: location || job.pickupLocation?.address || "",
         at: new Date().toISOString(),
+        // Include the order linkage so the buyer's order-details view can
+        // correlate the broadcast to its sub-order without us having to
+        // store a job-id reverse pointer on the sub-order document.
+        orderRef: job.orderRef ? job.orderRef.toString() : null,
+        subOrderRef: job.subOrderRef ? job.subOrderRef.toString() : null,
       });
     } catch (broadcastErr) {
       console.error("[updateJobStatus] job:status broadcast failed:", broadcastErr.message);
+    }
+
+    // ── Buyer-confirmation gate side effects ────────────────────────
+    // When the agent flips to delivered, drop a system card into the
+    // order chat AND email the buyer so the request to sign is not just
+    // hidden behind a screen they may not be looking at. Best-effort.
+    if (status === "delivered" && touchedOrder && touchedSubOrder) {
+      try {
+        await postOrderSystemCard({
+          order: touchedOrder,
+          subOrder: touchedSubOrder,
+          kind: "delivery-confirmation-request",
+          text:
+            "Your agent has marked this order delivered. Open the order details and sign the receipt to release escrow.",
+          cardData: {
+            agentId: agentId,
+            agentName: req.user?.userName || "Your delivery agent",
+            requestedAt: new Date(),
+          },
+        });
+      } catch (cardErr) {
+        console.warn("[updateJobStatus] confirmation card failed:", cardErr.message);
+      }
+
+      try {
+        const buyer = await User.findById(touchedOrder.userId).select("email userName");
+        if (buyer?.email) {
+          const viewUrl = `${getFrontendUrl()}/shop/account?order=${touchedOrder._id}`;
+          await sendEmail(
+            buyer.email,
+            "Please confirm receipt of your order",
+            emailTemplates.deliveryAwaitingConfirmation(
+              buyer.userName,
+              req.user?.userName || "your agent",
+              touchedOrder._id.toString(),
+              viewUrl
+            ),
+            buildDeliveryConfirmationText(
+              buyer.userName,
+              req.user?.userName || "your agent",
+              touchedOrder._id.toString(),
+              viewUrl
+            )
+          );
+        }
+      } catch (mailErr) {
+        console.warn("[updateJobStatus] buyer email failed:", mailErr.message);
+      }
     }
 
     res.status(200).json({ success: true, data: job });
@@ -389,7 +445,7 @@ const getAgentPublicProfile = async (req, res) => {
     const { agentId } = req.params;
 
     const agent = await User.findById(agentId).select(
-      "userName email profilePhoto role deliveryInfo.vehicleType deliveryInfo.licenseNumber deliveryInfo.phone deliveryInfo.contactNumber deliveryInfo.rating deliveryInfo.completedJobs deliveryInfo.serviceAreas deliveryInfo.verificationBadges"
+      "userName email profilePhoto role deliveryInfo.vehicleType deliveryInfo.licenseNumber deliveryInfo.phone deliveryInfo.contactNumber deliveryInfo.rating deliveryInfo.completedJobs deliveryInfo.confirmedDeliveries deliveryInfo.successRate deliveryInfo.serviceAreas deliveryInfo.verificationBadges"
     );
 
     if (!agent) {
@@ -416,6 +472,8 @@ const getAgentPublicProfile = async (req, res) => {
         licenseNumber: agent.deliveryInfo?.licenseNumber || "",
         rating: agent.deliveryInfo?.rating || 0,
         completedJobs: agent.deliveryInfo?.completedJobs || 0,
+        confirmedDeliveries: agent.deliveryInfo?.confirmedDeliveries || 0,
+        successRate: agent.deliveryInfo?.successRate || 0,
         serviceAreas: agent.deliveryInfo?.serviceAreas || [],
         badges,
         // Blue "verified by admin" badge shows when any badge is admin-approved

@@ -119,7 +119,9 @@ const DeliveryJobSchema = new mongoose.Schema(
         "picked_up",
         "in_transit",
         "out_for_delivery",
-        "delivered",
+        "delivered",                     // Legacy: pre-buyer-confirmation gate.
+        "awaiting_buyer_confirmation",   // Physical handover done; buyer must sign before escrow releases.
+        "closed",                        // Confirmed (or force-released by admin); archived to history.
         "failed",
         "disputed",
         "cancelled",
@@ -171,6 +173,14 @@ const DeliveryJobSchema = new mongoose.Schema(
     completedAt: {
       type: Date,
     },
+    /* Set when the buyer signs the confirmation form (or when an admin
+       force-releases on the buyer's behalf). Distinct from completedAt
+       which marks the physical handover. */
+    buyerConfirmedAt: { type: Date, default: null },
+    closedAt: { type: Date, default: null },
+    /* Once true, the job leaves the agent's active board and lives only
+       in the history view. Set whenever status flips to closed/failed. */
+    historyArchived: { type: Boolean, default: false },
     applicants: [
       {
         agentId: {

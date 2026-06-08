@@ -104,6 +104,10 @@ function AdminOrdersView() {
         <AdminOrderDetailsView
           orderDetails={orderDetails}
           loading={isLoading && !orderDetails}
+          onRefresh={() => {
+            if (orderDetails?._id) dispatch(getOrderDetailsForAdmin(orderDetails._id));
+            dispatch(getAllOrdersForAdmin());
+          }}
         />
       </Dialog>
     </>

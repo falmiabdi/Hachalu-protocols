@@ -13,6 +13,7 @@ import { Plus, CheckCircle, Clock, Truck, Shield, FileCheck, Loader2, PenLine, U
 import { useToast } from "@/components/ui/use-toast";
 import { ChatDialog } from "@/components/common/chat-panel";
 import VerifiedBadge from "@/components/common/verified-badge";
+import { RatingPanel } from "@/components/common/feedback-widgets";
 
 export default function MyDeliveryJobs() {
   const dispatch = useDispatch();
@@ -315,18 +316,16 @@ export default function MyDeliveryJobs() {
                     </span>
                   )}
                   {jobDetails.selectedAgentId && (
+                    // The seller (poster) contacting the assigned agent on a
+                    // signed job MUST use the job context. The order context
+                    // also includes the buyer as a participant, so any note
+                    // the seller intends for the agent ("running late",
+                    // "use side entrance") would land in the buyer's order
+                    // chat instead of the agent's. The job context's
+                    // participant set is {poster, agent} — exactly the
+                    // 1:1 channel this button promises.
                     <ChatDialog
-                      context={
-                        jobDetails.jobType === "order_delivery" &&
-                        jobDetails.orderRef &&
-                        jobDetails.subOrderRef
-                          ? {
-                              context: "order",
-                              orderId: jobDetails.orderRef,
-                              subOrderId: jobDetails.subOrderRef,
-                            }
-                          : { context: "job", jobId: jobDetails._id }
-                      }
+                      context={{ context: "job", jobId: jobDetails._id }}
                       label="Message agent"
                     />
                   )}
@@ -334,6 +333,35 @@ export default function MyDeliveryJobs() {
               </div>
             )}
             
+            {/* Live state pill — surfaces the new awaiting/closed states
+                so the seller knows whether escrow is still in transit. */}
+            {jobDetails.status === "awaiting_buyer_confirmation" && (
+              <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-700">
+                Awaiting buyer confirmation — escrow releases the moment the buyer signs.
+              </div>
+            )}
+            {jobDetails.status === "closed" && (
+              <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
+                Buyer confirmed receipt · escrow released.
+              </div>
+            )}
+
+            {/* Seller-side rating widget — only meaningful for jobs tied
+                to an order (jobType === "order_delivery"), since direct
+                jobs have no buyer/agent feedback loop. */}
+            {jobDetails.status === "closed" &&
+              jobDetails.jobType === "order_delivery" &&
+              jobDetails.orderRef &&
+              jobDetails.subOrderRef && (
+                <div className="mt-4">
+                  <RatingPanel
+                    orderId={jobDetails.orderRef}
+                    subOrderId={jobDetails.subOrderRef}
+                    title="Rate the buyer and the delivery agent"
+                  />
+                </div>
+              )}
+
             {/* Delivery proof uploaded by the agent */}
             {jobDetails.deliveryProof && (
               <div className="mt-6">

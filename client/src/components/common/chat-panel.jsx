@@ -95,7 +95,21 @@ export function ChatPanel({ context, conversation: presetConversation }) {
   const bottomRef = useRef(null);
   const fileRef = useRef(null);
   const typingStopRef = useRef(null);
+  // Direct handle to the text input so the handoff card's "Message agent"
+  // CTA can pull the buyer's focus down to the composer (otherwise the
+  // input sits off-screen and the buyer thinks they can't reply).
+  const composerRef = useRef(null);
   const conversationId = activeConversation?._id;
+
+  // Focus the composer + optionally pre-fill a greeting. Triggered when
+  // the buyer clicks "Message agent" on the agent-handoff card.
+  const focusComposer = (prefill = "") => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "end" });
+    el.focus();
+    if (prefill && !draft) setDraft(prefill);
+  };
 
   /* Resolve conversation: preset (admin inbox) or find/create by context. */
   useEffect(() => {
@@ -507,6 +521,29 @@ export function ChatPanel({ context, conversation: presetConversation }) {
                             If unreachable: {card.unreachablePlan}
                           </p>
                         ) : null}
+
+                        {/* Buyer-only CTA — sellers and the agent themselves
+                           don't need it (the agent posts the card, the
+                           seller has their own "Message agent" entry in
+                           the dispatch panel). For the buyer this is the
+                           single most natural follow-up action: "talk to
+                           the person carrying my parcel." Clicking it
+                           pulls focus to the composer below and pre-fills
+                           a greeting they can edit. */}
+                        {user?.role !== "delivery_agent" && user?.role !== "seller" ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              focusComposer(
+                                `Hi ${card.agentName || "there"}, `
+                              )
+                            }
+                            className="mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-black uppercase tracking-wider text-white shadow-sm transition hover:bg-blue-700 active:scale-[0.98]"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            Message {card.agentName?.split(" ")[0] || "agent"}
+                          </button>
+                        ) : null}
                       </div>
                     </div>
                   </div>
@@ -759,6 +796,7 @@ export function ChatPanel({ context, conversation: presetConversation }) {
           <Paperclip className="h-4 w-4" />
         </button>
         <input
+          ref={composerRef}
           value={draft}
           onChange={(e) => { setDraft(e.target.value); emitTyping(); }}
           placeholder={editing ? "Edit message…" : "Type a message…"}

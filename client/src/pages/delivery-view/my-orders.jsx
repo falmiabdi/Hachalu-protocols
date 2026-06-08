@@ -19,13 +19,19 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/use-toast";
 import { ChatDialog } from "@/components/common/chat-panel";
 
-// Forward status workflow for an assigned agent
+// Forward status workflow for an assigned agent. Marking "delivered"
+// no longer closes the job — the buyer must sign confirmation before
+// escrow releases, so we phrase the final action accordingly.
 const NEXT_STATUS = {
   accepted: { to: "picked_up", label: "Mark Picked Up" },
   picked_up: { to: "in_transit", label: "Start Transit" },
   in_transit: { to: "out_for_delivery", label: "Out for Delivery" },
-  out_for_delivery: { to: "delivered", label: "Confirm Delivered" },
+  out_for_delivery: { to: "delivered", label: "Mark Delivered (awaiting buyer)" },
 };
+
+// States after the agent's part is done — the action buttons hide and
+// the card becomes informational only.
+const TERMINAL_AGENT_STATUSES = ["awaiting_buyer_confirmation", "closed", "failed", "cancelled"];
 
 function fileToDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -157,7 +163,7 @@ function ContractCard({ job, onChanged }) {
 
         {/* Workflow actions */}
         <div className="flex flex-wrap items-center gap-3">
-          {next && job.status !== "delivered" && (
+          {next && !TERMINAL_AGENT_STATUSES.includes(job.status) && (
             <button
               onClick={handleAdvance}
               disabled={busy || (next.to !== "accepted" && !bothSigned)}
@@ -168,8 +174,9 @@ function ContractCard({ job, onChanged }) {
             </button>
           )}
 
-          {/* Proof upload (available from out_for_delivery / delivered) */}
-          {["out_for_delivery", "delivered"].includes(job.status) && (
+          {/* Proof upload (available from out_for_delivery onward, including
+              while waiting on the buyer's signature). */}
+          {["out_for_delivery", "delivered", "awaiting_buyer_confirmation"].includes(job.status) && (
             <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50">
               <UploadCloud className="h-4 w-4" />
               {job.deliveryProof ? "Replace proof" : "Upload proof"}
@@ -185,6 +192,17 @@ function ContractCard({ job, onChanged }) {
           {job.deliveryProof && (
             <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
               <PackageCheck className="h-4 w-4" /> Proof uploaded
+            </span>
+          )}
+
+          {job.status === "awaiting_buyer_confirmation" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-[11px] font-bold text-amber-700">
+              Waiting for buyer confirmation — escrow releases once they sign.
+            </span>
+          )}
+          {job.status === "closed" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
+              <CheckCircle2 className="h-3 w-3" /> Confirmed by buyer · escrow released
             </span>
           )}
         </div>
@@ -204,6 +222,7 @@ function ContractCard({ job, onChanged }) {
 function DeliveryMyActiveOrders() {
   const dispatch = useDispatch();
   const { myContracts, isLoading } = useSelector((state) => state.deliveryTracking);
+  const { user } = useSelector((s) => s.auth);
 
   useEffect(() => {
     dispatch(fetchMyContracts());
@@ -211,13 +230,30 @@ function DeliveryMyActiveOrders() {
 
   const refresh = () => dispatch(fetchMyContracts());
 
+  const successRate = user?.deliveryInfo?.successRate || 0;
+  const confirmedDeliveries = user?.deliveryInfo?.confirmedDeliveries || 0;
+  const isTrusted = successRate >= 95 && confirmedDeliveries >= 10;
+
   return (
     <div className="animate-fade-in space-y-6 p-4 text-left md:p-8">
-      <div className="border-b border-slate-100 pb-4">
-        <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Active Contracts</h1>
-        <p className="mt-1 text-xs font-semibold text-slate-500">
-          Sign contracts, advance delivery status, and upload proof for packages you're delivering.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 pb-4">
+        <div>
+          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Active Contracts</h1>
+          <p className="mt-1 text-xs font-semibold text-slate-500">
+            Sign contracts, advance delivery status, and upload proof for packages you're delivering.
+          </p>
+        </div>
+        {(successRate || confirmedDeliveries) ? (
+          <div
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ${
+              isTrusted ? "bg-amber-100 text-amber-700" : "bg-emerald-50 text-emerald-700"
+            }`}
+          >
+            {isTrusted ? "Trusted Agent · " : ""}
+            {successRate}% success
+            <span className="font-normal text-slate-500">· {confirmedDeliveries} confirmed</span>
+          </div>
+        ) : null}
       </div>
 
       {isLoading && (!myContracts || myContracts.length === 0) ? (

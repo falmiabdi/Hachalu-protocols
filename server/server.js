@@ -90,6 +90,7 @@ app.use("/api/shop/order", shopOrderRouter);
 app.use("/api/shop/search", shopSearchRouter);
 app.use("/api/shop/review", shopReviewRouter);
 app.use("/api/shop/wishlist", require("./routes/shop/wishlist-routes"));
+app.use("/api/shop/feedback", require("./routes/shop/feedback-routes"));
 
 /* ── Common ───────────────────────────────────────────────── */
 app.use("/api/common/feature", commonFeatureRouter);

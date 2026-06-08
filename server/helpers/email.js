@@ -322,6 +322,63 @@ const emailTemplates = {
     </html>
   `,
 
+  deliveryAwaitingConfirmation: (buyerName, agentName, orderId, viewOrderUrl) => `
+    <html>
+      <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+        <h2>Your order has been delivered — please confirm receipt</h2>
+        <p>Dear ${buyerName || "Buyer"},</p>
+        <p>Your delivery agent <strong>${agentName || "the assigned agent"}</strong> has marked your order as delivered.</p>
+        <p>To release the escrowed funds to the seller and the delivery agent, please open your order details and sign the receipt confirmation. Until you do, your money stays safely in escrow.</p>
+        <p>
+          <a href="${viewOrderUrl}" style="background-color: #2563eb; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">
+            Review &amp; confirm order
+          </a>
+        </p>
+        <p style="font-size: 13px; color: #555;">Order reference: ${orderId}</p>
+        <p style="color: #666; font-size: 12px; margin-top: 30px;">
+          If anything is wrong, do NOT confirm — contact support and we will open a formal dispute on your behalf.
+        </p>
+      </body>
+    </html>
+  `,
+
+  escrowReleasedSeller: (sellerName, orderId, amount, currency = "USD") => `
+    <html>
+      <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+        <h2>Funds released for order ${orderId}</h2>
+        <p>Dear ${sellerName || "Seller"},</p>
+        <p>The buyer has confirmed receipt. <strong>${currency} ${amount}</strong> has been released from escrow and is scheduled for payout.</p>
+        <p style="color: #666; font-size: 12px; margin-top: 30px;">Thank you for selling on the platform.</p>
+      </body>
+    </html>
+  `,
+
+  escrowReleasedAgent: (agentName, orderId, earnings, currency = "USD") => `
+    <html>
+      <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+        <h2>Delivery confirmed — payout released</h2>
+        <p>Dear ${agentName || "Agent"},</p>
+        <p>The buyer has confirmed receipt of order <strong>${orderId}</strong>. Your net earnings of <strong>${currency} ${earnings}</strong> have been credited to your delivery wallet, and this job has been recorded as a successful confirmed delivery for your trust score.</p>
+        <p style="color: #666; font-size: 12px; margin-top: 30px;">Keep it up.</p>
+      </body>
+    </html>
+  `,
+
+  refundIssued: (buyerName, orderId, reason) => `
+    <html>
+      <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+        <h2>Refund issued for order ${orderId}</h2>
+        <p>Dear ${buyerName || "Buyer"},</p>
+        <p>Our admin team has reviewed your order and issued a refund. The escrowed funds will be returned to your original payment method.</p>
+        <div style="background-color: #fff3cd; padding: 15px; border-left: 4px solid #ffc107; margin: 20px 0; border-radius: 5px;">
+          <p><strong>Reason on file:</strong></p>
+          <p>${reason || "—"}</p>
+        </div>
+        <p style="color: #666; font-size: 12px; margin-top: 30px;">If you have follow-up questions, reply to this email.</p>
+      </body>
+    </html>
+  `,
+
   shopRejected: (shopName, rejectionReason, editProfileUrl) => `
     <html>
       <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
@@ -376,9 +433,36 @@ Steps:
 Best regards,
 StarGebeya Team`;
 
+const buildDeliveryConfirmationText = (buyerName, agentName, orderId, viewOrderUrl) =>
+  `Dear ${buyerName || "Buyer"},
+
+Your delivery agent ${agentName || "the assigned agent"} has marked order ${orderId} as delivered.
+
+To release the escrowed funds, open your order details and sign the receipt confirmation:
+${viewOrderUrl}
+
+Until you confirm, your money stays safely in escrow. If anything is wrong, do NOT confirm — contact support and we will open a formal dispute on your behalf.`;
+
+const buildEscrowReleasedText = (recipientName, orderId, amount, currency = "USD") =>
+  `Dear ${recipientName || "—"},
+
+Escrow has been released for order ${orderId}. Amount credited: ${currency} ${amount}.
+
+Thank you.`;
+
+const buildRefundText = (buyerName, orderId, reason) =>
+  `Dear ${buyerName || "Buyer"},
+
+A refund has been issued for order ${orderId}. The escrowed funds will return to your original payment method.
+
+Reason on file: ${reason || "—"}`;
+
 module.exports = {
   sendEmail,
   emailTemplates,
   appUrls,
   buildSellerRegistrationText,
+  buildDeliveryConfirmationText,
+  buildEscrowReleasedText,
+  buildRefundText,
 };
