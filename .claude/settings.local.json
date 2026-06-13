@@ -1,7 +1,10 @@
 {
   "permissions": {
     "allow": [
-      "mcp__ide__getDiagnostics"
+      "mcp__ide__getDiagnostics",
+      "Bash(node -e ' *)",
+      "Bash(curl *)",
+      "Bash(node test-brevo.js)"
     ]
   }
 }

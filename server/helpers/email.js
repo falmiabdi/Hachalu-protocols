@@ -11,8 +11,11 @@ const { appUrls } = require("../config/app-urls");
    If EMAIL_SERVICE=brevo and a key is present we use the HTTP API;
    no SMTP login/SMTP-key required.
 ───────────────────────────────────────────────────────────── */
+// Only the HTTPS REST API accepts xkeysib- keys; xsmtpsib- keys MUST go over SMTP.
 const USE_BREVO_API =
-  process.env.EMAIL_SERVICE === "brevo" && !!process.env.BREVO_API_KEY;
+  process.env.EMAIL_SERVICE === "brevo" &&
+  !!process.env.BREVO_API_KEY &&
+  process.env.BREVO_API_KEY.startsWith("xkeysib-");
 
 // Parse an RFC-style "Name <email>" string into Brevo's sender object.
 const parseSender = (raw) => {
