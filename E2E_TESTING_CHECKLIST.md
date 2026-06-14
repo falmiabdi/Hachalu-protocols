@@ -5,9 +5,7 @@
 - [ ] Client running on `http://localhost:3000`
 - [ ] MongoDB connected
 - [ ] Cloudinary configured
-
 ---
-
 ## 1. AUTHENTICATION TESTS
 
 ### Register Tests
@@ -113,7 +111,6 @@
 ---
 
 ## 3. SELLER FLOW
-
 ### Setup Seller Profile (Before Verification)
 - [ ] GET `/api/seller/shop` → View shop profile
 - [ ] PUT `/api/seller/shop` → Update shop details
@@ -125,11 +122,9 @@
   POST /api/seller/shop/upload-image
   Form: my_file (image)
   ```
-
 ### Dashboard (After Verification)
 - [ ] GET `/api/seller/dashboard` → View metrics
 - [ ] GET `/api/seller/orders` → List orders (with pagination/filters)
-
 ### Product Management (After Verification)
 - [ ] Upload product image
   ```

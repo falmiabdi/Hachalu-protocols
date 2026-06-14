@@ -1,0 +1,34 @@
+# Local dev orchestration for StarGebeya.
+# MongoDB Atlas is used in all environments — no mongo service here.
+# Run: docker compose up --build
+# Then:
+#   client → http://localhost:3000
+#   server → http://localhost:5000
+
+services:
+  server:
+    build:
+      context: ./server
+    image: stargebeya-server:dev
+    env_file:
+      - ./server/.env
+    environment:
+      NODE_ENV: development
+      PORT: 5000
+    ports:
+      - "5000:5000"
+    restart: unless-stopped
+
+  client:
+    build:
+      context: ./client
+      args:
+        # Browser runs on the host, so it must call the host-exposed port,
+        # not the docker service name. Override for any non-local target.
+        VITE_API_URL: http://localhost:5000
+    image: stargebeya-client:dev
+    ports:
+      - "3000:80"
+    depends_on:
+      - server
+    restart: unless-stopped
