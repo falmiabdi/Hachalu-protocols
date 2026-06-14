@@ -45,6 +45,7 @@ const corsOrigin = (origin, callback) => {
     /^http:\/\/localhost/,
     /^http:\/\/127\.0\.0\.1/,
     /\.vercel\.app$/,
+    /\.onrender\.com$/,
   ];
   if (!origin || allowedPatterns.some((pattern) => pattern.test(origin))) {
     callback(null, true);
