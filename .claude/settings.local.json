@@ -4,7 +4,10 @@
       "mcp__ide__getDiagnostics",
       "Bash(node -e ' *)",
       "Bash(curl *)",
-      "Bash(node test-brevo.js)"
+      "Bash(node test-brevo.js)",
+      "Bash(git add *)",
+      "Bash(git commit -m ' *)",
+      "Bash(git push *)"
     ]
   }
 }
