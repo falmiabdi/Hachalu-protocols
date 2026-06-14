@@ -172,7 +172,7 @@ mongoose
     // after creation. Printing host + db name makes such mismatches obvious.
     const { host, port, name } = mongoose.connection;
     console.log(`MongoDB connected → db="${name}" host="${host}${port ? ":" + port : ""}"`);
-    if (!process.env.GEMINI_API_KEY) {
+    if (process.env.GEMINI_ENABLED === "true" && !process.env.GEMINI_API_KEY) {
       console.warn("[WARN] GEMINI_API_KEY not set - using offline contract templates");
     }
     try {
