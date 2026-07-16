@@ -55,9 +55,9 @@ function ShoppingAccount() {
               <div className="pt-6 md:pt-8">
                 <h3 className="mb-1 text-lg font-bold text-foreground">Your Messages</h3>
                 <p className="mb-4 text-sm text-muted-foreground">
-                  Chat with sellers about products and orders, and coordinate with delivery agents.
+                  Chat with us about products and orders.
                 </p>
-                <MessagesInbox emptyHint="No chats yet. Message a seller from a product page or a delivery agent from your order to start." />
+                <MessagesInbox emptyHint="No chats yet. Message us from a product page or your order to start." />
               </div>
             </TabsContent>
             <TabsContent value="address">
@@ -67,7 +67,7 @@ function ShoppingAccount() {
               <div className="max-w-xl py-4">
                 <h3 className="mb-1 text-lg font-bold text-slate-900">Help & Support</h3>
                 <p className="mb-4 text-sm text-slate-500">
-                  Chat with the StarGebeya support team. We typically reply within a few hours.
+                  Chat with the Hachaaluu Protocols support team. We typically reply within a few hours.
                 </p>
                 <ChatPanel context={{ context: "support" }} />
               </div>

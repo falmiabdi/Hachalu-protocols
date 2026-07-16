@@ -24,7 +24,7 @@ export default function OtpVerify({
   onVerified,
   verifyAction = verifyTwoFactor,
   resendAction = resendOtp,
-  successTitle = "Email verified — welcome to StarGebeya!",
+  successTitle = "Email verified — welcome to Hachaaluu Protocols!",
 }) {
   const dispatch = useDispatch();
   const { toast } = useToast();

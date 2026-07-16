@@ -38,6 +38,7 @@ import VerificationBadge, {
   getVerificationTier,
 } from "@/components/common/verification-badge";
 import VerificationStatusPill from "@/components/common/verification-status-pill";
+import brandLogo from "@/assets/hacaaluu protocols logo.jpg";
 
 function MenuItems() {
   const navigate = useNavigate();
@@ -124,10 +125,9 @@ function HeaderRightContent() {
 
   // Avatar source — buyer photo on top-level profilePhoto, seller photo on
   // sellerInfo.profileImage. Fall back to initials inside UserAvatar.
-  const avatarSrc = user?.profilePhoto || user?.sellerInfo?.profileImage || "";
+  const avatarSrc = user?.profilePhoto || "";
   const tier = getVerificationTier(user);
-  const isSeller = user?.role === "seller";
-  const isAdmin = user?.role === "admin" || user?.role === "superadmin";
+  const isAdmin = user?.role === "admin";
 
   return (
     <div className="flex lg:items-center lg:flex-row flex-col gap-4">
@@ -234,28 +234,18 @@ function HeaderRightContent() {
             Messages
           </DropdownMenuItem>
 
-          {(isSeller || isAdmin) && (
+          {isAdmin && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuLabel className="px-3 pt-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                 Workspace
               </DropdownMenuLabel>
-              {isSeller && (
-                <DropdownMenuItem onClick={() => navigate("/seller/dashboard")}>
-                  <LayoutDashboard className="mr-2 h-4 w-4" />
-                  Seller Dashboard
-                </DropdownMenuItem>
-              )}
-              {isAdmin && (
-                <DropdownMenuItem
-                  onClick={() =>
-                    navigate(user?.role === "superadmin" ? "/superadmin/dashboard" : "/admin/dashboard")
-                  }
-                >
-                  <LayoutDashboard className="mr-2 h-4 w-4" />
-                  Admin Dashboard
-                </DropdownMenuItem>
-              )}
+              <DropdownMenuItem
+                onClick={() => navigate("/admin/dashboard")}
+              >
+                <LayoutDashboard className="mr-2 h-4 w-4" />
+                Admin Dashboard
+              </DropdownMenuItem>
             </>
           )}
 
@@ -280,8 +270,8 @@ function ShoppingHeader() {
     <header className="sticky top-0 z-40 w-full border-b border-gray-800 bg-[#0f172a] text-white">
       <div className="flex h-16 items-center justify-between px-4 md:px-6">
         <Link to="/shop/home" className="flex items-center gap-2">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-graduation-cap h-6 w-6 text-orange-400"><path d="M21.42 10.922a2 2 0 0 1-.019 3.838L12 18.25l-9.4-3.49a2 2 0 0 1-.019-3.838L12 7.25l9.42 3.672z"/><path d="M12 22.25v-4"/><path d="M12 18.25l7-2.6v4.35a2 2 0 0 1-1.02 1.75l-5.98 3.45-5.98-3.45A2 2 0 0 1 5 19.99v-4.34l7 2.6z"/><path d="M22 10v6"/></svg>
-          <span className="font-extrabold text-lg text-white tracking-tight">SuitGebeya</span>
+          <img src={brandLogo} alt="Hachaaluu Protocols" className="h-8 w-8 rounded-lg object-cover" />
+          <span className="font-extrabold text-lg text-white tracking-tight">Hachaaluu Protocols</span>
         </Link>
         <Sheet>
           <SheetTrigger asChild>

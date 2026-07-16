@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useState, useRef } from "react";
 import { ArrowRight, MessageCircle, RotateCcw, ShieldCheck, Truck } from "lucide-react";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchAllFilteredProducts, fetchProductDetails } from "@/store/shop/products-slice";
@@ -17,14 +17,8 @@ import suit4 from "@/assets/suit (4).png";
 import suit5 from "@/assets/suit (5).png";
 import suit6 from "@/assets/suit (6).png";
 
-// ─── Static Data ───────────────────────────────────────────────────────────────
-
-const HERO_SLIDES = [
-  { img: suit3, label: "White Prestige Tuxedo", tag: "Featured",    price: "from ETB 14,500", accent: "#f59e0b" },
-  { img: suit4, label: "Mint Slim 3-Piece",     tag: "Trending",    price: "from ETB 11,200", accent: "#6dcea0" },
-  { img: suit5, label: "Royal Blue Tuxedo",     tag: "Best Seller", price: "from ETB 16,800", accent: "#7ba8ff" },
-  { img: suit6, label: "Forest Emerald Tuxedo", tag: "New Arrival", price: "from ETB 15,300", accent: "#5ec48a" },
-];
+// ─── Hero Video URL (replace with your Cloudinary URL) ─────────────────────────
+const HERO_VIDEO_URL = ""; // TODO: Add your Cloudinary video URL here
 
 const TICKER_ITEMS = [
   "✦ Free Delivery on Orders above ETB 5,000",
@@ -60,7 +54,7 @@ const TRUST = [
 // ─── Main Component ────────────────────────────────────────────────────────────
 
 function ShoppingHome() {
-  const [currentSlide, setCurrentSlide] = useState(0);
+  const videoRef = useRef(null);
   const { productList, productDetails } = useSelector((state) => state.shopProducts);
   const [openDetailsDialog, setOpenDetailsDialog] = useState(false);
   const [openAuthPrompt, setOpenAuthPrompt] = useState(false);
@@ -79,7 +73,7 @@ function ShoppingHome() {
   function handleGetProductDetails(id) {
     if (!user) {
       setAuthPromptMessage(
-        "Please log in or register to view full suit specifications, sizing guides, vendor details, and reviews."
+        "Please log in or register to view full suit specifications, sizing guides, and reviews."
       );
       setOpenAuthPrompt(true);
       return;
@@ -90,7 +84,7 @@ function ShoppingHome() {
   function handleAddtoCart(id) {
     if (!user) {
       setAuthPromptMessage(
-        "Please log in or register to customize your size, color, add items to your cart, and place your graduation suit order."
+        "Please log in or register to customize your size, color, add items to your cart, and place your order."
       );
       setOpenAuthPrompt(true);
       return;
@@ -107,15 +101,6 @@ function ShoppingHome() {
     if (productDetails !== null) setOpenDetailsDialog(true);
   }, [productDetails]);
 
-  // Auto-advance hero carousel every 4 s
-  useEffect(() => {
-    const t = setInterval(
-      () => setCurrentSlide((p) => (p + 1) % HERO_SLIDES.length),
-      4000
-    );
-    return () => clearInterval(t);
-  }, []);
-
   useEffect(() => {
     dispatch(fetchAllFilteredProducts({ filterParams: {}, sortParams: "price-lowtohigh" }));
     dispatch(getFeatureImages());
@@ -128,16 +113,14 @@ function ShoppingHome() {
     <div className="flex flex-col min-h-screen bg-[#0f172a]">
 
       {/* ═══════════════════════════════════════
-          1. HERO — split left/right layout
+          1. HERO — split left/right layout with video
       ═══════════════════════════════════════ */}
       <section className="grid grid-cols-1 lg:grid-cols-2 min-h-[700px]">
 
         {/* Left: headline, CTAs, stats */}
         <div className="relative flex flex-col justify-center overflow-hidden bg-gradient-to-br from-[#0f172a] to-[#111827] px-8 py-16 md:px-16">
-          {/* decorative bg circle */}
           <div className="pointer-events-none absolute -left-24 -top-24 h-96 w-96 rounded-full bg-[#f59e0b]/5" />
 
-          {/* "New Collection" badge */}
           <div className="mb-7 flex w-fit items-center gap-2 rounded-full border border-[#f59e0b]/30 bg-[#f59e0b]/10 px-4 py-1.5">
             <span className="animate-pulse-dot h-2 w-2 rounded-full bg-[#f59e0b]" />
             <span className="text-xs font-semibold uppercase tracking-widest text-[#f59e0b]">
@@ -145,7 +128,6 @@ function ShoppingHome() {
             </span>
           </div>
 
-          {/* Headline */}
           <h1 className="font-playfair mb-6 font-black leading-none tracking-tight text-white"
               style={{ fontSize: "clamp(40px, 5.5vw, 68px)" }}>
             Dress<br />
@@ -153,13 +135,11 @@ function ShoppingHome() {
             Moment.
           </h1>
 
-          {/* Subheading */}
           <p className="mb-10 max-w-sm text-base font-light leading-relaxed text-white/50">
             Premium graduation &amp; formal suits crafted for the most important days of your life.
             Tailored. Refined. Unforgettable.
           </p>
 
-          {/* CTA Buttons */}
           <div className="mb-12 flex flex-wrap gap-4">
             <button
               onClick={() => handleNavigateToListingPage("mens_suits")}
@@ -175,7 +155,6 @@ function ShoppingHome() {
             </button>
           </div>
 
-          {/* Stats row */}
           <div className="flex items-center">
             {STATS.map((s, i) => (
               <Fragment key={i}>
@@ -189,64 +168,28 @@ function ShoppingHome() {
           </div>
         </div>
 
-        {/* Right: auto-sliding image carousel */}
-        <div className="relative min-h-[420px] overflow-hidden bg-[#e8e4dc] lg:min-h-[700px]">
-          {HERO_SLIDES.map((slide, i) => (
-            <div
-              key={i}
-              className="absolute inset-0 transition-opacity duration-1000"
-              style={{ opacity: i === currentSlide ? 1 : 0 }}
+        {/* Right: hero video */}
+        <div className="relative min-h-[420px] overflow-hidden bg-[#0f172a] lg:min-h-[700px]">
+          {HERO_VIDEO_URL ? (
+            <video
+              ref={videoRef}
+              autoPlay
+              muted
+              loop
+              playsInline
+              className="h-full w-full object-cover"
+              poster={suit3}
             >
-              <img
-                src={slide.img}
-                alt={slide.label}
-                className="h-full w-full object-cover object-top"
-              />
-              {/* Left-edge fade matching the dark left panel */}
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0f172a]/25 to-transparent" />
-
-              {/* Floating product chip */}
-              <div
-                className="animate-float absolute bottom-16 left-8 rounded-xl border bg-[#0f172a]/85 px-5 py-3.5 backdrop-blur-md"
-                style={{ borderColor: slide.accent + "55" }}
-              >
-                <div
-                  className="mb-1 text-xs font-semibold uppercase tracking-widest"
-                  style={{ color: slide.accent }}
-                >
-                  {slide.tag}
-                </div>
-                <div className="text-sm font-semibold text-white">{slide.label}</div>
-                <div className="mt-0.5 text-xs text-white/45">{slide.price}</div>
-              </div>
-            </div>
-          ))}
-
-          {/* Slide counter */}
-          <div className="absolute right-6 top-6 flex items-center gap-1.5 rounded-full bg-[#0f172a]/60 px-3.5 py-1.5 backdrop-blur-sm">
-            <span className="text-sm font-bold text-[#f59e0b]">
-              {String(currentSlide + 1).padStart(2, "0")}
-            </span>
-            <span className="text-xs text-white/30">
-              / {String(HERO_SLIDES.length).padStart(2, "0")}
-            </span>
-          </div>
-
-          {/* Dot navigation */}
-          <div className="absolute bottom-8 right-8 flex gap-2">
-            {HERO_SLIDES.map((_, i) => (
-              <button
-                key={i}
-                onClick={() => setCurrentSlide(i)}
-                aria-label={`Go to slide ${i + 1}`}
-                className="h-1 rounded-full transition-all duration-300"
-                style={{
-                  width: i === currentSlide ? 28 : 12,
-                  background: i === currentSlide ? "#f59e0b" : "rgba(255,255,255,0.3)",
-                }}
-              />
-            ))}
-          </div>
+              <source src={HERO_VIDEO_URL} type="video/mp4" />
+            </video>
+          ) : (
+            <img
+              src={suit3}
+              alt="Hero"
+              className="h-full w-full object-cover object-top"
+            />
+          )}
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0f172a]/25 to-transparent" />
         </div>
       </section>
 

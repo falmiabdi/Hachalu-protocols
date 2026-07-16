@@ -12,12 +12,6 @@ import shopSearchSlice from "./shop/search-slice";
 import shopReviewSlice from "./shop/review-slice";
 import shopWishlistSlice from "./shop/wishlist-slice";
 import commonFeatureSlice from "./common-slice";
-
-// Multi-Vendor Role Slices
-import sellerProductsSlice from "./seller/products-slice";
-import sellerShopSlice from "./seller/shop-slice";
-import superadminPlatformSlice from "./superadmin/platform-slice";
-import deliveryTrackingSlice from "./delivery/tracking-slice";
 import chatSlice from "./chat/chat-slice";
 
 const store = configureStore({
@@ -37,12 +31,6 @@ const store = configureStore({
     shopWishlist: shopWishlistSlice,
 
     commonFeature: commonFeatureSlice,
-
-    // Register Multi-Vendor Slices
-    sellerProducts: sellerProductsSlice,
-    sellerShop: sellerShopSlice,
-    superadminPlatform: superadminPlatformSlice,
-    deliveryTracking: deliveryTrackingSlice,
     chat: chatSlice,
   },
 });

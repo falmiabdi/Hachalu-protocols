@@ -26,8 +26,7 @@ function ShoppingCheckout() {
         (currentItem?.quantity || 0),
     0
   );
-  const vendorCount = Array.from(new Set(cartItemList.map((item) => item.sellerId))).length;
-  const deliveryTotal = vendorCount * 5;
+  const deliveryTotal = itemTotal > 5000 ? 0 : 5;
   const totalCartAmount = itemTotal + deliveryTotal;
 
   function handleInitiatePaypalPayment() {

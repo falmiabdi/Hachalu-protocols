@@ -200,8 +200,7 @@ function AdminOrderDetails({ orderDetails, loading = false, onRefresh }) {
             )}
           </div>
 
-          {/* Per-sub-order release / refund — only meaningful for
-              multi-vendor orders. */}
+          {/* Per-sub-order release / refund */}
           {Array.isArray(orderDetails?.subOrders) && orderDetails.subOrders.length > 0 && (
             <div className="grid gap-2">
               {orderDetails.subOrders.map((sub) => (

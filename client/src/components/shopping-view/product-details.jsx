@@ -33,7 +33,7 @@ function ProductDetailsDialog({ open, setOpen, productDetails }) {
   const sellerName =
     productDetails?.seller?.shopName ||
     productDetails?.seller?.businessName ||
-    "SuitGebeya Bespoke";
+    "Hachaaluu Protocols";
   const sellerId = productDetails?.seller?._id || productDetails?.seller;
   const sellerVerified = !!productDetails?.seller?.isVerified;
   const sellerTier = productDetails?.seller?.badgeTier || "none";

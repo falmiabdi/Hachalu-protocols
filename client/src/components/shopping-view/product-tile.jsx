@@ -79,7 +79,7 @@ function ShoppingProductTile({
           ) : (
             <div className="flex items-center gap-1 mb-2.5 text-xs text-gray-500 font-bold uppercase tracking-wide">
               <span className="bg-gray-100 px-2 py-0.5 rounded border border-gray-200">
-                🏪 SuitGebeya Bespoke
+                🏪 Hachaaluu Protocols
               </span>
             </div>
           )}

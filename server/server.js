@@ -23,11 +23,6 @@ const shopOrderRouter = require("./routes/shop/order-routes");
 const shopSearchRouter = require("./routes/shop/search-routes");
 const shopReviewRouter = require("./routes/shop/review-routes");
 const commonFeatureRouter = require("./routes/common/feature-routes");
-/* ── New Multi-Vendor Routes ──────────────────────────────── */
-const sellerRouter = require("./routes/seller/seller-routes");
-const superadminRouter = require("./routes/superadmin/superadmin-routes");
-const deliveryRouter = require("./routes/delivery/delivery-routes");
-const { syncShopIndexes } = require("./helpers/sync-shop-indexes");
 
 /* ── Database Connection ──────────────────────────────────── */
 const mongoUri = process.env.MONGO_URI;
@@ -96,21 +91,6 @@ app.use("/api/shop/feedback", require("./routes/shop/feedback-routes"));
 /* ── Common ───────────────────────────────────────────────── */
 app.use("/api/common/feature", commonFeatureRouter);
 
-/* ── Multi-Vendor: Seller ─────────────────────────────────── */
-// Protected by authMiddleware + requireRole('seller')
-// All seller endpoints live under /api/seller/*
-app.use("/api/seller", sellerRouter);
-
-/* ── Multi-Vendor: SuperAdmin ─────────────────────────────── */
-// Protected by authMiddleware + requireRole(['superadmin'])
-// All superadmin endpoints live under /api/superadmin/*
-app.use("/api/superadmin", superadminRouter);
-
-/* ── Multi-Vendor: Delivery Agent ─────────────────────────── */
-// Protected by authMiddleware + requireRole('delivery_agent')
-// All delivery endpoints live under /api/delivery/*
-app.use("/api/delivery", deliveryRouter);
-
 /* ── Real-time Chat ───────────────────────────────────────── */
 // REST history under /api/chat/*, live delivery via Socket.io
 app.use("/api/chat", require("./routes/chat/chat-routes"));
@@ -173,14 +153,6 @@ mongoose
     // after creation. Printing host + db name makes such mismatches obvious.
     const { host, port, name } = mongoose.connection;
     console.log(`MongoDB connected → db="${name}" host="${host}${port ? ":" + port : ""}"`);
-    if (process.env.GEMINI_ENABLED === "true" && !process.env.GEMINI_API_KEY) {
-      console.warn("[WARN] GEMINI_API_KEY not set - using offline contract templates");
-    }
-    try {
-      await syncShopIndexes();
-    } catch (err) {
-      console.error("[syncShopIndexes]", err.message);
-    }
 
     httpServer.listen(PORT, () =>
       console.log(`Server (HTTP + Socket.io) is now running on port ${PORT}`)

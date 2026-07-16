@@ -31,33 +31,6 @@ const AdminUsers = lazy(() => import("./pages/admin-view/users"));
 const AdminSupport = lazy(() => import("./pages/admin-view/support"));
 const AdminMessages = lazy(() => import("./pages/admin-view/messages"));
 
-// Seller portal (lazy)
-const SellerLayout = lazy(() => import("./components/seller-view/layout"));
-const SellerDashboard = lazy(() => import("./pages/seller-view/dashboard"));
-const SellerProducts = lazy(() => import("./pages/seller-view/products"));
-const SellerOrders = lazy(() => import("./pages/seller-view/orders"));
-const SellerShopProfile = lazy(() => import("./pages/seller-view/shop"));
-const SellerPayments = lazy(() => import("./pages/seller-view/payments"));
-const SellerDeliveryJobs = lazy(() => import("./pages/seller-view/delivery-jobs"));
-const SellerDeliveryTracking = lazy(() => import("./pages/seller-view/delivery-tracking"));
-const SellerMessages = lazy(() => import("./pages/seller-view/messages"));
-const ChangePasswordFirstTime = lazy(() => import("./pages/seller-view/change-password-first-time"));
-
-// SuperAdmin portal (lazy)
-const SuperAdminLayout = lazy(() => import("./components/superadmin-view/layout"));
-const SuperAdminDashboard = lazy(() => import("./pages/superadmin-view/dashboard"));
-const SuperAdminShops = lazy(() => import("./pages/superadmin-view/shops"));
-const SuperAdminConfig = lazy(() => import("./pages/superadmin-view/config"));
-const SuperAdminAdmins = lazy(() => import("./pages/superadmin-view/admins"));
-
-// Delivery portal (lazy)
-const DeliveryLayout = lazy(() => import("./components/delivery-view/layout"));
-const DeliveryJobsPage = lazy(() => import("./pages/delivery-view/jobs"));
-const DeliveryMyActiveOrders = lazy(() => import("./pages/delivery-view/my-orders"));
-const DeliveryEarnings = lazy(() => import("./pages/delivery-view/earnings"));
-const DeliveryProfile = lazy(() => import("./pages/delivery-view/profile"));
-const DeliveryMessages = lazy(() => import("./pages/delivery-view/messages"));
-
 
 function App() {
   const { user, isAuthenticated, authChecking } = useSelector(
@@ -69,12 +42,7 @@ function App() {
     dispatch(checkAuth());
   }, [dispatch]);
 
-  // Only the one-time startup auth check blanks the app. Action thunks
-  // (register/login) must NOT unmount the route tree, or local state such
-  // as the registration→OTP step gets discarded mid-flow.
   if (authChecking) return <Skeleton className="w-[800px] bg-black h-[600px]" />;
-
-  console.log(authChecking, user);
 
   return (
     <div className="flex flex-col overflow-hidden bg-white">
@@ -123,67 +91,6 @@ function App() {
           <Route path="users" element={<AdminUsers />} />
           <Route path="messages" element={<AdminMessages />} />
           <Route path="support" element={<AdminSupport />} />
-        </Route>
-
-        {/* Seller first-time password change (no sidebar layout) */}
-        <Route
-          path="/seller/change-password"
-          element={
-            <CheckAuth isAuthenticated={isAuthenticated} user={user}>
-              <ChangePasswordFirstTime />
-            </CheckAuth>
-          }
-        />
-
-        {/* Seller Route Group */}
-        <Route
-          path="/seller"
-          element={
-            <CheckAuth isAuthenticated={isAuthenticated} user={user}>
-              <SellerLayout />
-            </CheckAuth>
-          }
-        >
-          <Route path="dashboard" element={<SellerDashboard />} />
-          <Route path="products" element={<SellerProducts />} />
-          <Route path="orders" element={<SellerOrders />} />
-          <Route path="payments" element={<SellerPayments />} />
-          <Route path="shop" element={<SellerShopProfile />} />
-          <Route path="delivery-jobs" element={<SellerDeliveryJobs />} />
-          <Route path="delivery-tracking" element={<SellerDeliveryTracking />} />
-          <Route path="messages" element={<SellerMessages />} />
-        </Route>
-
-        {/* SuperAdmin Route Group */}
-        <Route
-          path="/superadmin"
-          element={
-            <CheckAuth isAuthenticated={isAuthenticated} user={user}>
-              <SuperAdminLayout />
-            </CheckAuth>
-          }
-        >
-          <Route path="dashboard" element={<SuperAdminDashboard />} />
-          <Route path="shops" element={<SuperAdminShops />} />
-          <Route path="config" element={<SuperAdminConfig />} />
-          <Route path="admins" element={<SuperAdminAdmins />} />
-        </Route>
-
-        {/* Delivery Agent Route Group */}
-        <Route
-          path="/delivery"
-          element={
-            <CheckAuth isAuthenticated={isAuthenticated} user={user}>
-              <DeliveryLayout />
-            </CheckAuth>
-          }
-        >
-          <Route path="dashboard" element={<DeliveryJobsPage />} />
-          <Route path="jobs" element={<DeliveryJobsPage />} />
-          <Route path="my-orders" element={<DeliveryMyActiveOrders />} />
-          <Route path="earnings" element={<DeliveryEarnings />} />
-          <Route path="profile" element={<DeliveryProfile />} />
-          <Route path="messages" element={<DeliveryMessages />} />
         </Route>
 
         <Route
