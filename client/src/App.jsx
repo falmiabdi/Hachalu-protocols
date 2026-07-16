@@ -31,6 +31,18 @@ const AdminUsers = lazy(() => import("./pages/admin-view/users"));
 const AdminSupport = lazy(() => import("./pages/admin-view/support"));
 const AdminMessages = lazy(() => import("./pages/admin-view/messages"));
 
+// Seller portal (lazy)
+const SellerLayout = lazy(() => import("./components/seller-view/layout"));
+const SellerDashboard = lazy(() => import("./pages/seller-view/dashboard"));
+const SellerProducts = lazy(() => import("./pages/seller-view/products"));
+const SellerOrders = lazy(() => import("./pages/seller-view/orders"));
+const SellerShop = lazy(() => import("./pages/seller-view/shop"));
+const SellerPayments = lazy(() => import("./pages/seller-view/payments"));
+const SellerMessages = lazy(() => import("./pages/seller-view/messages"));
+const SellerChangePassword = lazy(() => import("./pages/seller-view/change-password-first-time"));
+const SellerDeliveryJobs = lazy(() => import("./pages/seller-view/delivery-jobs"));
+const SellerDeliveryTracking = lazy(() => import("./pages/seller-view/delivery-tracking"));
+
 
 function App() {
   const { user, isAuthenticated, authChecking } = useSelector(
@@ -91,6 +103,25 @@ function App() {
           <Route path="users" element={<AdminUsers />} />
           <Route path="messages" element={<AdminMessages />} />
           <Route path="support" element={<AdminSupport />} />
+        </Route>
+
+        <Route
+          path="/seller"
+          element={
+            <CheckAuth isAuthenticated={isAuthenticated} user={user}>
+              <SellerLayout />
+            </CheckAuth>
+          }
+        >
+          <Route path="dashboard" element={<SellerDashboard />} />
+          <Route path="products" element={<SellerProducts />} />
+          <Route path="orders" element={<SellerOrders />} />
+          <Route path="shop" element={<SellerShop />} />
+          <Route path="payments" element={<SellerPayments />} />
+          <Route path="messages" element={<SellerMessages />} />
+          <Route path="change-password" element={<SellerChangePassword />} />
+          <Route path="delivery-jobs" element={<SellerDeliveryJobs />} />
+          <Route path="delivery-tracking" element={<SellerDeliveryTracking />} />
         </Route>
 
         <Route

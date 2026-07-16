@@ -1,6 +1,4 @@
-const Order = require("../../models/Order");
-const DeliveryJob = require("../../models/DeliveryJob");
-const User = require("../../models/User");
+const prisma = require("../../lib/prisma");
 const {
   releaseEscrowForSubOrder,
   postOrderSystemCard,
@@ -20,10 +18,12 @@ function badReason(reason) {
 }
 
 async function loadOrderSub(orderId, subOrderId) {
-  const order = await Order.findById(orderId);
+  const order = await prisma.order.findUnique({ where: { id: Number(orderId) } });
   if (!order) return { error: { status: 404, message: "Order not found." } };
-  const subOrder = order.subOrders.id(subOrderId);
-  if (!subOrder) return { error: { status: 404, message: "Sub-order not found." } };
+  const subOrder = await prisma.subOrder.findUnique({ where: { id: Number(subOrderId) } });
+  if (!subOrder || subOrder.orderId !== order.id) {
+    return { error: { status: 404, message: "Sub-order not found." } };
+  }
   return { order, subOrder };
 }
 
@@ -65,13 +65,15 @@ const forceReleaseEscrow = async (req, res) => {
       });
     }
 
-    order.adminOverride = {
-      by: req.user.id,
-      action: "force-release",
-      reason: reason.trim(),
-      at: new Date(),
-    };
-    await order.save();
+    await prisma.order.update({
+      where: { id: order.id },
+      data: {
+        adminOverrideById: req.user.id,
+        adminOverrideAction: "force-release",
+        adminOverrideReason: reason.trim(),
+        adminOverrideAt: new Date(),
+      },
+    });
 
     try {
       await postOrderSystemCard({
@@ -129,56 +131,88 @@ const refundBuyer = async (req, res) => {
     }
 
     const now = new Date();
-    subOrder.status = "cancelled";
-    subOrder.disputeStatus = "resolved";
-    if (!subOrder.trackingInfo) subOrder.trackingInfo = {};
-    if (!Array.isArray(subOrder.trackingInfo.statusHistory)) {
-      subOrder.trackingInfo.statusHistory = [];
-    }
-    subOrder.trackingInfo.statusHistory.push({
-      status: "cancelled",
-      timestamp: now,
-      note: `Refund issued by admin: ${reason.trim()}`,
+
+    // Update sub-order status
+    await prisma.subOrder.update({
+      where: { id: subOrder.id },
+      data: {
+        status: "cancelled",
+        disputeStatus: "resolved",
+      },
     });
 
-    order.escrowStatus = "refunded";
-    order.disputeStatus = "resolved";
-    order.adminOverride = {
-      by: req.user.id,
-      action: "refund",
-      reason: reason.trim(),
-      at: now,
-    };
+    // Create tracking status entry for the sub-order
+    let tracking = await prisma.subOrderTracking.findUnique({
+      where: { subOrderId: subOrder.id },
+    });
+    if (!tracking) {
+      tracking = await prisma.subOrderTracking.create({
+        data: { subOrderId: subOrder.id },
+      });
+    }
+    await prisma.trackingStatusEntry.create({
+      data: {
+        subOrderTrackingId: tracking.id,
+        status: "cancelled",
+        note: `Refund issued by admin: ${reason.trim()}`,
+      },
+    });
+
+    // Update order
+    await prisma.order.update({
+      where: { id: order.id },
+      data: {
+        escrowStatus: "refunded",
+        disputeStatus: "resolved",
+        adminOverrideById: req.user.id,
+        adminOverrideAction: "refund",
+        adminOverrideReason: reason.trim(),
+        adminOverrideAt: now,
+      },
+    });
 
     // Agent score impact (failed delivery).
-    if (subOrder.deliveryAgent) {
-      const job = await DeliveryJob.findOne({
-        orderRef: order._id,
-        subOrderRef: subOrder._id,
+    if (subOrder.deliveryAgentId) {
+      const job = await prisma.deliveryJob.findFirst({
+        where: {
+          orderId: order.id,
+          subOrderId: subOrder.id,
+        },
+        include: { locations: true },
       });
       if (job) {
-        job.status = "failed";
-        job.historyArchived = true;
-        job.closedAt = now;
-        job.trackingLogs.unshift({
-          timestamp: now,
-          status: "failed",
-          note: `Admin refunded buyer: ${reason.trim()}`,
-          location: job.deliveryLocation?.address || "",
-          updatedBy: "system",
-        });
-        await job.save();
+        const deliveryAddress =
+          job.locations?.find((l) => l.locationType === "delivery")?.address || "";
 
-        await User.findByIdAndUpdate(subOrder.deliveryAgent, {
-          $inc: { "deliveryInfo.disputedDeliveries": 1 },
+        await prisma.deliveryJob.update({
+          where: { id: job.id },
+          data: {
+            status: "failed",
+            historyArchived: true,
+            closedAt: now,
+          },
         });
-        await recordAgentOutcome(subOrder.deliveryAgent, job._id, "refunded");
+
+        await prisma.deliveryJobTrackingLog.create({
+          data: {
+            deliveryJobId: job.id,
+            status: "failed",
+            note: `Admin refunded buyer: ${reason.trim()}`,
+            location: deliveryAddress,
+            updatedBy: "system",
+          },
+        });
+
+        await prisma.deliveryProfile.update({
+          where: { userId: subOrder.deliveryAgentId },
+          data: { disputedDeliveries: { increment: 1 } },
+        });
+        await recordAgentOutcome(subOrder.deliveryAgentId, job.id, "refunded");
       }
     }
 
-    await order.save();
-    await logAudit(req.user, "order.refund", "order", order._id, {
-      subOrderId: subOrder._id.toString(),
+    await logAudit(req.user, "order.refund", "order", String(order.id), {
+      subOrderId: String(subOrder.id),
       reason: reason.trim(),
     });
 
@@ -200,13 +234,16 @@ const refundBuyer = async (req, res) => {
     }
 
     try {
-      const buyer = await User.findById(order.userId).select("email userName");
+      const buyer = await prisma.user.findUnique({
+        where: { id: order.userId },
+        select: { email: true, userName: true },
+      });
       if (buyer?.email) {
         await sendEmail(
           buyer.email,
-          `Refund issued for order ${order._id}`,
-          emailTemplates.refundIssued(buyer.userName, order._id.toString(), reason.trim()),
-          buildRefundText(buyer.userName, order._id.toString(), reason.trim())
+          `Refund issued for order ${order.id}`,
+          emailTemplates.refundIssued(buyer.userName, String(order.id), reason.trim()),
+          buildRefundText(buyer.userName, String(order.id), reason.trim())
         );
       }
     } catch (mailErr) {
@@ -243,21 +280,26 @@ const openOrResolveDispute = async (req, res) => {
       });
     }
 
-    const order = await Order.findById(orderId);
+    const order = await prisma.order.findUnique({
+      where: { id: Number(orderId) },
+      include: { subOrders: true },
+    });
     if (!order) return res.status(404).json({ success: false, message: "Order not found." });
 
     const now = new Date();
-    order.disputeStatus = action === "open" ? "open" : "resolved";
-    order.disputeReason = reason.trim();
-    order.adminOverride = {
-      by: req.user.id,
-      action: action === "open" ? "open-dispute" : "resolve-dispute",
-      reason: reason.trim(),
-      at: now,
-    };
-    await order.save();
+    await prisma.order.update({
+      where: { id: order.id },
+      data: {
+        disputeStatus: action === "open" ? "open" : "resolved",
+        disputeReason: reason.trim(),
+        adminOverrideById: req.user.id,
+        adminOverrideAction: action === "open" ? "open-dispute" : "resolve-dispute",
+        adminOverrideReason: reason.trim(),
+        adminOverrideAt: now,
+      },
+    });
 
-    await logAudit(req.user, `dispute.${action}`, "order", order._id, { reason: reason.trim() });
+    await logAudit(req.user, `dispute.${action}`, "order", String(order.id), { reason: reason.trim() });
 
     // Drop a banner card in every sub-order's conversation so all three
     // parties see the freeze/unfreeze inline.
@@ -283,7 +325,7 @@ const openOrResolveDispute = async (req, res) => {
       }
     }
 
-    res.status(200).json({ success: true, data: { disputeStatus: order.disputeStatus } });
+    res.status(200).json({ success: true, data: { disputeStatus: action === "open" ? "open" : "resolved" } });
   } catch (e) {
     console.error("[openOrResolveDispute]", e);
     res.status(500).json({ success: false, message: "Server error." });

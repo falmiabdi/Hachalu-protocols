@@ -1,20 +1,11 @@
-const Shop = require("../../models/Shop");
-const Product = require("../../models/Product");
-const Order = require("../../models/Order");
-const User = require("../../models/User");
-const PlatformConfig = require("../../models/PlatformConfig");
-const DeliveryJob = require("../../models/DeliveryJob");
+const prisma = require("../../lib/prisma");
 const { imageUploadUtil } = require("../../helpers/cloudinary");
 
-function getShopIdMatchValues(shopId) {
-  return [shopId, shopId.toString()];
-}
-
 function getSellerSubOrder(order, shopId) {
-  const shopIdText = shopId.toString();
+  const shopIdNum = Number(shopId);
   return (order.subOrders || []).find((subOrder) => {
     if (!subOrder?.shopId) return false;
-    return subOrder.shopId.toString() === shopIdText;
+    return Number(subOrder.shopId) === shopIdNum;
   });
 }
 
@@ -26,11 +17,20 @@ function getSellerSubOrder(order, shopId) {
 ───────────────────────────────────────────────────────────── */
 const getShopProfile = async (req, res) => {
   try {
-    // req.user is set by authMiddleware — seller's userId from JWT
-    const shop = await Shop.findOne({ sellerId: req.user.id }).populate(
-      "sellerId",
-      "userName email sellerInfo.isVerified sellerInfo.profileImage"
-    );
+    const shop = await prisma.shop.findUnique({
+      where: { sellerId: req.user.id },
+      include: {
+        seller: {
+          select: {
+            userName: true,
+            email: true,
+            sellerProfile: {
+              select: { isVerified: true, profileImage: true },
+            },
+          },
+        },
+      },
+    });
 
     if (!shop) {
       return res.status(404).json({
@@ -60,17 +60,18 @@ const updateShopProfile = async (req, res) => {
       category,
       logo,
       banner,
-      profileImage, // manager/owner photo → stored on User.sellerInfo
+      profileImage,
       phone,
       email,
-      location, // { country, region, city, subCity, kebele, address }
-      socialLinks, // { telegram, whatsapp, facebook }
+      location,
+      socialLinks,
       commercialLicense,
       tinNumber,
     } = req.body;
 
-    // Find the seller's own shop
-    const shop = await Shop.findOne({ sellerId: req.user.id });
+    const shop = await prisma.shop.findUnique({
+      where: { sellerId: req.user.id },
+    });
     if (!shop) {
       return res.status(404).json({
         success: false,
@@ -78,11 +79,9 @@ const updateShopProfile = async (req, res) => {
       });
     }
 
-    // If shopName is changing, check global uniqueness
     if (shopName && shopName !== shop.shopName) {
-      const nameConflict = await Shop.findOne({
-        shopName,
-        _id: { $ne: shop._id },
+      const nameConflict = await prisma.shop.findFirst({
+        where: { shopName, id: { not: shop.id } },
       });
       if (nameConflict) {
         return res.status(409).json({
@@ -92,63 +91,76 @@ const updateShopProfile = async (req, res) => {
       }
     }
 
-    // Apply updates — only overwrite fields that were actually sent
-    if (shopName) shop.shopName = shopName;
-    if (description !== undefined) shop.description = description;
-    if (category) shop.category = category;
-    if (logo) shop.logo = logo;
-    if (banner) shop.banner = banner;
-    if (phone) shop.phone = phone;
-    if (email) shop.email = email;
+    const shopData = {};
+    if (shopName) shopData.shopName = shopName;
+    if (description !== undefined) shopData.description = description;
+    if (logo) shopData.logo = logo;
+    if (banner) shopData.banner = banner;
+    if (phone) shopData.phone = phone;
+    if (commercialLicense !== undefined) shopData.commercialLicense = commercialLicense;
+    if (tinNumber !== undefined) shopData.tinNumber = tinNumber;
     if (location) {
-      shop.location = { ...shop.location.toObject?.() ?? shop.location, ...location };
+      if (location.country !== undefined) shopData.country = location.country;
+      if (location.region !== undefined) shopData.region = location.region;
+      if (location.city !== undefined) shopData.city = location.city;
+      if (location.subCity !== undefined) shopData.subCity = location.subCity;
+      if (location.kebele !== undefined) shopData.kebele = location.kebele;
+      if (location.address !== undefined) shopData.address = location.address;
     }
     if (socialLinks) {
-      shop.socialLinks = { ...shop.socialLinks.toObject?.() ?? shop.socialLinks, ...socialLinks };
+      if (socialLinks.telegram !== undefined) shopData.telegram = socialLinks.telegram;
+      if (socialLinks.whatsapp !== undefined) shopData.whatsapp = socialLinks.whatsapp;
+      if (socialLinks.facebook !== undefined) shopData.facebook = socialLinks.facebook;
     }
-    if (commercialLicense !== undefined) shop.commercialLicense = commercialLicense;
-    if (tinNumber !== undefined) shop.tinNumber = tinNumber;
 
-    // Auto-activate shop status once essential profile info is completely populated
-    // Logo and banner are now optional for activation
+    const merged = { ...shop, ...shopData };
     if (
-      shop.shopName &&
-      shop.phone &&
-      shop.description &&
-      shop.location &&
-      shop.location.region &&
-      shop.location.city &&
-      shop.location.address
+      merged.shopName &&
+      merged.phone &&
+      merged.description &&
+      merged.region &&
+      merged.city &&
+      merged.address
     ) {
-      shop.status = "active";
-
-      // Auto-set verificationStatus to "submitted" if still "pending"
+      shopData.status = "active";
       if (shop.verificationStatus === "pending") {
-        shop.verificationStatus = "submitted";
-        shop.profileSubmittedDate = new Date();
+        shopData.verificationStatus = "submitted";
+        shopData.profileSubmittedDate = new Date();
       }
     }
 
-    await shop.save();
+    const updatedShop = await prisma.shop.update({
+      where: { id: shop.id },
+      data: shopData,
+    });
 
-    // Manager profile photo lives on the User's sellerInfo
     if (profileImage !== undefined) {
-      await User.findByIdAndUpdate(req.user.id, {
-        $set: { "sellerInfo.profileImage": profileImage },
+      const existingProfile = await prisma.sellerProfile.findUnique({
+        where: { userId: req.user.id },
       });
+      if (existingProfile) {
+        await prisma.sellerProfile.update({
+          where: { userId: req.user.id },
+          data: { profileImage },
+        });
+      } else {
+        await prisma.sellerProfile.create({
+          data: { userId: req.user.id, profileImage },
+        });
+      }
     }
 
     const responseMessage =
-      shop.verificationStatus === "submitted"
+      updatedShop.verificationStatus === "submitted"
         ? "Profile submitted for admin review."
-        : shop.verificationStatus === "verified"
+        : updatedShop.verificationStatus === "verified"
           ? "Shop profile updated. Your verified status is preserved."
           : "Shop profile updated.";
 
     res.status(200).json({
       success: true,
       message: responseMessage,
-      data: shop,
+      data: updatedShop,
     });
   } catch (e) {
     console.error("[updateShopProfile]", e);
@@ -189,127 +201,121 @@ const uploadShopImage = async (req, res) => {
      - totalProducts, totalOrders, totalRevenue
      - recentOrders (last 5)
      - orderStatusBreakdown (pending / processing / delivered etc.)
-   
+
    Only counts sub-orders that belong to this seller's shop.
 ───────────────────────────────────────────────────────────── */
 const getSellerDashboard = async (req, res) => {
   try {
-    // Find the seller's shop
-    const shop = await Shop.findOne({ sellerId: req.user.id });
+    const shop = await prisma.shop.findUnique({
+      where: { sellerId: req.user.id },
+      include: {
+        seller: {
+          include: { sellerProfile: true },
+        },
+      },
+    });
     if (!shop) {
       return res.status(404).json({ success: false, message: "Shop not found." });
     }
 
-    const shopId = shop._id;
-    const shopIdMatchValues = getShopIdMatchValues(shopId);
+    const shopId = shop.id;
 
     /* ── Product count ────────────────────────────────────────── */
-    const totalProducts = await Product.countDocuments({ seller: shopId });
+    const totalProducts = await prisma.product.count({
+      where: { shopId },
+    });
 
-    /* ── Aggregate order metrics across all ParentOrders that
+    /* ── Aggregate order metrics across all Orders that
           contain at least one SubOrder for this shop ─────────── */
-    const orderAggregation = await Order.aggregate([
-      // Only ParentOrders that have a subOrder for this shop
-      { $unwind: "$subOrders" },
-      { $match: { "subOrders.shopId": { $in: shopIdMatchValues } } },
-      {
-        $group: {
-          _id: null,
-          totalOrders: { $sum: 1 },
-          totalRevenue: { $sum: "$subOrders.subTotal" },
-          // Build a status frequency map
-          statusList: { $push: "$subOrders.status" },
-        },
+    const allOrders = await prisma.order.findMany({
+      where: {
+        subOrders: { some: { shopId } },
       },
-    ]);
+      include: { subOrders: true },
+    });
 
-    const metrics = orderAggregation[0] || {
-      totalOrders: 0,
-      totalRevenue: 0,
-      statusList: [],
-    };
+    let totalOrders = 0;
+    let totalRevenue = 0;
+    const statusList = [];
+    let pendingGross = 0;
 
-    // Build status breakdown from the collected list
-    const orderStatusBreakdown = metrics.statusList.reduce((acc, status) => {
+    for (const order of allOrders) {
+      const matchingSubs = order.subOrders.filter((s) => s.shopId === shopId);
+      if (matchingSubs.length === 0) continue;
+      totalOrders += matchingSubs.length;
+      for (const sub of matchingSubs) {
+        totalRevenue += sub.subTotal || 0;
+        statusList.push(sub.status);
+        if (sub.status === "delivered" || sub.status === "completed") {
+          pendingGross += sub.subTotal || 0;
+        }
+      }
+    }
+
+    const orderStatusBreakdown = statusList.reduce((acc, status) => {
       acc[status] = (acc[status] || 0) + 1;
       return acc;
     }, {});
 
     /* ── Recent 5 orders for this seller's shop ──────────────── */
-    const recentOrders = await Order.find(
-      { "subOrders.shopId": { $in: shopIdMatchValues } },
-      { subOrders: 1, userId: 1, totalAmount: 1, orderDate: 1, orderStatus: 1 }
-    )
-      .sort({ orderDate: -1 })
-      .limit(5)
-      .lean();
+    const recentOrders = await prisma.order.findMany({
+      where: {
+        subOrders: { some: { shopId } },
+      },
+      include: {
+        subOrders: true,
+      },
+      orderBy: { orderDate: "desc" },
+      take: 5,
+    });
 
-    // Strip down to only this seller's sub-order slice per parent
     const recentOrdersMapped = recentOrders.map((order) => ({
-      orderId: order._id,
+      orderId: order.id,
       orderDate: order.orderDate,
       buyerUserId: order.userId,
       mySubOrder: getSellerSubOrder(order, shopId),
     }));
 
-    /* ── Commission / payout snapshot ────────────────────────────
-       Platform takes platformFee% of each sale. The pending payout
-       is the net (after-commission) revenue from delivered/completed
-       sub-orders whose escrow is awaiting release. Display-only — no
-       money is actually moved here. */
-    const config = await PlatformConfig.getConfig();
-    const platformFeePercent = config.commissionSettings?.platformFee ?? 5;
+    /* ── Commission / payout snapshot ──────────────────────────── */
+    const config = await prisma.platformConfig.findFirst();
+    const platformFeePercent = config?.platformFee ?? 5;
 
-    const releasableAgg = await Order.aggregate([
-      { $unwind: "$subOrders" },
-      {
-        $match: {
-          "subOrders.shopId": { $in: shopIdMatchValues },
-          "subOrders.status": { $in: ["delivered", "completed"] },
-        },
-      },
-      { $group: { _id: null, gross: { $sum: "$subOrders.subTotal" } } },
-    ]);
-
-    const grossRevenue = metrics.totalRevenue || 0;
+    const grossRevenue = totalRevenue || 0;
     const platformCommission = Math.round((grossRevenue * platformFeePercent) / 100);
     const netRevenue = grossRevenue - platformCommission;
-    const pendingGross = releasableAgg[0]?.gross || 0;
     const estimatedPendingPayout =
       pendingGross - Math.round((pendingGross * platformFeePercent) / 100);
 
     /* ── Sales analytics: top products by units sold + revenue ─── */
-    const topProductsAgg = await Order.aggregate([
-      { $unwind: "$subOrders" },
-      { $match: { "subOrders.shopId": { $in: shopIdMatchValues } } },
-      { $unwind: "$subOrders.items" },
-      {
-        $group: {
-          _id: "$subOrders.items.productId",
-          title: { $first: "$subOrders.items.title" },
-          image: { $first: "$subOrders.items.image" },
-          unitsSold: { $sum: "$subOrders.items.quantity" },
-          revenue: {
-            $sum: { $multiply: ["$subOrders.items.price", "$subOrders.items.quantity"] },
-          },
-        },
-      },
-      { $sort: { unitsSold: -1 } },
-      { $limit: 5 },
-    ]);
+    const subOrdersWithItems = await prisma.subOrder.findMany({
+      where: { shopId },
+      include: { items: true },
+    });
 
-    const topProducts = topProductsAgg.map((p) => ({
-      productId: p._id,
-      title: p.title,
-      image: p.image,
-      unitsSold: p.unitsSold,
-      revenue: p.revenue,
-    }));
+    const productAgg = {};
+    for (const sub of subOrdersWithItems) {
+      for (const item of sub.items) {
+        const pid = item.productId;
+        if (!productAgg[pid]) {
+          productAgg[pid] = {
+            productId: pid,
+            title: item.title,
+            image: item.image,
+            unitsSold: 0,
+            revenue: 0,
+          };
+        }
+        productAgg[pid].unitsSold += item.quantity || 0;
+        productAgg[pid].revenue += (item.price || 0) * (item.quantity || 0);
+      }
+    }
+    const topProducts = Object.values(productAgg)
+      .sort((a, b) => b.unitsSold - a.unitsSold)
+      .slice(0, 5);
 
-    /* ── Manager (owner) profile photo from User.sellerInfo ────── */
-    const owner = await User.findById(req.user.id).select(
-      "userName sellerInfo.profileImage sellerInfo.isVerified"
-    );
+    /* ── Manager (owner) profile photo from SellerProfile ────── */
+    const sellerProfile = shop.seller?.sellerProfile;
+    const ownerUserName = shop.seller?.userName;
 
     res.status(200).json({
       success: true,
@@ -317,13 +323,13 @@ const getSellerDashboard = async (req, res) => {
         shopId,
         shopName: shop.shopName,
         verificationStatus: shop.verificationStatus,
-        rating: shop.rating,
-        managerName: owner?.userName,
-        managerPhoto: owner?.sellerInfo?.profileImage || "",
-        isVerified: owner?.sellerInfo?.isVerified || shop.verificationStatus === "verified",
+        rating: sellerProfile?.rating || 0,
+        managerName: ownerUserName,
+        managerPhoto: sellerProfile?.profileImage || "",
+        isVerified: sellerProfile?.isVerified || shop.verificationStatus === "verified",
         totalProducts,
-        totalOrders: metrics.totalOrders,
-        totalRevenue: metrics.totalRevenue,
+        totalOrders,
+        totalRevenue,
         orderStatusBreakdown,
         recentOrders: recentOrdersMapped,
         topProducts,
@@ -349,7 +355,9 @@ const getSellerDashboard = async (req, res) => {
 ───────────────────────────────────────────────────────────── */
 const getSellerOrders = async (req, res) => {
   try {
-    const shop = await Shop.findOne({ sellerId: req.user.id });
+    const shop = await prisma.shop.findUnique({
+      where: { sellerId: req.user.id },
+    });
     if (!shop) {
       return res.status(404).json({ success: false, message: "Shop not found." });
     }
@@ -357,41 +365,47 @@ const getSellerOrders = async (req, res) => {
     const { status, page = 1, limit = 20 } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    // Build match conditions
-    const shopIdMatchValues = getShopIdMatchValues(shop._id);
-    const matchStage = { "subOrders.shopId": { $in: shopIdMatchValues } };
-    if (status) matchStage["subOrders.status"] = status;
+    const whereCondition = {
+      subOrders: { some: { shopId: shop.id } },
+    };
+    if (status) {
+      whereCondition.subOrders = {
+        some: { shopId: shop.id, status },
+      };
+    }
 
-    const orders = await Order.find(matchStage)
-      .sort({ orderDate: -1 })
-      .skip(skip)
-      .limit(parseInt(limit))
-      .lean();
+    const orders = await prisma.order.findMany({
+      where: whereCondition,
+      include: { subOrders: true },
+      orderBy: { orderDate: "desc" },
+      skip,
+      take: parseInt(limit),
+    });
 
-    /* Pull each buyer's contact card so the seller sees who paid
-       without having to follow a separate lookup. Batched: one
-       distinct user query per page rather than per-order. */
-    const buyerIds = [...new Set(orders.map((o) => String(o.userId)).filter(Boolean))];
-    const buyers = await User.find({ _id: { $in: buyerIds } })
-      .select("userName email profilePhoto")
-      .lean();
-    const buyerById = Object.fromEntries(buyers.map((b) => [String(b._id), b]));
+    const buyerIds = [...new Set(orders.map((o) => o.userId).filter(Boolean))];
+    const buyers = await prisma.user.findMany({
+      where: { id: { in: buyerIds } },
+      select: { id: true, userName: true, email: true, profilePhoto: true },
+    });
+    const buyerById = Object.fromEntries(buyers.map((b) => [b.id, b]));
 
-    // For each parent order, expose only this seller's sub-order slice
     const result = orders.map((order) => {
-      const buyer = buyerById[String(order.userId)] || null;
+      const buyer = buyerById[order.userId] || null;
+      const mySubOrder = getSellerSubOrder(order, shop.id);
       return {
-        orderId: order._id,
+        orderId: order.id,
         buyerUserId: order.userId,
         buyer: buyer
           ? {
-              _id: buyer._id,
+              id: buyer.id,
               userName: buyer.userName,
               email: buyer.email,
               profilePhoto: buyer.profilePhoto || "",
             }
           : null,
-        addressInfo: order.addressInfo,
+        address: order.address?.address || null,
+        city: order.address?.city || null,
+        phone: order.address?.phone || null,
         paymentMethod: order.paymentMethod,
         paymentStatus: order.paymentStatus,
         paymentId: order.paymentId,
@@ -399,11 +413,23 @@ const getSellerOrders = async (req, res) => {
         totalAmount: order.totalAmount,
         platformFeePercent: order.platformFeePercent,
         orderDate: order.orderDate,
-        mySubOrder: getSellerSubOrder(order, shop._id),
+        mySubOrder: mySubOrder
+          ? {
+              id: mySubOrder.id,
+              shopId: mySubOrder.shopId,
+              shopName: mySubOrder.shopName,
+              subTotal: mySubOrder.subTotal,
+              deliveryFee: mySubOrder.deliveryFee,
+              commission: mySubOrder.commission,
+              netPayout: mySubOrder.netPayout,
+              status: mySubOrder.status,
+              items: mySubOrder.items || [],
+            }
+          : null,
       };
     });
 
-    const total = await Order.countDocuments(matchStage);
+    const total = await prisma.order.count({ where: whereCondition });
 
     res.status(200).json({
       success: true,
@@ -428,7 +454,6 @@ const updateSubOrderStatus = async (req, res) => {
     const { orderId, subOrderId } = req.params;
     const { status } = req.body;
 
-    // Seller-allowed statuses only
     const sellerAllowedStatuses = ["processing", "shipped", "cancelled"];
     if (!sellerAllowedStatuses.includes(status)) {
       return res.status(400).json({
@@ -437,89 +462,100 @@ const updateSubOrderStatus = async (req, res) => {
       });
     }
 
-    const shop = await Shop.findOne({ sellerId: req.user.id });
+    const shop = await prisma.shop.findUnique({
+      where: { sellerId: req.user.id },
+    });
     if (!shop) {
       return res.status(404).json({ success: false, message: "Shop not found." });
     }
 
-    // Find the parent order and verify the sub-order belongs to this seller
-    const order = await Order.findById(orderId);
+    const order = await prisma.order.findUnique({
+      where: { id: Number(orderId) },
+      include: { subOrders: { include: { items: true } } },
+    });
     if (!order) {
       return res.status(404).json({ success: false, message: "Order not found." });
     }
 
-    const subOrder = order.subOrders.id(subOrderId);
-    if (!subOrder || subOrder.shopId.toString() !== shop._id.toString()) {
+    const subOrder = order.subOrders.find((s) => s.id === Number(subOrderId));
+    if (!subOrder || subOrder.shopId !== shop.id) {
       return res.status(403).json({
         success: false,
         message: "This sub-order does not belong to your shop.",
       });
     }
 
-    subOrder.status = status;
-    order.orderUpdateDate = new Date();
+    await prisma.subOrder.update({
+      where: { id: subOrder.id },
+      data: { status },
+    });
 
-    // Add a tracking history entry
-    if (subOrder.trackingInfo?.statusHistory) {
-      subOrder.trackingInfo.statusHistory.push({
-        status,
-        timestamp: new Date(),
-        note: `Status updated by seller to '${status}'.`,
-      });
-    }
+    await prisma.order.update({
+      where: { id: order.id },
+      data: { orderUpdateDate: new Date() },
+    });
 
     if (status === "shipped") {
       try {
-        const DeliveryJob = require("../../models/DeliveryJob");
+        const items = subOrder.items || [];
         const distanceKm = Math.floor(Math.random() * 80) + 10;
-        const requiredVehicleType = subOrder.items.length > 5 ? "car" : "motorcycle";
+        const requiredVehicleType = items.length > 5 ? "car" : "motorcycle";
 
-        const deliveryJob = new DeliveryJob({
-          postedBy: shop.sellerId,
-          posterType: "seller",
-          jobType: "order_delivery",
-          orderRef: order._id,
-          subOrderRef: subOrder._id,
-          pickupLocation: {
-            address: shop.location?.address || "Shop Origin",
-            city: shop.location?.city || "Addis Ababa",
-          },
-          deliveryLocation: {
-            address: order.addressInfo?.address || "Customer Destination",
-            city: order.addressInfo?.city || "Addis Ababa",
-          },
-          distanceKm,
-          payout: subOrder.deliveryFee || 500,
-          payoutMethod: order.paymentMethod === "cod" ? "cod" : "telebirr",
-          requiredVehicleType,
-          status: "posted",
-          itemTitle: `Order #${order._id.toString().substring(0, 8).toUpperCase()} sub-order shipment`,
-          itemType: "general",
-          itemDescription: `Delivery of ${subOrder.items.length} product(s) from shop: ${shop.shopName}.`,
-          contractTerms: {
-            liability: "50% liability on damage",
-            agentLiabilityPercent: 50,
-            unreachablePlan: "Return to shop or local StarGebeya delivery center.",
-          },
-          trackingLogs: [
-            {
-              timestamp: new Date(),
-              status: "posted",
-              note: `Sub-order marked shipped. Auto-posted logistics job to delivery marketplace.`,
-              location: shop.location?.address || "Shop Origin",
-              updatedBy: "system",
+        const deliveryJob = await prisma.deliveryJob.create({
+          data: {
+            postedById: shop.sellerId,
+            posterType: "seller",
+            jobType: "order_delivery",
+            orderId: order.id,
+            subOrderId: subOrder.id,
+            itemTitle: `Order #${String(order.id).padStart(8, "0").toUpperCase()} sub-order shipment`,
+            itemType: "general",
+            itemDescription: `Delivery of ${items.length} product(s) from shop: ${shop.shopName}.`,
+            distanceKm,
+            estimatedDays: 1,
+            requiredVehicleType,
+            payout: subOrder.deliveryFee || 500,
+            payoutMethod: order.paymentMethod === "cod" ? "cod" : "telebirr",
+            status: "posted",
+            locations: {
+              create: [
+                {
+                  locationType: "pickup",
+                  address: shop.address || "Shop Origin",
+                  city: shop.city || "Addis Ababa",
+                },
+                {
+                  locationType: "delivery",
+                  address: order.address?.address || "Customer Destination",
+                  city: order.address?.city || "Addis Ababa",
+                },
+              ],
             },
-          ],
+            contractTerms: {
+              create: {
+                liability: "50% liability on damage",
+                agentLiabilityPercent: 50,
+                unreachablePlan: "Return to shop or local Hachaaluu Protocols delivery center.",
+              },
+            },
+            trackingLogs: {
+              create: [
+                {
+                  status: "posted",
+                  note: "Sub-order marked shipped. Auto-posted logistics job to delivery marketplace.",
+                  location: shop.address || "Shop Origin",
+                  updatedBy: "system",
+                },
+              ],
+            },
+          },
         });
-
-        await deliveryJob.save();
-        console.log(`[Auto-Job] DeliveryJob created for order: ${order._id}`);
+        console.log(`[Auto-Job] DeliveryJob created for order: ${order.id}`);
       } catch (autoErr) {
         console.error("Auto-job creation failed:", autoErr.message);
       }
     }
 
-    await order.save();
     res.status(200).json({
       success: true,
       message: `Sub-order status updated to '${status}'.`,
@@ -541,8 +577,7 @@ const updateSellerProfileImage = async (req, res) => {
   try {
     const { profileImage, logo } = req.body;
 
-    // Find and update the seller's user profile
-    const user = await User.findById(req.user.id);
+    const user = await prisma.user.findUnique({ where: { id: req.user.id } });
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -557,22 +592,35 @@ const updateSellerProfileImage = async (req, res) => {
       });
     }
 
-    // Update sellerInfo fields
-    if (profileImage !== undefined) {
-      user.sellerInfo.profileImage = profileImage;
-    }
-    if (logo !== undefined) {
-      user.sellerInfo.logo = logo;
+    const existingProfile = await prisma.sellerProfile.findUnique({
+      where: { userId: req.user.id },
+    });
+
+    const profileData = {};
+    if (profileImage !== undefined) profileData.profileImage = profileImage;
+    if (logo !== undefined) profileData.logo = logo;
+
+    if (existingProfile) {
+      await prisma.sellerProfile.update({
+        where: { userId: req.user.id },
+        data: profileData,
+      });
+    } else {
+      await prisma.sellerProfile.create({
+        data: { userId: req.user.id, ...profileData },
+      });
     }
 
-    await user.save();
+    const updatedProfile = await prisma.sellerProfile.findUnique({
+      where: { userId: req.user.id },
+    });
 
     res.status(200).json({
       success: true,
       message: "Seller profile images updated successfully.",
       data: {
-        profileImage: user.sellerInfo.profileImage,
-        logo: user.sellerInfo.logo,
+        profileImage: updatedProfile?.profileImage || "",
+        logo: updatedProfile?.logo || "",
       },
     });
   } catch (e) {
@@ -584,13 +632,19 @@ const updateSellerProfileImage = async (req, res) => {
 /* ─────────────────────────────────────────────────────────────
    GET SELLER PROFILE DETAILS
    Fetches the seller's profile information from the User model,
-   including profileImage and logo stored in sellerInfo.
+   including profileImage and logo stored in SellerProfile.
 ───────────────────────────────────────────────────────────── */
 const getSellerProfileDetails = async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).select(
-      "userName email role sellerInfo"
-    );
+    const user = await prisma.user.findUnique({
+      where: { id: req.user.id },
+      select: {
+        userName: true,
+        email: true,
+        role: true,
+        sellerProfile: true,
+      },
+    });
 
     if (!user) {
       return res.status(404).json({
@@ -611,7 +665,7 @@ const getSellerProfileDetails = async (req, res) => {
       data: {
         userName: user.userName,
         email: user.email,
-        sellerInfo: user.sellerInfo,
+        sellerInfo: user.sellerProfile,
       },
     });
   } catch (e) {
@@ -625,29 +679,16 @@ const getSellerProfileDetails = async (req, res) => {
    Backs the order-picker that opens when a seller clicks "Post
    Dispatch". Returns sub-orders that are STILL waiting for a
    courier — anything not yet handed to one and not already done.
-
-   We intentionally do NOT filter on paymentStatus here: COD orders
-   never reach "paid" until the courier collects cash, so requiring
-   paid would hide every COD order from the picker. The "no active
-   DeliveryJob" check still prevents double-posting.
-
-   Each row is shaped so the client can autofill the Post Job form
-   without an extra lookup: items[] with images + price + qty, buyer
-   addressInfo, shop pickup hints, and an estimated payout.
 ───────────────────────────────────────────────────────────── */
 const getDispatchableOrders = async (req, res) => {
   try {
-    const shop = await Shop.findOne({ sellerId: req.user.id });
+    const shop = await prisma.shop.findUnique({
+      where: { sellerId: req.user.id },
+    });
     if (!shop) {
       return res.status(404).json({ success: false, message: "Shop not found." });
     }
 
-    const shopIdMatchValues = getShopIdMatchValues(shop._id);
-    // Statuses that still need a courier. Once a parcel is delivered /
-    // completed / cancelled there's nothing left to dispatch. We allow
-    // pending → in_transit so the seller can post early (e.g. find a
-    // courier before they finish processing) or late (e.g. they
-    // hand-couriered it and are formalising the record).
     const dispatchableStatuses = [
       "pending",
       "processing",
@@ -655,46 +696,55 @@ const getDispatchableOrders = async (req, res) => {
       "in_transit",
     ];
 
-    const orders = await Order.find({
-      "subOrders.shopId": { $in: shopIdMatchValues },
-      "subOrders.status": { $in: dispatchableStatuses },
-    })
-      .sort({ orderDate: -1 })
-      .lean();
+    const orders = await prisma.order.findMany({
+      where: {
+        subOrders: {
+          some: {
+            shopId: shop.id,
+            status: { in: dispatchableStatuses },
+          },
+        },
+      },
+      include: {
+        subOrders: {
+          include: { items: true },
+        },
+      },
+      orderBy: { orderDate: "desc" },
+    });
 
-    // Pull every DeliveryJob already covering one of this seller's
-    // sub-orders, so we can hide orders that have an active job. One
-    // query for the whole page rather than per-order.
     const subOrderIds = [];
     for (const order of orders) {
-      const sub = getSellerSubOrder(order, shop._id);
-      if (sub?._id) subOrderIds.push(sub._id);
+      const sub = getSellerSubOrder(order, shop.id);
+      if (sub?.id) subOrderIds.push(sub.id);
     }
     const existingJobs = subOrderIds.length
-      ? await DeliveryJob.find({
-          subOrderRef: { $in: subOrderIds },
-          status: { $nin: ["cancelled"] },
-        }).select("subOrderRef")
+      ? await prisma.deliveryJob.findMany({
+          where: {
+            subOrderId: { in: subOrderIds },
+            status: { not: "cancelled" },
+          },
+          select: { subOrderId: true },
+        })
       : [];
     const blockedSubOrders = new Set(
-      existingJobs.map((j) => j.subOrderRef.toString())
+      existingJobs.map((j) => j.subOrderId)
     );
 
-    // Batched buyer lookup so the picker card shows who's expecting the parcel.
-    const buyerIds = [...new Set(orders.map((o) => String(o.userId)).filter(Boolean))];
-    const buyers = await User.find({ _id: { $in: buyerIds } })
-      .select("userName email profilePhoto")
-      .lean();
-    const buyerById = Object.fromEntries(buyers.map((b) => [String(b._id), b]));
+    const buyerIds = [...new Set(orders.map((o) => o.userId).filter(Boolean))];
+    const buyers = await prisma.user.findMany({
+      where: { id: { in: buyerIds } },
+      select: { id: true, userName: true, email: true, profilePhoto: true },
+    });
+    const buyerById = Object.fromEntries(buyers.map((b) => [b.id, b]));
 
-    // Pickup hints for the dispatch form: the shop's own address.
     const pickup = {
-      city: shop.location?.city || "",
-      region: shop.location?.region || "",
+      city: shop.city || "",
+      region: shop.region || "",
       address: [
-        shop.location?.address,
-        shop.location?.city,
-        shop.location?.region,
+        shop.address,
+        shop.city,
+        shop.region,
       ]
         .filter(Boolean)
         .join(", "),
@@ -704,23 +754,19 @@ const getDispatchableOrders = async (req, res) => {
     let skippedHasJob = 0;
     let skippedHasAgent = 0;
     for (const order of orders) {
-      const sub = getSellerSubOrder(order, shop._id);
-      if (!sub || !sub._id) continue;
+      const sub = getSellerSubOrder(order, shop.id);
+      if (!sub || !sub.id) continue;
       if (!dispatchableStatuses.includes(sub.status)) continue;
-      if (blockedSubOrders.has(sub._id.toString())) {
+      if (blockedSubOrders.has(sub.id)) {
         skippedHasJob += 1;
         continue;
       }
-      // Skip if an agent is ALREADY assigned via some other flow.
-      if (sub.deliveryAgent) {
+      if (sub.deliveryAgentId) {
         skippedHasAgent += 1;
         continue;
       }
 
-      const buyer = buyerById[String(order.userId)] || null;
-      // Light item snapshot — only the bits the form needs to render
-      // thumbnails and compute defaults (title, qty, price). Avoids
-      // shipping the full product document over the wire.
+      const buyer = buyerById[order.userId] || null;
       const items = (sub.items || []).map((it) => ({
         productId: it.productId,
         title: it.title,
@@ -732,8 +778,8 @@ const getDispatchableOrders = async (req, res) => {
       const grossValue = items.reduce((sum, it) => sum + it.price * it.quantity, 0);
 
       result.push({
-        orderId: order._id,
-        subOrderId: sub._id,
+        orderId: order.id,
+        subOrderId: sub.id,
         orderDate: order.orderDate,
         status: sub.status,
         paymentStatus: order.paymentStatus,
@@ -744,21 +790,22 @@ const getDispatchableOrders = async (req, res) => {
         grossValue,
         buyer: buyer
           ? {
-              _id: buyer._id,
+              id: buyer.id,
               userName: buyer.userName,
               email: buyer.email,
               profilePhoto: buyer.profilePhoto || "",
             }
           : null,
-        addressInfo: order.addressInfo || {},
+        addressInfo: {
+          address: order.address?.address || "",
+          city: order.address?.city || "",
+          phone: order.address?.phone || "",
+          notes: order.address?.notes || "",
+        },
         pickup,
       });
     }
 
-    // Help debugging the "no orders show" case: when the picker is
-    // empty, log WHY so the seller can see in server logs whether the
-    // orders were filtered out because of an existing job, an agent,
-    // or simply because there are no matching orders at all.
     console.log(
       `[getDispatchableOrders] sellerId=${req.user.id} matched=${orders.length} ` +
         `returned=${result.length} skippedHasJob=${skippedHasJob} skippedHasAgent=${skippedHasAgent}`
@@ -767,9 +814,6 @@ const getDispatchableOrders = async (req, res) => {
     return res.status(200).json({
       success: true,
       data: result,
-      // Surface the filter reasons so the UI can show "you have N
-      // orders, but they're already on a dispatch" rather than the
-      // generic empty state when applicable.
       meta: {
         matchedOrderCount: orders.length,
         skippedHasJob,

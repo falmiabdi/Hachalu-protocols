@@ -1,22 +1,33 @@
 const bcrypt = require("bcryptjs");
-const User = require("../../models/User");
+const prisma = require("../../lib/prisma");
 const { logAudit } = require("../../helpers/audit");
 
 /* ── List users (optional role filter + search) ──────────────── */
 const getAllUsers = async (req, res) => {
   try {
     const { role, search } = req.query;
-    const query = {};
-    if (role) query.role = role;
+    const where = {};
+    if (role) where.role = role;
     if (search) {
-      const rx = new RegExp(search, "i");
-      query.$or = [{ userName: rx }, { email: rx }];
+      where.OR = [
+        { userName: { contains: search, mode: "insensitive" } },
+        { email: { contains: search, mode: "insensitive" } },
+      ];
     }
 
-    const users = await User.find(query)
-      .select("userName email role isBanned createdAt requiresPasswordChange")
-      .sort({ createdAt: -1 })
-      .limit(200);
+    const users = await prisma.user.findMany({
+      where,
+      select: {
+        userName: true,
+        email: true,
+        role: true,
+        isBanned: true,
+        createdAt: true,
+        requiresPasswordChange: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    });
 
     res.status(200).json({ success: true, data: users });
   } catch (e) {
@@ -40,11 +51,21 @@ const updateUserRole = async (req, res) => {
       return res.status(403).json({ success: false, message: "Only a superadmin can assign admin roles." });
     }
 
-    const user = await User.findByIdAndUpdate(userId, { role }, { new: true })
-      .select("userName email role isBanned");
-    if (!user) return res.status(404).json({ success: false, message: "User not found." });
+    let user;
+    try {
+      user = await prisma.user.update({
+        where: { id: Number(userId) },
+        data: { role },
+        select: { id: true, userName: true, email: true, role: true, isBanned: true },
+      });
+    } catch (err) {
+      if (err.code === "P2025") {
+        return res.status(404).json({ success: false, message: "User not found." });
+      }
+      throw err;
+    }
 
-    logAudit(req.user, "user.role", "user", userId, { role });
+    logAudit(req.user, "user.role", "user", String(userId), { role });
     res.status(200).json({ success: true, message: `Role updated to ${role}.`, data: user });
   } catch (e) {
     console.error("[updateUserRole]", e);
@@ -58,20 +79,27 @@ const setBanStatus = async (req, res) => {
     const { userId } = req.params;
     const { isBanned } = req.body;
 
-    const target = await User.findById(userId);
+    let target;
+    try {
+      target = await prisma.user.findUnique({ where: { id: Number(userId) } });
+    } catch (_) {
+      return res.status(404).json({ success: false, message: "User not found." });
+    }
     if (!target) return res.status(404).json({ success: false, message: "User not found." });
     if (target.role === "superadmin") {
       return res.status(403).json({ success: false, message: "A superadmin cannot be banned." });
     }
 
-    target.isBanned = !!isBanned;
-    await target.save();
+    const updated = await prisma.user.update({
+      where: { id: Number(userId) },
+      data: { isBanned: !!isBanned },
+    });
 
-    logAudit(req.user, "user.ban", "user", userId, { isBanned: target.isBanned });
+    logAudit(req.user, "user.ban", "user", String(userId), { isBanned: updated.isBanned });
     res.status(200).json({
       success: true,
-      message: target.isBanned ? "User suspended." : "User reinstated.",
-      data: { _id: target._id, isBanned: target.isBanned },
+      message: updated.isBanned ? "User suspended." : "User reinstated.",
+      data: { id: updated.id, isBanned: updated.isBanned },
     });
   } catch (e) {
     console.error("[setBanStatus]", e);
@@ -83,17 +111,22 @@ const setBanStatus = async (req, res) => {
 const deleteUser = async (req, res) => {
   try {
     const { userId } = req.params;
-    if (userId === req.user.id) {
+    if (Number(userId) === req.user.id) {
       return res.status(400).json({ success: false, message: "You cannot delete your own account." });
     }
-    const target = await User.findById(userId);
+    let target;
+    try {
+      target = await prisma.user.findUnique({ where: { id: Number(userId) } });
+    } catch (_) {
+      return res.status(404).json({ success: false, message: "User not found." });
+    }
     if (!target) return res.status(404).json({ success: false, message: "User not found." });
     if (target.role === "superadmin") {
       return res.status(403).json({ success: false, message: "A superadmin cannot be deleted." });
     }
 
-    await target.deleteOne();
-    logAudit(req.user, "user.delete", "user", userId, { email: target.email });
+    await prisma.user.delete({ where: { id: Number(userId) } });
+    logAudit(req.user, "user.delete", "user", String(userId), { email: target.email });
     res.status(200).json({ success: true, message: "User deleted." });
   } catch (e) {
     console.error("[deleteUser]", e);
@@ -105,18 +138,29 @@ const deleteUser = async (req, res) => {
 const resetUserPassword = async (req, res) => {
   try {
     const { userId } = req.params;
-    const user = await User.findById(userId);
+    let user;
+    try {
+      user = await prisma.user.findUnique({ where: { id: Number(userId) } });
+    } catch (_) {
+      return res.status(404).json({ success: false, message: "User not found." });
+    }
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
 
     // Generate a readable temporary password (no Math.random in tests; here OK)
     const tempPassword = `Sg-${Math.random().toString(36).slice(2, 8)}${Math.floor(
       Math.random() * 90 + 10
     )}`;
-    user.password = await bcrypt.hash(tempPassword, 12);
-    user.requiresPasswordChange = true;
-    await user.save();
+    const hashedPassword = await bcrypt.hash(tempPassword, 12);
 
-    logAudit(req.user, "user.resetPassword", "user", userId, {});
+    await prisma.user.update({
+      where: { id: Number(userId) },
+      data: {
+        password: hashedPassword,
+        requiresPasswordChange: true,
+      },
+    });
+
+    logAudit(req.user, "user.resetPassword", "user", String(userId), {});
     res.status(200).json({
       success: true,
       message: "Password reset. Share the temporary password with the user.",

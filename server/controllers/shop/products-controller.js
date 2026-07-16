@@ -1,46 +1,43 @@
-const Product = require("../../models/Product");
+const prisma = require("../../lib/prisma");
 
 const getFilteredProducts = async (req, res) => {
   try {
     const { category = [], brand = [], sortBy = "price-lowtohigh" } = req.query;
 
-    let filters = {};
+    const whereCondition = {};
 
-    if (category.length) {
-      filters.category = { $in: category.split(",") };
+    if (category && category.length) {
+      whereCondition.category = { in: category.split(",") };
     }
 
-    if (brand.length) {
-      filters.brand = { $in: brand.split(",") };
+    if (brand && brand.length) {
+      whereCondition.brand = { in: brand.split(",") };
     }
 
-    let sort = {};
-
+    let orderBy = {};
     switch (sortBy) {
       case "price-lowtohigh":
-        sort.price = 1;
-
+        orderBy = { price: "asc" };
         break;
       case "price-hightolow":
-        sort.price = -1;
-
+        orderBy = { price: "desc" };
         break;
       case "title-atoz":
-        sort.title = 1;
-
+        orderBy = { title: "asc" };
         break;
-
       case "title-ztoa":
-        sort.title = -1;
-
+        orderBy = { title: "desc" };
         break;
-
       default:
-        sort.price = 1;
+        orderBy = { price: "asc" };
         break;
     }
 
-    const products = await Product.find(filters).populate("seller").sort(sort);
+    const products = await prisma.product.findMany({
+      where: whereCondition,
+      include: { shop: true },
+      orderBy,
+    });
 
     res.status(200).json({
       success: true,
@@ -58,7 +55,10 @@ const getFilteredProducts = async (req, res) => {
 const getProductDetails = async (req, res) => {
   try {
     const { id } = req.params;
-    const product = await Product.findById(id).populate("seller");
+    const product = await prisma.product.findUnique({
+      where: { id: Number(id) },
+      include: { shop: true },
+    });
 
     if (!product)
       return res.status(404).json({
@@ -71,7 +71,7 @@ const getProductDetails = async (req, res) => {
       data: product,
     });
   } catch (e) {
-    console.log(error);
+    console.log(e);
     res.status(500).json({
       success: false,
       message: "Some error occured",

@@ -1,8 +1,8 @@
-const Order = require("../../models/Order");
+const prisma = require("../../lib/prisma");
 
 const getAllOrdersOfAllUsers = async (req, res) => {
   try {
-    const orders = await Order.find({});
+    const orders = await prisma.order.findMany();
 
     if (!orders.length) {
       return res.status(404).json({
@@ -28,7 +28,9 @@ const getOrderDetailsForAdmin = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const order = await Order.findById(id);
+    const order = await prisma.order.findUnique({
+      where: { id: Number(id) },
+    });
 
     if (!order) {
       return res.status(404).json({
@@ -55,7 +57,9 @@ const updateOrderStatus = async (req, res) => {
     const { id } = req.params;
     const { orderStatus } = req.body;
 
-    const order = await Order.findById(id);
+    const order = await prisma.order.findUnique({
+      where: { id: Number(id) },
+    });
 
     if (!order) {
       return res.status(404).json({
@@ -64,7 +68,10 @@ const updateOrderStatus = async (req, res) => {
       });
     }
 
-    await Order.findByIdAndUpdate(id, { orderStatus });
+    await prisma.order.update({
+      where: { id: Number(id) },
+      data: { orderStatus },
+    });
 
     res.status(200).json({
       success: true,

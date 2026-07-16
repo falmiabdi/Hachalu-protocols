@@ -1,11 +1,4 @@
-const Order = require("../../models/Order");
-const Cart = require("../../models/Cart");
-const Product = require("../../models/Product");
-const Shop = require("../../models/Shop");
-const PlatformConfig = require("../../models/PlatformConfig");
-const Conversation = require("../../models/Conversation");
-const Message = require("../../models/Message");
-const User = require("../../models/User");
+const prisma = require("../../lib/prisma");
 const { emitMessage } = require("../../helpers/socket");
 
 /**
@@ -20,51 +13,68 @@ const { emitMessage } = require("../../helpers/socket");
  * lands on the exact same thread.
  */
 async function postPaymentReceiptMessages(order) {
-  const buyer = await User.findById(order.userId).select(
-    "userName email profilePhoto"
-  );
+  const buyer = await prisma.user.findUnique({
+    where: { id: order.userId },
+    select: { userName: true, email: true, profilePhoto: true },
+  });
   if (!buyer) return;
 
   const payerName = buyer.userName || "Buyer";
   const payerPhoto = buyer.profilePhoto || "";
   const payerEmail = buyer.email || "";
-  const payerPhone = order.addressInfo?.phone || "";
-  const payerNotes = order.addressInfo?.notes || "";
+  const payerPhone = order.address?.phone || "";
+  const payerNotes = order.address?.notes || "";
 
-  for (const sub of order.subOrders || []) {
-    const sellerId = sub.items?.[0]?.sellerId || null;
-    if (!sellerId) continue;
+  const subOrders = await prisma.subOrder.findMany({
+    where: { orderId: order.id },
+    include: { items: true },
+  });
 
-    const key = `order:${order._id}:${sub._id}`;
-    const participants = [
-      { user: order.userId, role: "user" },
-      { user: sellerId, role: "seller" },
+  for (const sub of subOrders) {
+    const sellerUserId = sub.items?.[0]?.sellerId || null;
+    if (!sellerUserId) continue;
+
+    const key = `order:${order.id}:${sub.id}`;
+    const participantData = [
+      { userId: order.userId, role: "user" },
+      { userId: Number(sellerUserId), role: "seller" },
     ];
-    if (sub.deliveryAgent) {
-      participants.push({
-        user: sub.deliveryAgent.toString(),
+    if (sub.deliveryAgentId) {
+      participantData.push({
+        userId: sub.deliveryAgentId,
         role: "delivery_agent",
       });
     }
 
-    let conversation = await Conversation.findOne({ key });
+    let conversation = await prisma.conversation.findUnique({ where: { key } });
     if (!conversation) {
-      conversation = await Conversation.create({
-        key,
-        context: "order",
-        orderRef: order._id,
-        subOrderRef: sub._id,
-        participants,
-        title: sub.shopName ? `Order · ${sub.shopName}` : "Order delivery chat",
+      conversation = await prisma.conversation.create({
+        data: {
+          key,
+          context: "order",
+          orderId: order.id,
+          subOrderId: String(sub.id),
+          title: sub.shopName ? `Order · ${sub.shopName}` : "Order delivery chat",
+          participants: {
+            create: participantData,
+          },
+        },
       });
     } else {
-      conversation.participants = participants;
-      await conversation.save();
+      await prisma.conversationParticipant.deleteMany({
+        where: { conversationId: conversation.id },
+      });
+      await prisma.conversationParticipant.createMany({
+        data: participantData.map((p) => ({
+          ...p,
+          conversationId: conversation.id,
+        })),
+      });
     }
 
     const cardData = {
       kind: "payment-receipt",
-      payerId: order.userId.toString(),
+      payerId: String(order.userId),
       payerName,
       payerPhoto,
       payerEmail,
@@ -76,25 +86,33 @@ async function postPaymentReceiptMessages(order) {
       paidAt: new Date(),
     };
 
-    const message = await Message.create({
-      conversation: conversation._id,
-      sender: order.userId,
-      senderName: payerName,
-      senderRole: "user",
-      type: "system",
-      text: `Payment received — ${payerName} just paid ${cardData.amount.toFixed(
-        2
-      )} ${cardData.currency} for this order.`,
-      cardData,
-      readBy: [order.userId],
+    const message = await prisma.message.create({
+      data: {
+        conversationId: conversation.id,
+        senderId: order.userId,
+        senderName: payerName,
+        senderRole: "user",
+        type: "system",
+        text: `Payment received — ${payerName} just paid ${cardData.amount.toFixed(
+          2
+        )} ${cardData.currency} for this order.`,
+        cardData,
+        readBy: {
+          create: [{ userId: order.userId }],
+        },
+      },
     });
 
-    conversation.lastMessage = `💳 Payment received from ${payerName}`;
-    conversation.lastMessageAt = message.createdAt;
-    await conversation.save();
+    await prisma.conversation.update({
+      where: { id: conversation.id },
+      data: {
+        lastMessage: `Payment received from ${payerName}`,
+        lastMessageAt: message.createdAt,
+      },
+    });
 
     try {
-      emitMessage(conversation, message.toObject());
+      emitMessage(conversation, message);
     } catch (emitErr) {
       console.warn("[postPaymentReceiptMessages] socket emit failed:", emitErr.message);
     }
@@ -106,27 +124,40 @@ async function postPaymentReceiptMessages(order) {
  * Apply the platform selling commission to a paid order.
  * Platform keeps platformFee% of each sub-order's product subtotal;
  * the remainder (netPayout) is released to the seller from escrow on
- * delivery. Mutates the order in place and returns the total commission.
+ * delivery.
  */
-async function applyPlatformCommission(order) {
-  const config = await PlatformConfig.getConfig();
-  const feePercent = config.commissionSettings?.platformFee ?? 5;
+async function applyPlatformCommission(orderId, subOrderIds) {
+  const config = await prisma.platformConfig.findFirst();
+  const feePercent = config?.platformFee ?? 5;
+
+  const subOrders = await prisma.subOrder.findMany({
+    where: { id: { in: subOrderIds } },
+  });
 
   let totalCommission = 0;
   let totalNet = 0;
 
-  (order.subOrders || []).forEach((sub) => {
+  for (const sub of subOrders) {
     const base = Number(sub.subTotal || 0);
     const commission = Math.round((base * feePercent) / 100);
-    sub.commission = commission;
-    sub.netPayout = base - commission;
+    const netPayout = base - commission;
     totalCommission += commission;
-    totalNet += sub.netPayout;
+    totalNet += netPayout;
+    await prisma.subOrder.update({
+      where: { id: sub.id },
+      data: { commission, netPayout },
+    });
+  }
+
+  await prisma.order.update({
+    where: { id: orderId },
+    data: {
+      platformFeePercent: feePercent,
+      platformCommission: totalCommission,
+      sellerNetTotal: totalNet,
+    },
   });
 
-  order.platformFeePercent = feePercent;
-  order.platformCommission = totalCommission;
-  order.sellerNetTotal = totalNet;
   return totalCommission;
 }
 
@@ -134,43 +165,25 @@ const { initializeChapaPayment, verifyChapaPayment } = require("../../helpers/ch
 const { initializeTelebirrPayment } = require("../../helpers/telebirr");
 
 function getShopSnapshot(productDoc) {
-  if (!productDoc?.seller) {
+  if (!productDoc?.shop) {
     return {
       shopId: "platform_general_store",
       shopName: "Platform General Store",
     };
   }
 
-  if (typeof productDoc.seller === "object" && productDoc.seller._id) {
+  const shop = productDoc.shop;
+  if (typeof shop === "object") {
     return {
-      shopId: productDoc.seller._id,
-      shopName:
-        productDoc.seller.shopName ||
-        productDoc.seller.businessName ||
-        productDoc.seller.name ||
-        "Vendor Store",
+      shopId: shop.sellerId || shop.id,
+      shopName: shop.shopName || "Vendor Store",
     };
   }
 
   return {
-    shopId: productDoc.seller,
+    shopId: shop,
     shopName: "Vendor Store",
   };
-}
-
-function markSubOrdersProcessing(subOrders = [], note) {
-  subOrders.forEach((sub) => {
-    sub.status = "processing";
-    if (!sub.trackingInfo) sub.trackingInfo = {};
-    if (!Array.isArray(sub.trackingInfo.statusHistory)) {
-      sub.trackingInfo.statusHistory = [];
-    }
-    sub.trackingInfo.statusHistory.push({
-      status: "processing",
-      timestamp: new Date(),
-      note,
-    });
-  });
 }
 
 const getPayPalInstance = () => {
@@ -188,9 +201,6 @@ const getPayPalInstance = () => {
 
 const createOrder = async (req, res) => {
   try {
-    console.log('[createOrder] incoming headers:', req.headers);
-    console.log('[createOrder] incoming cookies:', req.cookies);
-    console.log('[createOrder] incoming body userId:', req.body?.userId);
     const {
       userId,
       cartItems,
@@ -217,13 +227,15 @@ const createOrder = async (req, res) => {
       });
     }
 
-    // Build authoritative cart from product DB — do NOT trust client prices.
     const clientItems = cartItems.map((it) => ({ productId: it?.productId, quantity: Number(it?.quantity) || 0 }));
     const productIds = [...new Set(clientItems.map((it) => it.productId).filter(Boolean))];
 
-    const products = await Product.find({ _id: { $in: productIds } }).populate('seller');
+    const products = await prisma.product.findMany({
+      where: { id: { in: productIds.map(Number) } },
+      include: { shop: true },
+    });
     const productsMap = {};
-    products.forEach((p) => { productsMap[p._id.toString()] = p; });
+    products.forEach((p) => { productsMap[String(p.id)] = p; });
 
     const subOrdersMap = {};
     let itemTotalCents = 0;
@@ -233,29 +245,27 @@ const createOrder = async (req, res) => {
         return res.status(400).json({ success: false, message: 'Invalid cart item or quantity.' });
       }
 
-      const productDoc = productsMap[ci.productId];
+      const productDoc = productsMap[String(ci.productId)];
       if (!productDoc) {
         return res.status(404).json({ success: false, message: `Product not found: ${ci.productId}` });
       }
 
-      // Determine effective unit price (salePrice preferred)
       const unitPrice = (typeof productDoc.salePrice === 'number' && productDoc.salePrice > 0 && productDoc.salePrice < productDoc.price)
         ? productDoc.salePrice
         : productDoc.price;
       const unitPriceCents = Math.round(unitPrice * 100);
 
-      // Delivery fee per product (fallback to 5.00 if missing)
-      const deliveryFee = (productDoc.deliveryOptions && typeof productDoc.deliveryOptions.deliveryFee === 'number')
-        ? productDoc.deliveryOptions.deliveryFee
+      const deliveryFee = (typeof productDoc.deliveryFee === 'number')
+        ? productDoc.deliveryFee
         : 5.0;
       const deliveryFeeCents = Math.round(deliveryFee * 100);
 
       const { shopId, shopName } = getShopSnapshot(productDoc);
-      const shopKey = shopId.toString();
+      const shopKey = String(shopId);
 
       if (!subOrdersMap[shopKey]) {
         subOrdersMap[shopKey] = {
-          shopId,
+          shopId: typeof shopId === 'number' ? shopId : null,
           shopName,
           items: [],
           subTotal: 0,
@@ -265,7 +275,7 @@ const createOrder = async (req, res) => {
       }
 
       subOrdersMap[shopKey].items.push({
-        productId: ci.productId,
+        productId: String(ci.productId),
         title: productDoc.title,
         image: productDoc.image,
         price: unitPriceCents,
@@ -285,13 +295,13 @@ const createOrder = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Cart total must be greater than zero.' });
     }
 
+    const flattenedCartItems = subOrders.flatMap(s => s.items.map(i => ({ productId: i.productId, title: i.title, image: i.image, price: i.price, quantity: i.quantity })));
+
     // ── 2. Handle routing based on selected paymentMethod ── //
     if (paymentMethod === "chapa") {
       const txRef = `chapa_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
 
-      // Get buyer name from user profile or default
-      const User = require("../../models/User");
-      const user = await User.findById(userId);
+      const user = await prisma.user.findUnique({ where: { id: Number(userId) } });
       const email = user?.email || "buyer@marketplace.com";
       const userName = user?.userName || "Buyer";
 
@@ -306,27 +316,63 @@ const createOrder = async (req, res) => {
         returnUrl: `${frontendUrl}/shop/payment-success`,
       });
 
-      const newlyCreatedOrder = new Order({
-        userId,
-        cartId,
-        cartItems: subOrders.flatMap(s => s.items.map(i => ({ productId: i.productId, title: i.title, image: i.image, price: i.price, quantity: i.quantity })) ),
-        subOrders,
-        addressInfo,
-        orderStatus: "pending",
-        paymentMethod: "chapa",
-        paymentStatus: "pending",
-        totalAmount: totalAmountCents,
-        orderDate,
-        orderUpdateDate,
-        paymentId: txRef,
+      const newlyCreatedOrder = await prisma.order.create({
+        data: {
+          userId: Number(userId),
+          cartId: cartId || null,
+          orderStatus: "pending",
+          paymentMethod: "chapa",
+          paymentStatus: "pending",
+          totalAmount: totalAmountCents,
+          orderDate,
+          orderUpdateDate,
+          paymentId: txRef,
+          address: addressInfo
+            ? {
+                create: {
+                  address: addressInfo.address || null,
+                  city: addressInfo.city || null,
+                  pincode: addressInfo.pincode || null,
+                  phone: addressInfo.phone || null,
+                  notes: addressInfo.notes || null,
+                },
+              }
+            : undefined,
+          legacyItems: {
+            create: flattenedCartItems.map((i) => ({
+              productId: String(i.productId),
+              title: i.title,
+              image: i.image,
+              price: i.price,
+              quantity: i.quantity,
+            })),
+          },
+          subOrders: {
+            create: subOrders.map((sub) => ({
+              shopId: sub.shopId,
+              shopName: sub.shopName,
+              subTotal: sub.subTotal,
+              deliveryFee: sub.deliveryFee,
+              status: "pending",
+              items: {
+                create: sub.items.map((item) => ({
+                  productId: String(item.productId),
+                  title: item.title,
+                  image: item.image,
+                  price: item.price,
+                  quantity: item.quantity,
+                  sellerId: item.sellerId,
+                })),
+              },
+            })),
+          },
+        },
       });
-
-      await newlyCreatedOrder.save();
 
       return res.status(201).json({
         success: true,
         approvalURL: chapaResponse.checkout_url || chapaResponse.data?.checkout_url,
-        orderId: newlyCreatedOrder._id,
+        orderId: newlyCreatedOrder.id,
       });
 
     } else if (paymentMethod === "telebirr") {
@@ -340,85 +386,143 @@ const createOrder = async (req, res) => {
         notifyUrl: `${process.env.BACKEND_URL || "https://ecomerceapplication.onrender.com"}/api/shop/order/telebirr-callback`,
       });
 
-      const newlyCreatedOrder = new Order({
-        userId,
-        cartId,
-        cartItems: subOrders.flatMap(s => s.items.map(i => ({ productId: i.productId, title: i.title, image: i.image, price: i.price, quantity: i.quantity })) ),
-        subOrders,
-        addressInfo,
-        orderStatus: "pending",
-        paymentMethod: "telebirr",
-        paymentStatus: "pending",
-        totalAmount: totalAmountCents,
-        orderDate,
-        orderUpdateDate,
-        paymentId: outTradeNo,
+      const newlyCreatedOrder = await prisma.order.create({
+        data: {
+          userId: Number(userId),
+          cartId: cartId || null,
+          orderStatus: "pending",
+          paymentMethod: "telebirr",
+          paymentStatus: "pending",
+          totalAmount: totalAmountCents,
+          orderDate,
+          orderUpdateDate,
+          paymentId: outTradeNo,
+          address: addressInfo
+            ? {
+                create: {
+                  address: addressInfo.address || null,
+                  city: addressInfo.city || null,
+                  pincode: addressInfo.pincode || null,
+                  phone: addressInfo.phone || null,
+                  notes: addressInfo.notes || null,
+                },
+              }
+            : undefined,
+          legacyItems: {
+            create: flattenedCartItems.map((i) => ({
+              productId: String(i.productId),
+              title: i.title,
+              image: i.image,
+              price: i.price,
+              quantity: i.quantity,
+            })),
+          },
+          subOrders: {
+            create: subOrders.map((sub) => ({
+              shopId: sub.shopId,
+              shopName: sub.shopName,
+              subTotal: sub.subTotal,
+              deliveryFee: sub.deliveryFee,
+              status: "pending",
+              items: {
+                create: sub.items.map((item) => ({
+                  productId: String(item.productId),
+                  title: item.title,
+                  image: item.image,
+                  price: item.price,
+                  quantity: item.quantity,
+                  sellerId: item.sellerId,
+                })),
+              },
+            })),
+          },
+        },
       });
-
-      await newlyCreatedOrder.save();
 
       return res.status(201).json({
         success: true,
         approvalURL: teleResponse.checkout_url || teleResponse.data?.checkout_url,
-        orderId: newlyCreatedOrder._id,
+        orderId: newlyCreatedOrder.id,
       });
 
     } else if (paymentMethod === "cod") {
-      // Cash on delivery: directly confirm order without redirect
-      const flattenedCartItems = subOrders.flatMap(s => s.items.map(i => ({ productId: i.productId, title: i.title, image: i.image, price: i.price, quantity: i.quantity })));
-       const newlyCreatedOrder = new Order({
-         userId,
-         cartId,
-         cartItems: flattenedCartItems,
-         subOrders: subOrders.map(sub => ({
-           ...sub,
-           status: "processing",
-           trackingInfo: {
-             ...(sub.trackingInfo || {}),
-             statusHistory: [
-               {
-                 status: "processing",
-                 timestamp: new Date(),
-                 note: "COD order confirmed and delivery job posted automatically.",
-               },
-             ],
-           },
-         })),
-         addressInfo,
-         orderStatus: "processing",
-         paymentMethod: "cod",
-         paymentStatus: "pending",
-         totalAmount: totalAmountCents,
-         orderDate,
-         orderUpdateDate,
-       });
+      const newlyCreatedOrder = await prisma.order.create({
+        data: {
+          userId: Number(userId),
+          cartId: cartId || null,
+          orderStatus: "processing",
+          paymentMethod: "cod",
+          paymentStatus: "pending",
+          totalAmount: totalAmountCents,
+          orderDate,
+          orderUpdateDate,
+          address: addressInfo
+            ? {
+                create: {
+                  address: addressInfo.address || null,
+                  city: addressInfo.city || null,
+                  pincode: addressInfo.pincode || null,
+                  phone: addressInfo.phone || null,
+                  notes: addressInfo.notes || null,
+                },
+              }
+            : undefined,
+          legacyItems: {
+            create: flattenedCartItems.map((i) => ({
+              productId: String(i.productId),
+              title: i.title,
+              image: i.image,
+              price: i.price,
+              quantity: i.quantity,
+            })),
+          },
+          subOrders: {
+            create: subOrders.map((sub) => ({
+              shopId: sub.shopId,
+              shopName: sub.shopName,
+              subTotal: sub.subTotal,
+              deliveryFee: sub.deliveryFee,
+              status: "processing",
+            })),
+          },
+        },
+        include: { subOrders: true },
+      });
 
-      // Record the platform selling commission on the COD order too.
-      await applyPlatformCommission(newlyCreatedOrder);
+      const subOrderIds = newlyCreatedOrder.subOrders.map((s) => s.id);
+      await applyPlatformCommission(newlyCreatedOrder.id, subOrderIds);
 
-      await newlyCreatedOrder.save();
-
-      // Deduct products inventory stock directly
-      for (let item of flattenedCartItems) {
-        let product = await Product.findById(item.productId);
+      for (const item of flattenedCartItems) {
+        const product = await prisma.product.findUnique({ where: { id: Number(item.productId) } });
         if (product) {
-          product.totalStock = Math.max(0, product.totalStock - item.quantity);
-          await product.save();
+          await prisma.product.update({
+            where: { id: Number(item.productId) },
+            data: {
+              totalStock: Math.max(0, product.totalStock - item.quantity),
+              stockStatus:
+                Math.max(0, product.totalStock - item.quantity) === 0
+                  ? "out_of_stock"
+                  : Math.max(0, product.totalStock - item.quantity) < 10
+                    ? "low_stock"
+                    : "in_stock",
+            },
+          });
         }
       }
 
-      // Empty cart
-      await Cart.findByIdAndDelete(cartId);
+      if (cartId) {
+        await prisma.cartItem.deleteMany({ where: { cartId: Number(cartId) } });
+        await prisma.cart.delete({ where: { id: Number(cartId) } }).catch(() => {});
+      }
 
       return res.status(201).json({
         success: true,
         message: "Order placed successfully (Cash on Delivery)",
-        orderId: newlyCreatedOrder._id,
+        orderId: newlyCreatedOrder.id,
       });
 
     } else {
       // Default: PayPal
-      const flattenedCartItems = subOrders.flatMap(s => s.items.map(i => ({ productId: i.productId, title: i.title, image: i.image, price: i.price, quantity: i.quantity })));
       const paypal = getPayPalInstance();
       const paypalItems = flattenedCartItems.map((item) => ({
         name: item.title,
@@ -472,23 +576,59 @@ const createOrder = async (req, res) => {
             message: safeMessage,
           });
         } else {
-          const newlyCreatedOrder = new Order({
-            userId,
-            cartId,
-            cartItems: flattenedCartItems,
-            subOrders,
-            addressInfo,
-            orderStatus: "pending",
-            paymentMethod,
-            paymentStatus: "pending",
-            totalAmount: totalAmountCents,
-            orderDate: new Date(),
-            orderUpdateDate: new Date(),
-            paymentId: paymentInfo.id,
-            payerId: "",
+          const newlyCreatedOrder = await prisma.order.create({
+            data: {
+              userId: Number(userId),
+              cartId: cartId || null,
+              orderStatus: "pending",
+              paymentMethod,
+              paymentStatus: "pending",
+              totalAmount: totalAmountCents,
+              orderDate: new Date(),
+              orderUpdateDate: new Date(),
+              paymentId: paymentInfo.id,
+              payerId: "",
+              address: addressInfo
+                ? {
+                    create: {
+                      address: addressInfo.address || null,
+                      city: addressInfo.city || null,
+                      pincode: addressInfo.pincode || null,
+                      phone: addressInfo.phone || null,
+                      notes: addressInfo.notes || null,
+                    },
+                  }
+                : undefined,
+              legacyItems: {
+                create: flattenedCartItems.map((i) => ({
+                  productId: String(i.productId),
+                  title: i.title,
+                  image: i.image,
+                  price: i.price,
+                  quantity: i.quantity,
+                })),
+              },
+              subOrders: {
+                create: subOrders.map((sub) => ({
+                  shopId: sub.shopId,
+                  shopName: sub.shopName,
+                  subTotal: sub.subTotal,
+                  deliveryFee: sub.deliveryFee,
+                  status: "pending",
+                  items: {
+                    create: sub.items.map((item) => ({
+                      productId: String(item.productId),
+                      title: item.title,
+                      image: item.image,
+                      price: item.price,
+                      quantity: item.quantity,
+                      sellerId: item.sellerId,
+                    })),
+                  },
+                })),
+              },
+            },
           });
-
-          await newlyCreatedOrder.save();
 
           const approvalURL = paymentInfo.links.find(
             (link) => link.rel === "approval_url"
@@ -497,7 +637,7 @@ const createOrder = async (req, res) => {
           res.status(201).json({
             success: true,
             approvalURL,
-            orderId: newlyCreatedOrder._id,
+            orderId: newlyCreatedOrder.id,
           });
         }
       });
@@ -513,12 +653,15 @@ const createOrder = async (req, res) => {
 
 const capturePayment = async (req, res) => {
   try {
-    console.log('[capturePayment] incoming headers:', req.headers);
-    console.log('[capturePayment] incoming cookies:', req.cookies);
-    console.log('[capturePayment] incoming body:', req.body);
     const { paymentId, payerId, orderId } = req.body;
 
-    let order = await Order.findById(orderId);
+    let order = await prisma.order.findUnique({
+      where: { id: Number(orderId) },
+      include: {
+        subOrders: true,
+        legacyItems: true,
+      },
+    });
 
     if (!order) {
       return res.status(404).json({
@@ -557,37 +700,59 @@ const capturePayment = async (req, res) => {
       }
     }
 
-    order.paymentStatus = "paid";
-    order.orderStatus = "processing";
-    // Funds collected → held in escrow until delivery confirmation.
-    order.escrowStatus = "held";
-    if (payerId) order.payerId = payerId;
-    if (paymentId && order.paymentMethod !== "chapa") order.paymentId = paymentId;
-
-    // Business rule: platform takes its selling commission (default 5%)
-    // from the order payment; the seller net is released on delivery.
-    await applyPlatformCommission(order);
-
-    if (order.subOrders && order.subOrders.length > 0) {
-      markSubOrdersProcessing(
-        order.subOrders,
-        `Payment confirmed${payerId ? ` by payer ${payerId}` : ""}; delivery job posted automatically.`
-      );
+    // Mark sub-orders as processing
+    const subOrderIds = order.subOrders.map((s) => s.id);
+    if (subOrderIds.length > 0) {
+      await prisma.subOrder.updateMany({
+        where: { id: { in: subOrderIds } },
+        data: { status: "processing" },
+      });
     }
 
-    for (let item of order.cartItems) {
-      let product = await Product.findById(item.productId);
+    // Apply platform commission
+    await applyPlatformCommission(order.id, subOrderIds);
+
+    // Deduct inventory
+    const cartItems = order.legacyItems || [];
+    for (const item of cartItems) {
+      const productId = Number(item.productId);
+      if (!productId || isNaN(productId)) continue;
+      const product = await prisma.product.findUnique({ where: { id: productId } });
       if (product) {
-        product.totalStock = Math.max(0, product.totalStock - item.quantity);
-        await product.save();
+        const newStock = Math.max(0, product.totalStock - (item.quantity || 0));
+        await prisma.product.update({
+          where: { id: productId },
+          data: {
+            totalStock: newStock,
+            stockStatus:
+              newStock === 0
+                ? "out_of_stock"
+                : newStock < 10
+                  ? "low_stock"
+                  : "in_stock",
+          },
+        });
       }
     }
 
-    if (order.cartId) {
-      await Cart.findByIdAndDelete(order.cartId);
-    }
+    // Update order
+    order = await prisma.order.update({
+      where: { id: order.id },
+      data: {
+        paymentStatus: "paid",
+        orderStatus: "processing",
+        escrowStatus: "held",
+        ...(payerId ? { payerId } : {}),
+        ...(paymentId && order.paymentMethod !== "chapa" ? { paymentId } : {}),
+      },
+      include: { subOrders: true },
+    });
 
-    await order.save();
+    // Delete cart
+    if (order.cartId) {
+      await prisma.cartItem.deleteMany({ where: { cartId: Number(order.cartId) } });
+      await prisma.cart.delete({ where: { id: Number(order.cartId) } }).catch(() => {});
+    }
 
     /* Post the buyer's contact card into each sub-order's chat so the
        seller sees who paid and how to reach them the moment payment
@@ -616,7 +781,13 @@ const getAllOrdersByUser = async (req, res) => {
   try {
     const { userId } = req.params;
 
-    const orders = await Order.find({ userId });
+    const orders = await prisma.order.findMany({
+      where: { userId: Number(userId) },
+      include: {
+        subOrders: { include: { items: true } },
+        legacyItems: true,
+      },
+    });
 
     if (!orders.length) {
       return res.status(404).json({
@@ -642,7 +813,13 @@ const getOrderDetails = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const order = await Order.findById(id);
+    const order = await prisma.order.findUnique({
+      where: { id: Number(id) },
+      include: {
+        subOrders: { include: { items: true } },
+        legacyItems: true,
+      },
+    });
 
     if (!order) {
       return res.status(404).json({

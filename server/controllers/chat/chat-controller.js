@@ -1,9 +1,4 @@
-const Conversation = require("../../models/Conversation");
-const Message = require("../../models/Message");
-const Order = require("../../models/Order");
-const DeliveryJob = require("../../models/DeliveryJob");
-const Shop = require("../../models/Shop");
-const User = require("../../models/User");
+const prisma = require("../../lib/prisma");
 const {
   emitMessage,
   emitToConversation,
@@ -55,78 +50,73 @@ function previewFor(message) {
 
 /* Load a message + its conversation and check the requester can touch it. */
 async function loadMessageForActor(messageId, user) {
-  const message = await Message.findById(messageId);
+  const message = await prisma.message.findUnique({
+    where: { id: Number(messageId) },
+    include: {
+      conversation: { include: { participants: true } },
+    },
+  });
   if (!message) return { error: { status: 404, message: "Message not found." } };
-  const conversation = await Conversation.findById(message.conversation);
-  if (!conversation || !canAccess(conversation, user)) {
+  if (!canAccess(message.conversation, user)) {
     return { error: { status: 403, message: "Access denied." } };
   }
-  return { message, conversation };
+  return { message, conversation: message.conversation };
 }
 
 /* ─────────────────────────────────────────────────────────────
    Resolve the participant set + deterministic key for a context.
-   Returns { key, context, refs, participants, title } or null.
+   Returns { key, context, participants, title } or null.
 ───────────────────────────────────────────────────────────── */
 async function resolveContext({ context, orderId, subOrderId, jobId, sellerId }, requester) {
-  // Buyer ↔ seller direct chat (not tied to an order)
   if (context === "shop") {
     if (!sellerId) return null;
-    const buyerId = requester.id;
-    if (buyerId === sellerId.toString()) return null; // can't chat yourself
+    const buyerId = Number(requester.id);
+    const sellerIdNum = Number(sellerId);
+    if (buyerId === sellerIdNum) return null;
     return {
-      key: `shop:${sellerId}:${buyerId}`,
+      key: `shop:${sellerIdNum}:${buyerId}`,
       context: "shop",
-      refs: { orderRef: null, subOrderRef: null, jobRef: null },
       participants: [
-        { user: buyerId, role: requester.role },
-        { user: sellerId.toString(), role: "seller" },
+        { userId: buyerId, role: requester.role },
+        { userId: sellerIdNum, role: "seller" },
       ],
       title: "Shop enquiry",
     };
   }
 
-  // User ↔ support (admins). One support thread per user; admins join via role.
   if (context === "support") {
-    const userId = requester.id;
+    const userId = Number(requester.id);
     return {
       key: `support:${userId}`,
       context: "support",
-      refs: { orderRef: null, subOrderRef: null, jobRef: null },
-      participants: [{ user: userId, role: requester.role }],
+      participants: [{ userId, role: requester.role }],
       title: `Support · ${requester.userName || "User"}`,
     };
   }
 
   if (context === "order") {
     if (!orderId || !subOrderId) return null;
-    const order = await Order.findById(orderId);
+    const order = await prisma.order.findUnique({ where: { id: Number(orderId) } });
     if (!order) return null;
-    const subOrder = order.subOrders.id(subOrderId);
-    if (!subOrder) return null;
+    const subOrder = await prisma.subOrder.findUnique({ where: { id: Number(subOrderId) } });
+    if (!subOrder || subOrder.orderId !== order.id) return null;
 
-    /* CHECKOUT STORES `subOrder.shopId` AND `items[].sellerId` AS THE
-       SHOP DOCUMENT'S _id — not the seller's User._id. We need the
-       seller's User._id here, otherwise the seller is never marked as a
-       participant and `getOrCreateConversation` rejects their own
-       "Contact buyer" call with a 403, leaving the composer disabled
-       and the buyer profile blank. Resolve via Shop.sellerId. */
-    const shopRef = subOrder.shopId || subOrder.items?.[0]?.sellerId || null;
     let sellerUserId = null;
-    if (shopRef) {
-      const shop = await Shop.findById(shopRef).select("sellerId");
-      sellerUserId = shop?.sellerId ? shop.sellerId.toString() : null;
+    if (subOrder.shopId) {
+      const shop = await prisma.shop.findUnique({
+        where: { id: subOrder.shopId },
+        select: { sellerId: true },
+      });
+      sellerUserId = shop?.sellerId || null;
     }
-    const agentId = subOrder.deliveryAgent ? subOrder.deliveryAgent.toString() : null;
 
-    const participants = [{ user: order.userId, role: "user" }];
-    if (sellerUserId) participants.push({ user: sellerUserId, role: "seller" });
-    if (agentId) participants.push({ user: agentId, role: "delivery_agent" });
+    const participants = [{ userId: order.userId, role: "user" }];
+    if (sellerUserId) participants.push({ userId: sellerUserId, role: "seller" });
+    if (subOrder.deliveryAgentId) participants.push({ userId: subOrder.deliveryAgentId, role: "delivery_agent" });
 
     return {
       key: `order:${orderId}:${subOrderId}`,
       context: "order",
-      refs: { orderRef: orderId, subOrderRef: subOrderId, jobRef: null },
       participants,
       title: subOrder.shopName
         ? `Order · ${subOrder.shopName}`
@@ -136,19 +126,18 @@ async function resolveContext({ context, orderId, subOrderId, jobId, sellerId },
 
   if (context === "job") {
     if (!jobId) return null;
-    const job = await DeliveryJob.findById(jobId);
+    const job = await prisma.deliveryJob.findUnique({ where: { id: Number(jobId) } });
     if (!job) return null;
 
     const posterRole = job.posterType === "seller" ? "seller" : "user";
-    const participants = [{ user: job.postedBy.toString(), role: posterRole }];
+    const participants = [{ userId: job.postedById, role: posterRole }];
     if (job.selectedAgentId) {
-      participants.push({ user: job.selectedAgentId.toString(), role: "delivery_agent" });
+      participants.push({ userId: job.selectedAgentId, role: "delivery_agent" });
     }
 
     return {
       key: `job:${jobId}`,
       context: "job",
-      refs: { orderRef: null, subOrderRef: null, jobRef: jobId },
       participants,
       title: `Delivery · ${job.itemTitle}`,
     };
@@ -158,10 +147,12 @@ async function resolveContext({ context, orderId, subOrderId, jobId, sellerId },
 }
 
 function isParticipant(participants, userId) {
-  return participants.some((p) => (p.user?._id || p.user)?.toString() === userId);
+  return participants.some((p) => {
+    const pid = p.user?._id || p.user || p.userId;
+    return pid != null && Number(pid) === Number(userId);
+  });
 }
 
-// Access = a listed participant, OR an admin/superadmin on a support thread.
 function canAccess(conversation, user) {
   if (isParticipant(conversation.participants, user.id)) return true;
   if (
@@ -173,49 +164,48 @@ function canAccess(conversation, user) {
   return false;
 }
 
-/* Participant fields the client profile panel + chat header read. */
-const PARTICIPANT_FIELDS =
-  "userName email role profilePhoto sellerInfo.isVerified sellerInfo.profileImage sellerInfo.logo sellerInfo.businessName deliveryInfo.verificationBadges createdAt";
+const PARTICIPANT_SELECT = {
+  id: true,
+  userName: true,
+  email: true,
+  role: true,
+  profilePhoto: true,
+  createdAt: true,
+  sellerProfile: { select: { isVerified: true, profileImage: true, logo: true, businessName: true } },
+  deliveryProfile: { select: { verificationBadges: { select: { badgeType: true, status: true, approvedAt: true } } } },
+};
 
-/* Resolve every conversation's participant.user for display, from raw ids.
-
-   Buyer/agent/admin participants are real Users and resolve normally. But the
-   SELLER participant on order/shop threads stores a SHOP _id (order items carry
-   sellerId = shopId; product.seller is a Shop ref), which has no matching User
-   and otherwise renders as "Unknown". Those ids are resolved against the Shop
-   collection and presented with the shop's branding — shopName, logo and
-   verified status — so the buyer/admin sees e.g. "ShamsuMall" with its logo and
-   a verified badge. Works for existing AND new conversations (no migration).
-
-   Operates on plain objects (use .lean() / .toObject()); mutates participant.user. */
 async function resolveParticipants(conversations) {
   const ids = new Set();
   for (const c of conversations) {
     for (const p of c.participants || []) {
-      const id = (p.user && (p.user._id || p.user))?.toString();
-      if (id) ids.add(id);
+      const id = p.user?._id || p.user || p.userId;
+      if (id) ids.add(Number(id));
     }
   }
   if (!ids.size) return conversations;
   const idList = [...ids];
 
-  const users = await User.find({ _id: { $in: idList } }).select(PARTICIPANT_FIELDS).lean();
+  const users = await prisma.user.findMany({
+    where: { id: { in: idList } },
+    select: PARTICIPANT_SELECT,
+  });
   const byId = {};
-  users.forEach((u) => { byId[u._id.toString()] = u; });
+  users.forEach((u) => { byId[u.id] = u; });
 
-  // Ids that aren't Users are seller Shop ids — brand them with shop identity.
   const missing = idList.filter((id) => !byId[id]);
   if (missing.length) {
-    const shops = await Shop.find({ _id: { $in: missing } })
-      .select("shopName logo verificationStatus createdAt")
-      .lean();
+    const shops = await prisma.shop.findMany({
+      where: { id: { in: missing } },
+      select: { id: true, shopName: true, logo: true, verificationStatus: true, createdAt: true },
+    });
     shops.forEach((s) => {
-      byId[s._id.toString()] = {
-        _id: s._id,
+      byId[s.id] = {
+        id: s.id,
         userName: s.shopName || "Shop",
         role: "seller",
         profilePhoto: s.logo || "",
-        sellerInfo: {
+        sellerProfile: {
           isVerified: s.verificationStatus === "verified",
           logo: s.logo || "",
           profileImage: s.logo || "",
@@ -229,8 +219,8 @@ async function resolveParticipants(conversations) {
 
   for (const c of conversations) {
     for (const p of c.participants || []) {
-      const id = (p.user && (p.user._id || p.user))?.toString();
-      if (id && byId[id]) p.user = byId[id];
+      const id = p.user?._id || p.user || p.userId;
+      if (id && byId[Number(id)]) p.user = byId[Number(id)];
     }
   }
   return conversations;
@@ -248,26 +238,46 @@ const getOrCreateConversation = async (req, res) => {
       return res.status(403).json({ success: false, message: "You are not part of this conversation." });
     }
 
-    let conversation = await Conversation.findOne({ key: resolved.key });
+    let conversation = await prisma.conversation.findUnique({ where: { key: resolved.key } });
 
     if (!conversation) {
-      conversation = await Conversation.create({
-        key: resolved.key,
-        context: resolved.context,
-        orderRef: resolved.refs.orderRef,
-        subOrderRef: resolved.refs.subOrderRef,
-        jobRef: resolved.refs.jobRef,
-        participants: resolved.participants,
-        title: resolved.title,
+      conversation = await prisma.conversation.create({
+        data: {
+          key: resolved.key,
+          context: resolved.context,
+          title: resolved.title,
+          participants: {
+            create: resolved.participants.map((p) => ({ userId: p.userId, role: p.role })),
+          },
+        },
       });
     } else {
-      // Refresh participants in case an agent was assigned after creation
-      conversation.participants = resolved.participants;
-      conversation.title = conversation.title || resolved.title;
-      await conversation.save();
+      // Refresh participants
+      const existingParticipants = await prisma.conversationParticipant.findMany({
+        where: { conversationId: conversation.id },
+      });
+      const existingIds = new Set(existingParticipants.map((p) => p.userId));
+      const toAdd = resolved.participants.filter((p) => !existingIds.has(p.userId));
+      if (toAdd.length) {
+        await prisma.conversationParticipant.createMany({
+          data: toAdd.map((p) => ({ conversationId: conversation.id, userId: p.userId, role: p.role })),
+        });
+      }
+      if (!conversation.title) {
+        await prisma.conversation.update({
+          where: { id: conversation.id },
+          data: { title: resolved.title },
+        });
+        conversation.title = resolved.title;
+      }
     }
 
-    const data = conversation.toObject();
+    // Reload with participants
+    conversation = await prisma.conversation.findUnique({
+      where: { id: conversation.id },
+      include: { participants: true },
+    });
+    const data = conversation;
     await resolveParticipants([data]);
 
     res.status(200).json({ success: true, data });
@@ -281,29 +291,33 @@ const getOrCreateConversation = async (req, res) => {
 const getMyConversations = async (req, res) => {
   try {
     const isAdmin = req.user.role === "admin" || req.user.role === "superadmin";
-    // Admins also see all support threads (Support Inbox); everyone sees
-    // the conversations they participate in.
-    const filter = isAdmin
-      ? { $or: [{ "participants.user": req.user.id }, { context: "support" }] }
-      : { "participants.user": req.user.id };
 
-    const conversations = await Conversation.find(filter)
-      .sort({ lastMessageAt: -1 })
-      .lean();
+    const conversations = await prisma.conversation.findMany({
+      where: isAdmin
+        ? {
+            OR: [
+              { participants: { some: { userId: Number(req.user.id) } } },
+              { context: "support" },
+            ],
+          }
+        : { participants: { some: { userId: Number(req.user.id) } } },
+      orderBy: { lastMessageAt: "desc" },
+      include: { participants: true },
+    });
 
-    // Attach unread counts
     const withUnread = await Promise.all(
       conversations.map(async (c) => {
-        const unread = await Message.countDocuments({
-          conversation: c._id,
-          sender: { $ne: req.user.id },
-          readBy: { $ne: req.user.id },
+        const unread = await prisma.message.count({
+          where: {
+            conversationId: c.id,
+            senderId: { not: Number(req.user.id) },
+            readBy: { none: { userId: Number(req.user.id) } },
+          },
         });
         return { ...c, unread };
       })
     );
 
-    // Resolve participant identities (sellers → shop branding, others → users).
     await resolveParticipants(withUnread);
 
     res.status(200).json({ success: true, data: withUnread });
@@ -317,7 +331,10 @@ const getMyConversations = async (req, res) => {
 const getMessages = async (req, res) => {
   try {
     const { conversationId } = req.params;
-    const conversation = await Conversation.findById(conversationId);
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: Number(conversationId) },
+      include: { participants: true },
+    });
     if (!conversation) {
       return res.status(404).json({ success: false, message: "Conversation not found." });
     }
@@ -325,23 +342,42 @@ const getMessages = async (req, res) => {
       return res.status(403).json({ success: false, message: "Access denied." });
     }
 
-    const messages = await Message.find({
-      conversation: conversationId,
-      deletedFor: { $ne: req.user.id }, // hide messages this user deleted for themselves
-    })
-      .sort({ createdAt: 1 })
-      .populate("replyTo", "text type senderName sender attachments deleted");
+    const messages = await prisma.message.findMany({
+      where: {
+        conversationId: Number(conversationId),
+        deletedFor: { none: { userId: Number(req.user.id) } },
+      },
+      orderBy: { createdAt: "asc" },
+      include: {
+        replyTo: {
+          select: { id: true, text: true, type: true, senderName: true, senderId: true, deleted: true },
+        },
+        attachments: true,
+        reactions: true,
+        readBy: true,
+      },
+    });
 
     // Mark all incoming messages as read by this user
-    await Message.updateMany(
-      { conversation: conversationId, sender: { $ne: req.user.id }, readBy: { $ne: req.user.id } },
-      { $addToSet: { readBy: req.user.id } }
-    );
+    const unreadMessages = await prisma.message.findMany({
+      where: {
+        conversationId: Number(conversationId),
+        senderId: { not: Number(req.user.id) },
+        readBy: { none: { userId: Number(req.user.id) } },
+      },
+      select: { id: true },
+    });
 
-    // Tell the room this user has read up to now (live read receipts).
-    emitToConversation(conversationId, "message:seen", {
-      conversationId,
-      userId: req.user.id,
+    if (unreadMessages.length) {
+      await prisma.messageReadBy.createMany({
+        data: unreadMessages.map((m) => ({ messageId: m.id, userId: Number(req.user.id) })),
+        skipDuplicates: true,
+      });
+    }
+
+    emitToConversation(Number(conversationId), "message:seen", {
+      conversationId: Number(conversationId),
+      userId: Number(req.user.id),
     });
 
     res.status(200).json({ success: true, data: messages });
@@ -369,7 +405,10 @@ const sendMessage = async (req, res) => {
       return res.status(400).json({ success: false, message: "Message cannot be empty." });
     }
 
-    const conversation = await Conversation.findById(conversationId);
+    let conversation = await prisma.conversation.findUnique({
+      where: { id: Number(conversationId) },
+      include: { participants: true },
+    });
     if (!conversation) {
       return res.status(404).json({ success: false, message: "Conversation not found." });
     }
@@ -377,42 +416,32 @@ const sendMessage = async (req, res) => {
       return res.status(403).json({ success: false, message: "Access denied." });
     }
 
-    // Self-heal stale participant list for order threads. The conversation
-    // is first created at payment time (postPaymentReceiptMessages) before
-    // any agent is assigned; if the agent assignment happened in the past
-    // and missed the participant attach in assignAgentToJob (legacy data),
-    // the agent would never receive socket events and getMyConversations
-    // would hide the thread from them. Re-resolving the context here
-    // ensures every message send pulls in whoever is currently on the
-    // sub-order — buyer, seller (resolved via Shop → User), and the
-    // assigned delivery agent.
-    if (conversation.context === "order" && conversation.orderRef && conversation.subOrderRef) {
+    // Self-heal stale participant list for order threads
+    if (conversation.context === "order" && conversation.orderId && conversation.subOrderId) {
       try {
         const resolved = await resolveContext(
           {
             context: "order",
-            orderId: conversation.orderRef.toString(),
-            subOrderId: conversation.subOrderRef.toString(),
+            orderId: String(conversation.orderId),
+            subOrderId: conversation.subOrderId,
           },
           req.user
         );
         if (resolved?.participants?.length) {
-          const before = new Set(
-            conversation.participants.map((p) => (p.user?._id || p.user)?.toString())
-          );
-          let changed = false;
-          for (const p of resolved.participants) {
-            const id = (p.user?._id || p.user)?.toString();
-            if (id && !before.has(id)) {
-              conversation.participants.push(p);
-              changed = true;
-            }
-          }
-          if (changed) {
-            // Save here so emitMessage below sees the refreshed list and
-            // pings every participant's personal room — including the
-            // agent who was previously missing.
-            await conversation.save();
+          const existingParticipants = await prisma.conversationParticipant.findMany({
+            where: { conversationId: conversation.id },
+          });
+          const existingIds = new Set(existingParticipants.map((p) => p.userId));
+          const toAdd = resolved.participants.filter((p) => !existingIds.has(p.userId));
+          if (toAdd.length) {
+            await prisma.conversationParticipant.createMany({
+              data: toAdd.map((p) => ({ conversationId: conversation.id, userId: p.userId, role: p.role })),
+            });
+            // Reload conversation with updated participants
+            conversation = await prisma.conversation.findUnique({
+              where: { id: conversation.id },
+              include: { participants: true },
+            });
           }
         }
       } catch (refreshErr) {
@@ -420,16 +449,20 @@ const sendMessage = async (req, res) => {
       }
     }
 
-    // When an admin first replies to a support thread, add them as a
-    // participant so they receive socket pings going forward.
+    // When an admin first replies to a support thread, add them as a participant
     if (
       conversation.context === "support" &&
       !isParticipant(conversation.participants, req.user.id)
     ) {
-      conversation.participants.push({ user: req.user.id, role: req.user.role });
+      await prisma.conversationParticipant.upsert({
+        where: {
+          conversationId_userId: { conversationId: conversation.id, userId: Number(req.user.id) },
+        },
+        update: { role: req.user.role },
+        create: { conversationId: conversation.id, userId: Number(req.user.id), role: req.user.role },
+      });
     }
 
-    // Infer type when not provided.
     let msgType = type;
     if (!msgType) {
       if (cardData) msgType = "order";
@@ -438,28 +471,38 @@ const sendMessage = async (req, res) => {
       else msgType = "text";
     }
 
-    let message = await Message.create({
-      conversation: conversationId,
-      sender: req.user.id,
-      senderName: req.user.userName,
-      senderRole: req.user.role,
-      type: msgType,
-      text: (text || "").trim(),
-      attachments,
-      cardData: cardData || null,
-      replyTo: replyTo || null,
-      readBy: [req.user.id],
+    const message = await prisma.message.create({
+      data: {
+        conversationId: Number(conversationId),
+        senderId: Number(req.user.id),
+        senderName: req.user.userName,
+        senderRole: req.user.role,
+        type: msgType,
+        text: (text || "").trim(),
+        cardData: cardData || undefined,
+        replyToId: replyTo ? Number(replyTo) : undefined,
+        attachments: attachments.length ? { create: attachments } : undefined,
+        readBy: { create: [{ userId: Number(req.user.id) }] },
+      },
+      include: {
+        replyTo: {
+          select: { id: true, text: true, type: true, senderName: true, senderId: true, attachments: true, deleted: true },
+        },
+        attachments: true,
+        reactions: true,
+        readBy: true,
+      },
     });
 
-    if (replyTo) {
-      message = await message.populate("replyTo", "text type senderName sender attachments deleted");
-    }
+    await prisma.conversation.update({
+      where: { id: conversation.id },
+      data: {
+        lastMessage: previewFor(message),
+        lastMessageAt: message.createdAt,
+      },
+    });
 
-    conversation.lastMessage = previewFor(message);
-    conversation.lastMessageAt = message.createdAt;
-    await conversation.save();
-
-    emitMessage(conversation, message.toObject());
+    emitMessage(conversation, message);
 
     res.status(201).json({ success: true, data: message });
   } catch (e) {
@@ -478,20 +521,32 @@ const editMessage = async (req, res) => {
     const { message, conversation, error } = await loadMessageForActor(req.params.messageId, req.user);
     if (error) return res.status(error.status).json({ success: false, message: error.message });
 
-    if (message.sender.toString() !== req.user.id) {
+    if (message.senderId !== Number(req.user.id)) {
       return res.status(403).json({ success: false, message: "You can only edit your own messages." });
     }
     if (message.deleted) {
       return res.status(400).json({ success: false, message: "Message was deleted." });
     }
 
-    message.text = text.trim();
-    message.edited = true;
-    message.editedAt = new Date();
-    await message.save();
+    const updatedMessage = await prisma.message.update({
+      where: { id: message.id },
+      data: {
+        text: text.trim(),
+        edited: true,
+        editedAt: new Date(),
+      },
+      include: {
+        replyTo: {
+          select: { id: true, text: true, type: true, senderName: true, senderId: true, attachments: true, deleted: true },
+        },
+        attachments: true,
+        reactions: true,
+        readBy: true,
+      },
+    });
 
-    emitToConversation(conversation._id, "message:updated", message.toObject());
-    res.status(200).json({ success: true, data: message });
+    emitToConversation(conversation.id, "message:updated", updatedMessage);
+    res.status(200).json({ success: true, data: updatedMessage });
   } catch (e) {
     console.error("[editMessage]", e);
     res.status(500).json({ success: false, message: "Server error." });
@@ -505,20 +560,35 @@ const deleteMessageForEveryone = async (req, res) => {
     if (error) return res.status(error.status).json({ success: false, message: error.message });
 
     const isAdmin = req.user.role === "admin" || req.user.role === "superadmin";
-    if (message.sender.toString() !== req.user.id && !isAdmin) {
+    if (message.senderId !== Number(req.user.id) && !isAdmin) {
       return res.status(403).json({ success: false, message: "Not allowed." });
     }
 
-    message.deleted = true;
-    message.deletedAt = new Date();
-    message.text = "";
-    message.attachments = [];
-    message.cardData = null;
-    message.reactions = [];
-    await message.save();
+    // Clear related data and tombstone the message
+    await prisma.$transaction([
+      prisma.messageReaction.deleteMany({ where: { messageId: message.id } }),
+      prisma.messageReadBy.deleteMany({ where: { messageId: message.id } }),
+      prisma.messageDeletedFor.deleteMany({ where: { messageId: message.id } }),
+      prisma.messageAttachment.deleteMany({ where: { messageId: message.id } }),
+      prisma.message.update({
+        where: { id: message.id },
+        data: {
+          deleted: true,
+          deletedAt: new Date(),
+          text: "",
+          cardData: undefined,
+          replyToId: null,
+        },
+      }),
+    ]);
 
-    emitToConversation(conversation._id, "message:deleted", { _id: message._id.toString() });
-    res.status(200).json({ success: true, data: { _id: message._id } });
+    const updatedMessage = await prisma.message.findUnique({
+      where: { id: message.id },
+      include: { reactions: true },
+    });
+
+    emitToConversation(conversation.id, "message:deleted", { id: message.id });
+    res.status(200).json({ success: true, data: { id: message.id } });
   } catch (e) {
     console.error("[deleteMessageForEveryone]", e);
     res.status(500).json({ success: false, message: "Server error." });
@@ -531,8 +601,14 @@ const deleteMessageForMe = async (req, res) => {
     const { message, error } = await loadMessageForActor(req.params.messageId, req.user);
     if (error) return res.status(error.status).json({ success: false, message: error.message });
 
-    await Message.updateOne({ _id: message._id }, { $addToSet: { deletedFor: req.user.id } });
-    res.status(200).json({ success: true, data: { _id: message._id } });
+    await prisma.messageDeletedFor.upsert({
+      where: {
+        messageId_userId: { messageId: message.id, userId: Number(req.user.id) },
+      },
+      update: {},
+      create: { messageId: message.id, userId: Number(req.user.id) },
+    });
+    res.status(200).json({ success: true, data: { id: message.id } });
   } catch (e) {
     console.error("[deleteMessageForMe]", e);
     res.status(500).json({ success: false, message: "Server error." });
@@ -548,19 +624,36 @@ const reactToMessage = async (req, res) => {
     const { message, conversation, error } = await loadMessageForActor(req.params.messageId, req.user);
     if (error) return res.status(error.status).json({ success: false, message: error.message });
 
-    const mine = message.reactions.find((r) => r.user.toString() === req.user.id);
-    if (mine && mine.emoji === emoji) {
-      // same emoji → remove (toggle off)
-      message.reactions = message.reactions.filter((r) => r.user.toString() !== req.user.id);
-    } else if (mine) {
-      mine.emoji = emoji; // switch emoji
-    } else {
-      message.reactions.push({ user: req.user.id, emoji });
-    }
-    await message.save();
+    const existingReaction = await prisma.messageReaction.findUnique({
+      where: { messageId_userId: { messageId: message.id, userId: Number(req.user.id) } },
+    });
 
-    emitToConversation(conversation._id, "message:updated", message.toObject());
-    res.status(200).json({ success: true, data: message });
+    if (existingReaction) {
+      if (existingReaction.emoji === emoji) {
+        await prisma.messageReaction.delete({ where: { id: existingReaction.id } });
+      } else {
+        await prisma.messageReaction.update({ where: { id: existingReaction.id }, data: { emoji } });
+      }
+    } else {
+      await prisma.messageReaction.create({
+        data: { messageId: message.id, userId: Number(req.user.id), emoji },
+      });
+    }
+
+    const updatedMessage = await prisma.message.findUnique({
+      where: { id: message.id },
+      include: {
+        replyTo: {
+          select: { id: true, text: true, type: true, senderName: true, senderId: true, attachments: true, deleted: true },
+        },
+        attachments: true,
+        reactions: true,
+        readBy: true,
+      },
+    });
+
+    emitToConversation(conversation.id, "message:updated", updatedMessage);
+    res.status(200).json({ success: true, data: updatedMessage });
   } catch (e) {
     console.error("[reactToMessage]", e);
     res.status(500).json({ success: false, message: "Server error." });

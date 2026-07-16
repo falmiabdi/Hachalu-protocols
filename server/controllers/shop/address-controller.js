@@ -1,4 +1,4 @@
-const Address = require("../../models/Address");
+const prisma = require("../../lib/prisma");
 
 const addAddress = async (req, res) => {
   try {
@@ -11,16 +11,16 @@ const addAddress = async (req, res) => {
       });
     }
 
-    const newlyCreatedAddress = new Address({
-      userId,
-      address,
-      city,
-      pincode,
-      notes,
-      phone,
+    const newlyCreatedAddress = await prisma.address.create({
+      data: {
+        userId: Number(userId),
+        address,
+        city,
+        pincode,
+        notes,
+        phone,
+      },
     });
-
-    await newlyCreatedAddress.save();
 
     res.status(201).json({
       success: true,
@@ -45,7 +45,9 @@ const fetchAllAddress = async (req, res) => {
       });
     }
 
-    const addressList = await Address.find({ userId });
+    const addressList = await prisma.address.findMany({
+      where: { userId: Number(userId) },
+    });
 
     res.status(200).json({
       success: true,
@@ -72,14 +74,12 @@ const editAddress = async (req, res) => {
       });
     }
 
-    const address = await Address.findOneAndUpdate(
-      {
-        _id: addressId,
-        userId,
+    const address = await prisma.address.findFirst({
+      where: {
+        id: Number(addressId),
+        userId: Number(userId),
       },
-      formData,
-      { new: true }
-    );
+    });
 
     if (!address) {
       return res.status(404).json({
@@ -88,9 +88,14 @@ const editAddress = async (req, res) => {
       });
     }
 
+    const updatedAddress = await prisma.address.update({
+      where: { id: Number(addressId) },
+      data: formData,
+    });
+
     res.status(200).json({
       success: true,
-      data: address,
+      data: updatedAddress,
     });
   } catch (e) {
     console.log(e);
@@ -111,7 +116,12 @@ const deleteAddress = async (req, res) => {
       });
     }
 
-    const address = await Address.findOneAndDelete({ _id: addressId, userId });
+    const address = await prisma.address.findFirst({
+      where: {
+        id: Number(addressId),
+        userId: Number(userId),
+      },
+    });
 
     if (!address) {
       return res.status(404).json({
@@ -119,6 +129,8 @@ const deleteAddress = async (req, res) => {
         message: "Address not found",
       });
     }
+
+    await prisma.address.delete({ where: { id: Number(addressId) } });
 
     res.status(200).json({
       success: true,

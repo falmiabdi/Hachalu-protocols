@@ -1,4 +1,4 @@
-const Product = require("../../models/Product");
+const prisma = require("../../lib/prisma");
 
 const searchProducts = async (req, res) => {
   try {
@@ -10,18 +10,17 @@ const searchProducts = async (req, res) => {
       });
     }
 
-    const regEx = new RegExp(keyword, "i");
-
-    const createSearchQuery = {
-      $or: [
-        { title: regEx },
-        { description: regEx },
-        { category: regEx },
-        { brand: regEx },
-      ],
-    };
-
-    const searchResults = await Product.find(createSearchQuery).populate("seller");
+    const searchResults = await prisma.product.findMany({
+      where: {
+        OR: [
+          { title: { contains: keyword, mode: "insensitive" } },
+          { description: { contains: keyword, mode: "insensitive" } },
+          { category: { contains: keyword, mode: "insensitive" } },
+          { brand: { contains: keyword, mode: "insensitive" } },
+        ],
+      },
+      include: { shop: true },
+    });
 
     res.status(200).json({
       success: true,

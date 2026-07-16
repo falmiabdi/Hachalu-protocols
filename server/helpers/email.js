@@ -19,7 +19,7 @@ const USE_BREVO_API =
 
 // Parse an RFC-style "Name <email>" string into Brevo's sender object.
 const parseSender = (raw) => {
-  const fallback = { name: "StarGebeya", email: process.env.GMAIL_USER || "noreply@stargebeya.com" };
+  const fallback = { name: "Hachaaluu Protocols", email: process.env.GMAIL_USER || "noreply@hachaalu.com" };
   if (!raw) return fallback;
   const m = raw.match(/^\s*(.*?)\s*<\s*([^>]+)\s*>\s*$/);
   if (m) return { name: m[1] || fallback.name, email: m[2] };
@@ -183,8 +183,10 @@ if (USE_BREVO_API) {
      )
 ───────────────────────────────────────────────────────────── */
 const sendEmail = async (to, subject, htmlBody, textBody) => {
+  console.log(`[Email:send] ⏸ SMTP DISABLED — skipping email to=${to} subject="${subject}"`);
+  return { success: true, messageId: "smtp-disabled" };
   const from =
-    process.env.EMAIL_FROM || process.env.GMAIL_USER || "noreply@stargebeya.com";
+    process.env.EMAIL_FROM || process.env.GMAIL_USER || "noreply@hachaalu.com";
   console.log(`[Email:send] → attempting send | to=${to} from=${from} subject="${subject}"`);
 
   /* ── Brevo HTTPS API path ─────────────────────────────────── */
@@ -275,7 +277,7 @@ const emailTemplates = {
 
         <p>
           <a href="${loginUrl}" style="background-color: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">
-            Log in to StarGebeya
+            Log in to Hachaaluu Protocols
           </a>
         </p>
 
@@ -420,7 +422,7 @@ const emailTemplates = {
 const buildSellerRegistrationText = (name, email, password, loginUrl) =>
   `Dear ${name},
 
-Your StarGebeya seller account has been created by our admin team.
+Your Hachaaluu Protocols seller account has been created by our admin team.
 
 Email: ${email}
 Initial Password: ${password}
@@ -434,7 +436,7 @@ Steps:
 3. Wait for admin verification before uploading products
 
 Best regards,
-StarGebeya Team`;
+Hachaaluu Protocols Team`;
 
 const buildDeliveryConfirmationText = (buyerName, agentName, orderId, viewOrderUrl) =>
   `Dear ${buyerName || "Buyer"},

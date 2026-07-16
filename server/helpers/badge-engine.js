@@ -1,22 +1,6 @@
-/**
- * SELLER BADGE ENGINE
- *
- * computeTier(metrics)        → pure: returns "none|bronze|silver|gold"
- * collectSellerMetrics(id)    → aggregates live metrics from Orders + User
- * recomputeSellerBadge(id)    → collects metrics, computes tier, persists,
- *                               and returns the updated snapshot.
- *
- * Call recomputeSellerBadge(sellerUserId) on events that move a metric:
- *   - a sub-order for this seller reaches delivered/completed
- *   - a new buyer review is recorded for the seller
- *   - the seller completes a purchase on-platform
- */
-const mongoose = require("mongoose");
-const User = require("../models/User");
-const Order = require("../models/Order");
+const prisma = require("../lib/prisma");
 const { TIERS, TIER_ORDER } = require("../config/badge-tiers");
 
-/** Pure tier calculation from a metrics object. */
 function computeTier(m) {
   for (const tier of TIER_ORDER) {
     const t = TIERS[tier];
@@ -32,58 +16,76 @@ function computeTier(m) {
   return "none";
 }
 
-/**
- * Aggregate the four metrics for a seller (by their User _id).
- * servicesSold / materialsPurchased are counted as UNITS (sum of quantity).
- */
 async function collectSellerMetrics(sellerUserId) {
-  const idStr = sellerUserId.toString();
+  const idStr = String(sellerUserId);
 
-  // Units SOLD by this seller (delivered/completed sub-orders).
-  const soldAgg = await Order.aggregate([
-    { $unwind: "$subOrders" },
-    { $match: { "subOrders.status": { $in: ["delivered", "completed"] } } },
-    { $unwind: "$subOrders.items" },
-    { $match: { "subOrders.items.sellerId": idStr } },
-    { $group: { _id: null, units: { $sum: { $ifNull: ["$subOrders.items.quantity", 1] } } } },
-  ]);
+  // Units SOLD by this seller (delivered/completed sub-orders)
+  const soldSubOrders = await prisma.subOrder.findMany({
+    where: {
+      status: { in: ["delivered", "completed"] },
+      items: { some: { sellerId: idStr } },
+    },
+    include: { items: true },
+  });
+  const servicesSold = soldSubOrders.reduce((sum, sub) => {
+    const sellerItems = sub.items.filter((it) => it.sellerId === idStr);
+    return sum + sellerItems.reduce((s, it) => s + (it.quantity || 1), 0);
+  }, 0);
 
-  // Units PURCHASED by this seller acting as a buyer (their own paid orders).
-  const boughtAgg = await Order.aggregate([
-    { $match: { userId: idStr, paymentStatus: "paid" } },
-    { $unwind: "$subOrders" },
-    { $unwind: "$subOrders.items" },
-    { $group: { _id: null, units: { $sum: { $ifNull: ["$subOrders.items.quantity", 1] } } } },
-  ]);
+  // Units PURCHASED by this seller acting as a buyer
+  const boughtOrders = await prisma.order.findMany({
+    where: {
+      userId: Number(sellerUserId),
+      paymentStatus: "paid",
+    },
+    include: { subOrders: { include: { items: true } } },
+  });
+  const materialsPurchased = boughtOrders.reduce((sum, order) => {
+    return sum + order.subOrders.reduce((s, sub) => {
+      return s + sub.items.reduce((i, it) => i + (it.quantity || 1), 0);
+    }, 0);
+  }, 0);
 
-  const user = await User.findById(sellerUserId).select("sellerInfo.rating sellerInfo.totalRatings");
+  const user = await prisma.user.findUnique({
+    where: { id: Number(sellerUserId) },
+    select: {
+      sellerProfile: {
+        select: { rating: true, totalRatings: true },
+      },
+    },
+  });
 
   return {
-    servicesSold: soldAgg[0]?.units || 0,
-    materialsPurchased: boughtAgg[0]?.units || 0,
-    reviewsReceived: user?.sellerInfo?.totalRatings || 0,
-    avgRating: user?.sellerInfo?.rating || 0,
+    servicesSold,
+    materialsPurchased,
+    reviewsReceived: user?.sellerProfile?.totalRatings || 0,
+    avgRating: user?.sellerProfile?.rating || 0,
   };
 }
 
-/**
- * Recompute + persist the seller's badge tier. Returns
- * { metrics, badgeTier, changed }.
- */
 async function recomputeSellerBadge(sellerUserId) {
-  const user = await User.findById(sellerUserId);
-  if (!user || user.role !== "seller") return null;
+  const user = await prisma.user.findUnique({
+    where: { id: Number(sellerUserId) },
+    include: { sellerProfile: true },
+  });
+  if (!user || user.role !== "seller" || !user.sellerProfile) return null;
 
   const metrics = await collectSellerMetrics(sellerUserId);
   const nextTier = computeTier(metrics);
-  const changed = user.sellerInfo.badgeTier !== nextTier;
+  const changed = user.sellerProfile.badgeTier !== nextTier;
 
-  user.sellerInfo.metrics = metrics;
+  const updateData = {};
   if (changed) {
-    user.sellerInfo.badgeTier = nextTier;
-    user.sellerInfo.badgeTierAwardedAt = new Date();
+    updateData.badgeTier = nextTier;
+    updateData.badgeTierAwardedAt = new Date();
   }
-  await user.save();
+
+  if (Object.keys(updateData).length) {
+    await prisma.sellerProfile.update({
+      where: { id: user.sellerProfile.id },
+      data: updateData,
+    });
+  }
 
   return { metrics, badgeTier: nextTier, changed };
 }

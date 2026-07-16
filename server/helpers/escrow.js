@@ -1,82 +1,63 @@
-const Order = require("../models/Order");
-const DeliveryJob = require("../models/DeliveryJob");
-const User = require("../models/User");
-const Conversation = require("../models/Conversation");
-const Message = require("../models/Message");
-const PlatformConfig = require("../models/PlatformConfig");
+const prisma = require("../lib/prisma");
 const { emitMessage, emitToConversation } = require("./socket");
 const { logAudit } = require("./audit");
 const { recomputeAgentSuccessRate } = require("./feedback");
 
-/**
- * Post a system "card" message into the order's conversation. Used to
- * announce buyer confirmation, escrow release, admin action, etc., so
- * every party sees the same audit trail inline with their chat.
- *
- * Mirrors the postPaymentReceiptMessages pattern in
- * controllers/shop/order-controller.js — best-effort, never throws into
- * the caller's request flow.
- */
 async function postOrderSystemCard({ order, subOrder, kind, text, cardData, senderRole = "system" }) {
-  const key = `order:${order._id}:${subOrder._id}`;
-  const conversation = await Conversation.findOne({ key });
+  const key = `order:${order.id}:${subOrder.id}`;
+  const conversation = await prisma.conversation.findUnique({ where: { key } });
   if (!conversation) return null;
 
-  const message = await Message.create({
-    conversation: conversation._id,
-    sender: order.userId,         // attribute to the buyer-of-record; Message requires a sender ObjectId
-    senderName: "System",
-    senderRole,
-    type: "system",
-    text,
-    cardData: { kind, ...(cardData || {}) },
-    readBy: [],
+  const message = await prisma.message.create({
+    data: {
+      conversationId: conversation.id,
+      senderId: order.userId,
+      senderName: "System",
+      senderRole,
+      type: "system",
+      text,
+      cardData: { kind, ...(cardData || {}) },
+    },
   });
 
-  conversation.lastMessage = text || `[${kind}]`;
-  conversation.lastMessageAt = message.createdAt;
-  await conversation.save();
+  await prisma.conversation.update({
+    where: { id: conversation.id },
+    data: {
+      lastMessage: text || `[${kind}]`,
+      lastMessageAt: message.createdAt,
+    },
+  });
 
   try {
-    emitMessage(conversation, message.toObject());
+    emitMessage(conversation, message);
   } catch (emitErr) {
     console.warn(`[postOrderSystemCard:${kind}] socket emit failed:`, emitErr.message);
   }
   return { conversation, message };
 }
 
-/**
- * Push a new outcome onto an agent's FIFO window and refresh their
- * cached successRate. Capped at 50 via $slice.
- */
 async function recordAgentOutcome(agentId, jobId, outcome) {
   if (!agentId) return;
-  await User.updateOne(
-    { _id: agentId },
-    {
-      $push: {
-        "deliveryInfo.recentJobOutcomes": {
-          $each: [{ jobId, outcome, at: new Date() }],
-          $slice: -50,
-        },
-      },
-    }
-  );
-  await recomputeAgentSuccessRate(agentId);
+  const agentIdNum = typeof agentId === "object" ? agentId.id || agentId : Number(agentId);
+  const jobIdNum = typeof jobId === "object" ? jobId.id || jobId : Number(jobId);
+
+  // Find the agent's delivery profile
+  const agent = await prisma.user.findUnique({
+    where: { id: agentIdNum },
+    select: { deliveryProfile: { select: { id: true } } },
+  });
+  if (!agent?.deliveryProfile) return;
+
+  await prisma.deliveryJobOutcome.create({
+    data: {
+      deliveryProfileId: agent.deliveryProfile.id,
+      jobId: jobIdNum,
+      outcome,
+    },
+  });
+  await recomputeAgentSuccessRate(agentIdNum);
 }
 
-/**
- * Release escrow for a single sub-order.
- *
- * Triggered either by the buyer's confirmation form (triggeredBy:
- * "buyer") or by an admin override (triggeredBy: "admin"). Idempotent:
- * if the sub-order already has escrowReleasedAt, the function returns
- * early without double-crediting the agent.
- *
- * Refuses to release while order.disputeStatus === "open".
- *
- * Returns { released: boolean, reason?: string }.
- */
 async function releaseEscrowForSubOrder(order, subOrder, opts = {}) {
   const { triggeredBy = "buyer", actor, reason } = opts;
 
@@ -88,82 +69,121 @@ async function releaseEscrowForSubOrder(order, subOrder, opts = {}) {
   }
 
   const now = new Date();
-  const config = await PlatformConfig.getConfig();
-  const holdDays = config.commissionSettings?.escrowHoldDays || 3;
-  const deliveryFeePercent = config.commissionSettings?.deliveryFeePercent || 10;
+
+  // Fetch PlatformConfig
+  let config = await prisma.platformConfig.findUnique({ where: { id: 1 } });
+  if (!config) {
+    config = await prisma.platformConfig.create({ data: { id: 1 } });
+  }
+  const holdDays = config.escrowHoldDays || 3;
+  const deliveryFeePercent = config.deliveryFeePercent || 10;
 
   /* ── Credit the assigned delivery agent ───────────────────────── */
   let job = null;
   let earnings = 0;
-  if (subOrder.deliveryAgent) {
-    job = await DeliveryJob.findOne({
-      orderRef: order._id,
-      subOrderRef: subOrder._id,
+  if (subOrder.deliveryAgentId) {
+    job = await prisma.deliveryJob.findFirst({
+      where: {
+        orderId: order.id,
+        subOrderId: subOrder.id,
+      },
+      include: { locations: true },
     });
     if (job) {
       const commission = (job.payout * deliveryFeePercent) / 100;
       earnings = job.payout - commission;
 
-      await User.findByIdAndUpdate(subOrder.deliveryAgent, {
-        $inc: {
-          "deliveryInfo.completedJobs": 1,
-          "deliveryInfo.monthlyEarnings": earnings,
-          "deliveryInfo.confirmedDeliveries": 1,
+      // Increment delivery stats on the agent's DeliveryProfile
+      const agent = await prisma.user.findUnique({
+        where: { id: subOrder.deliveryAgentId },
+        select: { deliveryProfile: { select: { id: true } } },
+      });
+      if (agent?.deliveryProfile) {
+        await prisma.deliveryProfile.update({
+          where: { id: agent.deliveryProfile.id },
+          data: {
+            completedJobs: { increment: 1 },
+            monthlyEarnings: { increment: earnings },
+            confirmedDeliveries: { increment: 1 },
+          },
+        });
+      }
+
+      await recordAgentOutcome(subOrder.deliveryAgentId, job.id, "confirmed");
+
+      // Update job status
+      const deliveryLoc = job.locations.find((l) => l.locationType === "delivery");
+      await prisma.deliveryJob.update({
+        where: { id: job.id },
+        data: {
+          status: "closed",
+          buyerConfirmedAt: now,
+          closedAt: now,
+          historyArchived: true,
+          trackingLogs: {
+            create: {
+              status: "closed",
+              note:
+                triggeredBy === "admin"
+                  ? `Admin force-released escrow${reason ? `: ${reason}` : ""}.`
+                  : "Buyer confirmed receipt — escrow released.",
+              location: deliveryLoc?.address || "Destination",
+              updatedBy: triggeredBy === "admin" ? "system" : "poster",
+            },
+          },
         },
       });
-
-      await recordAgentOutcome(subOrder.deliveryAgent, job._id, "confirmed");
-
-      job.status = "closed";
-      job.buyerConfirmedAt = now;
-      job.closedAt = now;
-      job.historyArchived = true;
-      job.trackingLogs.unshift({
-        timestamp: now,
-        status: "closed",
-        note:
-          triggeredBy === "admin"
-            ? `Admin force-released escrow${reason ? `: ${reason}` : ""}.`
-            : "Buyer confirmed receipt — escrow released.",
-        location: job.deliveryLocation?.address || "Destination",
-        updatedBy: triggeredBy === "admin" ? "system" : "poster",
-      });
-      await job.save();
     }
   }
 
   /* ── Sub-order bookkeeping ────────────────────────────────────── */
-  subOrder.status = "closed";
-  subOrder.escrowReleasedAt = now;
-  if (!subOrder.trackingInfo) subOrder.trackingInfo = {};
-  if (!Array.isArray(subOrder.trackingInfo.statusHistory)) {
-    subOrder.trackingInfo.statusHistory = [];
-  }
-  subOrder.trackingInfo.statusHistory.push({
-    status: "closed",
-    timestamp: now,
-    note:
-      triggeredBy === "admin"
-        ? `Admin force-released escrow${reason ? `: ${reason}` : ""}.`
-        : "Buyer confirmed receipt; escrow released.",
+  await prisma.subOrder.update({
+    where: { id: subOrder.id },
+    data: { status: "closed", escrowReleasedAt: now },
   });
 
+  // Create tracking status entry
+  const tracking = await prisma.subOrderTracking.findUnique({
+    where: { subOrderId: subOrder.id },
+  });
+  if (tracking) {
+    await prisma.trackingStatusEntry.create({
+      data: {
+        subOrderTrackingId: tracking.id,
+        status: "closed",
+        note:
+          triggeredBy === "admin"
+            ? `Admin force-released escrow${reason ? `: ${reason}` : ""}.`
+            : "Buyer confirmed receipt; escrow released.",
+      },
+    });
+  }
+
   /* ── Parent-order rollup: every sub closed → release order ────── */
-  const allClosed = (order.subOrders || []).every(
+  const allSubOrders = await prisma.subOrder.findMany({
+    where: { orderId: order.id },
+    select: { id: true, status: true },
+  });
+  const allClosed = allSubOrders.every(
     (s) =>
-      s._id.equals(subOrder._id) ||
+      s.id === subOrder.id ||
       s.status === "closed" ||
       s.status === "completed" ||
       s.status === "cancelled"
   );
+
+  const orderUpdate = {};
   if (allClosed) {
-    order.orderStatus = "completed";
-    order.escrowStatus = "released";
-    order.payoutDate = new Date(Date.now() + holdDays * 24 * 60 * 60 * 1000);
-    order.closedAt = now;
+    orderUpdate.orderStatus = "completed";
+    orderUpdate.escrowStatus = "released";
+    orderUpdate.payoutDate = new Date(Date.now() + holdDays * 24 * 60 * 60 * 1000);
+    orderUpdate.closedAt = now;
   }
 
-  await order.save();
+  await prisma.order.update({
+    where: { id: order.id },
+    data: orderUpdate,
+  });
 
   /* ── Side effects (best-effort) ───────────────────────────────── */
   try {
@@ -188,12 +208,15 @@ async function releaseEscrowForSubOrder(order, subOrder, opts = {}) {
   }
 
   try {
-    const key = `order:${order._id}:${subOrder._id}`;
-    const conv = await Conversation.findOne({ key }).select("_id");
+    const key = `order:${order.id}:${subOrder.id}`;
+    const conv = await prisma.conversation.findUnique({
+      where: { key },
+      select: { id: true },
+    });
     if (conv) {
-      emitToConversation(conv._id, "escrow:released", {
-        orderId: order._id.toString(),
-        subOrderId: subOrder._id.toString(),
+      emitToConversation(conv.id, "escrow:released", {
+        orderId: order.id,
+        subOrderId: subOrder.id,
         at: now.toISOString(),
         triggeredBy,
       });
@@ -202,9 +225,9 @@ async function releaseEscrowForSubOrder(order, subOrder, opts = {}) {
     console.warn("[releaseEscrowForSubOrder] emit failed:", emitErr.message);
   }
 
-  await logAudit(actor, "escrow.release", "order", order._id, {
+  await logAudit(actor, "escrow.release", "order", order.id, {
     triggeredBy,
-    subOrderId: subOrder._id.toString(),
+    subOrderId: subOrder.id,
     reason: reason || "",
     earnings,
   });

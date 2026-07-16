@@ -1,4 +1,4 @@
-const Order = require("../../models/Order");
+const prisma = require("../../lib/prisma");
 const { releaseEscrowForSubOrder, postOrderSystemCard } = require("../../helpers/escrow");
 const { getPendingPromptsFor } = require("../../helpers/feedback");
 
@@ -13,14 +13,16 @@ const { getPendingPromptsFor } = require("../../helpers/feedback");
 const getConfirmationState = async (req, res) => {
   try {
     const { orderId, subOrderId } = req.params;
-    const order = await Order.findById(orderId);
+    const order = await prisma.order.findUnique({ where: { id: Number(orderId) } });
     if (!order) return res.status(404).json({ success: false, message: "Order not found." });
 
-    if (order.userId?.toString() !== req.user.id) {
+    if (order.userId !== req.user.id) {
       return res.status(403).json({ success: false, message: "Not your order." });
     }
 
-    const subOrder = order.subOrders.id(subOrderId);
+    const subOrder = await prisma.subOrder.findFirst({
+      where: { id: Number(subOrderId), orderId: Number(orderId) },
+    });
     if (!subOrder) return res.status(404).json({ success: false, message: "Sub-order not found." });
 
     const pendingPrompts = await getPendingPromptsFor({ order, subOrder, requester: req.user });
@@ -31,8 +33,15 @@ const getConfirmationState = async (req, res) => {
         subOrderStatus: subOrder.status,
         isAwaitingBuyerConfirmation:
           subOrder.status === "awaiting_buyer_confirmation" ||
-          (subOrder.status === "delivered" && !subOrder.buyerConfirmation?.confirmedAt),
-        buyerConfirmation: subOrder.buyerConfirmation || null,
+          (subOrder.status === "delivered" && !subOrder.buyerConfirmedAt),
+        buyerConfirmation: subOrder.buyerAgreed
+          ? {
+              confirmedAt: subOrder.buyerConfirmedAt,
+              signature: subOrder.buyerSignature,
+              agreed: subOrder.buyerAgreed,
+              note: subOrder.buyerNote,
+            }
+          : null,
         escrowReleasedAt: subOrder.escrowReleasedAt || null,
         orderDisputeStatus: order.disputeStatus || "none",
         pendingPrompts,
@@ -72,10 +81,10 @@ const confirmReceipt = async (req, res) => {
       });
     }
 
-    const order = await Order.findById(orderId);
+    const order = await prisma.order.findUnique({ where: { id: Number(orderId) } });
     if (!order) return res.status(404).json({ success: false, message: "Order not found." });
 
-    if (order.userId?.toString() !== req.user.id) {
+    if (order.userId !== req.user.id) {
       return res.status(403).json({ success: false, message: "Not your order." });
     }
 
@@ -86,7 +95,9 @@ const confirmReceipt = async (req, res) => {
       });
     }
 
-    const subOrder = order.subOrders.id(subOrderId);
+    const subOrder = await prisma.subOrder.findFirst({
+      where: { id: Number(subOrderId), orderId: Number(orderId) },
+    });
     if (!subOrder) return res.status(404).json({ success: false, message: "Sub-order not found." });
 
     // Allow both the new gate state and the legacy "delivered" state so
@@ -100,14 +111,22 @@ const confirmReceipt = async (req, res) => {
       });
     }
 
-    subOrder.buyerConfirmation = {
-      confirmedAt: new Date(),
-      signature: signature.trim(),
-      agreed: true,
-      note: typeof note === "string" ? note.trim() : "",
-    };
+    // Update the sub-order with buyer confirmation data
+    await prisma.subOrder.update({
+      where: { id: subOrder.id },
+      data: {
+        buyerConfirmedAt: new Date(),
+        buyerSignature: signature.trim(),
+        buyerAgreed: true,
+        buyerNote: typeof note === "string" ? note.trim() : "",
+      },
+    });
 
-    const result = await releaseEscrowForSubOrder(order, subOrder, {
+    const updatedSubOrder = await prisma.subOrder.findUnique({
+      where: { id: subOrder.id },
+    });
+
+    const result = await releaseEscrowForSubOrder(order, updatedSubOrder, {
       triggeredBy: "buyer",
       actor: req.user,
     });
@@ -128,12 +147,12 @@ const confirmReceipt = async (req, res) => {
     try {
       await postOrderSystemCard({
         order,
-        subOrder,
+        subOrder: updatedSubOrder,
         kind: "buyer-confirmation",
         text: `Buyer signed the receipt confirmation${note ? `: ${String(note).slice(0, 200)}` : ""}.`,
         cardData: {
           signature: signature.trim(),
-          confirmedAt: subOrder.buyerConfirmation.confirmedAt,
+          confirmedAt: updatedSubOrder.buyerConfirmedAt,
           note: typeof note === "string" ? note.trim() : "",
         },
         senderRole: "user",
@@ -141,11 +160,11 @@ const confirmReceipt = async (req, res) => {
 
       // Follow-up rating prompt — optional for the buyer, the UI uses
       // it to render the rating widgets.
-      const prompts = await getPendingPromptsFor({ order, subOrder, requester: req.user });
+      const prompts = await getPendingPromptsFor({ order, subOrder: updatedSubOrder, requester: req.user });
       if (prompts.length) {
         await postOrderSystemCard({
           order,
-          subOrder,
+          subOrder: updatedSubOrder,
           kind: "rating-prompt",
           text: "Optional: leave feedback for the seller and the delivery agent.",
           cardData: { targets: prompts },
@@ -158,7 +177,7 @@ const confirmReceipt = async (req, res) => {
     res.status(200).json({
       success: true,
       data: {
-        subOrderStatus: subOrder.status,
+        subOrderStatus: updatedSubOrder.status,
         escrowStatus: order.escrowStatus,
         closedAt: order.closedAt,
         earnings: result.earnings || 0,

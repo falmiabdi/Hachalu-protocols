@@ -1,5 +1,4 @@
-const Product = require("../../models/Product");
-const Shop = require("../../models/Shop");
+const prisma = require("../../lib/prisma");
 const { imageUploadUtil } = require("../../helpers/cloudinary");
 
 /* ─────────────────────────────────────────────────────────────
@@ -34,22 +33,22 @@ const uploadProductImage = async (req, res) => {
 ───────────────────────────────────────────────────────────── */
 const getSellerProducts = async (req, res) => {
   try {
-    // req.shop is set by requireVerifiedSeller middleware
-    const shopId = req.shop._id;
+    const shopId = req.shop.id;
     const { category, stockStatus, page = 1, limit = 20 } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    // Build dynamic filter — always scope to this shop
-    const filter = { seller: shopId };
-    if (category) filter.category = category;
-    if (stockStatus) filter.stockStatus = stockStatus;
+    const whereCondition = { shopId };
+    if (category) whereCondition.category = category;
+    if (stockStatus) whereCondition.stockStatus = stockStatus;
 
     const [products, total] = await Promise.all([
-      Product.find(filter)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(parseInt(limit)),
-      Product.countDocuments(filter),
+      prisma.product.findMany({
+        where: whereCondition,
+        orderBy: { createdAt: "desc" },
+        skip,
+        take: parseInt(limit),
+      }),
+      prisma.product.count({ where: whereCondition }),
     ]);
 
     res.status(200).json({
@@ -65,9 +64,7 @@ const getSellerProducts = async (req, res) => {
 
 /* ─────────────────────────────────────────────────────────────
    ADD PRODUCT (Seller)
-   Creates a product and automatically links it to the seller's
-   shop (seller field). Also registers the product ID in the
-   Shop.products array for fast shop-level queries.
+   Creates a product and links it to the seller's shop.
 
    stockStatus is computed from totalStock:
      0          → out_of_stock
@@ -76,7 +73,7 @@ const getSellerProducts = async (req, res) => {
 ───────────────────────────────────────────────────────────── */
 const addSellerProduct = async (req, res) => {
   try {
-    const shopId = req.shop._id;
+    const shopId = req.shop.id;
 
     const {
       image,
@@ -87,14 +84,12 @@ const addSellerProduct = async (req, res) => {
       price,
       salePrice,
       totalStock,
-      // Delivery options from seller's product form
       deliveryAvailable = true,
       estimatedDays = 3,
       deliveryFee = 0,
       pickupAvailable = false,
     } = req.body;
 
-    // Validate required fields
     if (!title || price === undefined) {
       return res.status(400).json({
         success: false,
@@ -102,36 +97,28 @@ const addSellerProduct = async (req, res) => {
       });
     }
 
-    // Auto-compute stockStatus from totalStock quantity
     const stock = parseInt(totalStock) || 0;
     let stockStatus = "in_stock";
     if (stock === 0) stockStatus = "out_of_stock";
     else if (stock < 10) stockStatus = "low_stock";
 
-    const newProduct = new Product({
-      image,
-      title,
-      description,
-      category,
-      brand,
-      price: parseFloat(price),
-      salePrice: salePrice ? parseFloat(salePrice) : undefined,
-      totalStock: stock,
-      stockStatus,
-      seller: shopId,
-      deliveryOptions: {
-        available: deliveryAvailable,
-        estimatedDays: parseInt(estimatedDays),
+    const newProduct = await prisma.product.create({
+      data: {
+        image: image || null,
+        title,
+        description: description || null,
+        category: category || null,
+        brand: brand || null,
+        price: parseFloat(price),
+        salePrice: salePrice ? parseFloat(salePrice) : null,
+        totalStock: stock,
+        stockStatus,
+        shopId,
+        deliveryAvailable,
+        deliveryEstimatedDays: parseInt(estimatedDays),
         deliveryFee: parseFloat(deliveryFee),
         pickupAvailable,
       },
-    });
-
-    await newProduct.save();
-
-    // Register product in the shop's products array (for quick shop queries)
-    await Shop.findByIdAndUpdate(shopId, {
-      $push: { products: newProduct._id },
     });
 
     res.status(201).json({
@@ -148,21 +135,20 @@ const addSellerProduct = async (req, res) => {
 /* ─────────────────────────────────────────────────────────────
    EDIT PRODUCT (Seller)
    Sellers can only edit their own products — ownership is
-   verified via seller field matching the shop ID.
+   verified via shopId matching the seller's shop.
    stockStatus is recomputed if totalStock changes.
 ───────────────────────────────────────────────────────────── */
 const editSellerProduct = async (req, res) => {
   try {
     const { id } = req.params;
-    const shopId = req.shop._id;
+    const shopId = req.shop.id;
 
-    const product = await Product.findById(id);
+    const product = await prisma.product.findUnique({ where: { id: Number(id) } });
     if (!product) {
       return res.status(404).json({ success: false, message: "Product not found." });
     }
 
-    // Security: ensure this product belongs to the seller's shop
-    if (product.seller?.toString() !== shopId.toString()) {
+    if (product.shopId !== shopId) {
       return res.status(403).json({
         success: false,
         message: "You do not own this product.",
@@ -175,35 +161,37 @@ const editSellerProduct = async (req, res) => {
       deliveryAvailable, estimatedDays, deliveryFee, pickupAvailable,
     } = req.body;
 
-    // Update only provided fields
-    if (image !== undefined) product.image = image;
-    if (title) product.title = title;
-    if (description !== undefined) product.description = description;
-    if (category) product.category = category;
-    if (brand !== undefined) product.brand = brand;
-    if (price !== undefined) product.price = parseFloat(price);
-    if (salePrice !== undefined) product.salePrice = salePrice === "" ? 0 : parseFloat(salePrice);
+    const updateData = {};
+    if (image !== undefined) updateData.image = image;
+    if (title) updateData.title = title;
+    if (description !== undefined) updateData.description = description;
+    if (category) updateData.category = category;
+    if (brand !== undefined) updateData.brand = brand;
+    if (price !== undefined) updateData.price = parseFloat(price);
+    if (salePrice !== undefined) updateData.salePrice = salePrice === "" ? 0 : parseFloat(salePrice);
 
-    // Recompute stockStatus when totalStock changes
     if (totalStock !== undefined) {
       const stock = parseInt(totalStock);
-      product.totalStock = stock;
-      if (stock === 0) product.stockStatus = "out_of_stock";
-      else if (stock < 10) product.stockStatus = "low_stock";
-      else product.stockStatus = "in_stock";
+      updateData.totalStock = stock;
+      if (stock === 0) updateData.stockStatus = "out_of_stock";
+      else if (stock < 10) updateData.stockStatus = "low_stock";
+      else updateData.stockStatus = "in_stock";
     }
 
-    // Merge delivery options
-    if (deliveryAvailable !== undefined) product.deliveryOptions.available = deliveryAvailable;
-    if (estimatedDays !== undefined) product.deliveryOptions.estimatedDays = parseInt(estimatedDays);
-    if (deliveryFee !== undefined) product.deliveryOptions.deliveryFee = parseFloat(deliveryFee);
-    if (pickupAvailable !== undefined) product.deliveryOptions.pickupAvailable = pickupAvailable;
+    if (deliveryAvailable !== undefined) updateData.deliveryAvailable = deliveryAvailable;
+    if (estimatedDays !== undefined) updateData.deliveryEstimatedDays = parseInt(estimatedDays);
+    if (deliveryFee !== undefined) updateData.deliveryFee = parseFloat(deliveryFee);
+    if (pickupAvailable !== undefined) updateData.pickupAvailable = pickupAvailable;
 
-    await product.save();
+    const updatedProduct = await prisma.product.update({
+      where: { id: Number(id) },
+      data: updateData,
+    });
+
     res.status(200).json({
       success: true,
       message: "Product updated.",
-      data: product,
+      data: updatedProduct,
     });
   } catch (e) {
     console.error("[editSellerProduct]", e);
@@ -213,32 +201,27 @@ const editSellerProduct = async (req, res) => {
 
 /* ─────────────────────────────────────────────────────────────
    DELETE PRODUCT (Seller)
-   Removes the product and cleans up the Shop.products reference.
-   Only the owning seller can delete their product.
+   Removes the product. Only the owning seller can delete.
+   FK on CartItem/ProductReview will cascade or reject.
 ───────────────────────────────────────────────────────────── */
 const deleteSellerProduct = async (req, res) => {
   try {
     const { id } = req.params;
-    const shopId = req.shop._id;
+    const shopId = req.shop.id;
 
-    const product = await Product.findById(id);
+    const product = await prisma.product.findUnique({ where: { id: Number(id) } });
     if (!product) {
       return res.status(404).json({ success: false, message: "Product not found." });
     }
 
-    if (product.seller?.toString() !== shopId.toString()) {
+    if (product.shopId !== shopId) {
       return res.status(403).json({
         success: false,
         message: "You do not own this product.",
       });
     }
 
-    await product.deleteOne();
-
-    // Clean up reference in Shop.products array
-    await Shop.findByIdAndUpdate(shopId, {
-      $pull: { products: product._id },
-    });
+    await prisma.product.delete({ where: { id: Number(id) } });
 
     res.status(200).json({
       success: true,

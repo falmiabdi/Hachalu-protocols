@@ -1,7 +1,4 @@
-const User = require("../../models/User");
-const Shop = require("../../models/Shop");
-const Order = require("../../models/Order");
-const Product = require("../../models/Product");
+const prisma = require("../../lib/prisma");
 
 /* ─────────────────────────────────────────────────────────────
    ADMIN — DASHBOARD STATS
@@ -19,78 +16,66 @@ const getAdminDashboard = async (req, res) => {
       activeShops,
       bannedUsers,
     ] = await Promise.all([
-      User.countDocuments({ role: "user" }),
-      User.countDocuments({ role: "seller" }),
-      User.countDocuments({ role: "delivery_agent" }),
-      Product.countDocuments({}),
-      Shop.countDocuments({ verificationStatus: { $in: ["pending", "submitted"] } }),
-      Shop.countDocuments({ status: "active" }),
-      User.countDocuments({ isBanned: true }),
+      prisma.user.count({ where: { role: "user" } }),
+      prisma.user.count({ where: { role: "seller" } }),
+      prisma.user.count({ where: { role: "delivery_agent" } }),
+      prisma.product.count(),
+      prisma.shop.count({ where: { verificationStatus: { in: ["pending", "submitted"] } } }),
+      prisma.shop.count({ where: { status: "active" } }),
+      prisma.user.count({ where: { isBanned: true } }),
     ]);
 
     // Orders + revenue + status breakdown
-    const orderAgg = await Order.aggregate([
-      {
-        $group: {
-          _id: null,
-          totalOrders: { $sum: 1 },
-          totalRevenue: { $sum: "$totalAmount" },
-          totalCommission: { $sum: "$platformCommission" },
-          statusList: { $push: "$orderStatus" },
-        },
-      },
+    const [orderCount, orderSums, orderStatusGroups] = await Promise.all([
+      prisma.order.count(),
+      prisma.order.aggregate({
+        _sum: { totalAmount: true, platformCommission: true },
+      }),
+      prisma.order.groupBy({
+        by: ["orderStatus"],
+        _count: { orderStatus: true },
+      }),
     ]);
-    const o = orderAgg[0] || {
-      totalOrders: 0,
-      totalRevenue: 0,
-      totalCommission: 0,
-      statusList: [],
+
+    const o = {
+      totalOrders: orderCount || 0,
+      totalRevenue: orderSums._sum?.totalAmount || 0,
+      totalCommission: orderSums._sum?.platformCommission || 0,
     };
-    const orderStatusBreakdown = o.statusList.reduce((acc, s) => {
-      acc[s] = (acc[s] || 0) + 1;
-      return acc;
-    }, {});
+    const orderStatusBreakdown = {};
+    for (const s of orderStatusGroups) {
+      orderStatusBreakdown[s.orderStatus] = s._count.orderStatus;
+    }
 
     // Top categories by units sold (platform-wide)
-    const topCategoriesAgg = await Order.aggregate([
-      { $unwind: "$subOrders" },
-      { $unwind: "$subOrders.items" },
-      {
-        $lookup: {
-          from: "products",
-          let: { pid: "$subOrders.items.productId" },
-          pipeline: [
-            {
-              $match: {
-                $expr: { $eq: [{ $toString: "$_id" }, "$$pid"] },
-              },
-            },
-            { $project: { category: 1 } },
-          ],
-          as: "product",
-        },
-      },
-      { $unwind: { path: "$product", preserveNullAndEmptyArrays: true } },
-      {
-        $group: {
-          _id: { $ifNull: ["$product.category", "uncategorized"] },
-          units: { $sum: "$subOrders.items.quantity" },
-        },
-      },
-      { $sort: { units: -1 } },
-      { $limit: 6 },
-    ]);
-    const topCategories = topCategoriesAgg.map((c) => ({
-      category: c._id,
-      units: c.units,
+    const topCategoriesRaw = await prisma.$queryRaw`
+      SELECT COALESCE(p.category, 'uncategorized') as category,
+             SUM(soi.quantity)::int as units
+      FROM "SubOrderItem" soi
+      JOIN "SubOrder" so ON so.id = soi."subOrderId"
+      LEFT JOIN "Product" p ON CAST(p.id AS varchar) = soi."productId"
+      GROUP BY COALESCE(p.category, 'uncategorized')
+      ORDER BY units DESC
+      LIMIT 6
+    `;
+    const topCategories = topCategoriesRaw.map((c) => ({
+      category: c.category,
+      units: Number(c.units),
     }));
 
     // Recent orders (last 6) for the activity feed
-    const recentOrders = await Order.find({})
-      .sort({ orderDate: -1 })
-      .limit(6)
-      .select("userId totalAmount orderStatus paymentMethod orderDate")
-      .lean();
+    const recentOrders = await prisma.order.findMany({
+      orderBy: { orderDate: "desc" },
+      take: 6,
+      select: {
+        id: true,
+        userId: true,
+        totalAmount: true,
+        orderStatus: true,
+        paymentMethod: true,
+        orderDate: true,
+      },
+    });
 
     res.status(200).json({
       success: true,

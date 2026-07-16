@@ -1,15 +1,34 @@
-const Shop = require("../../models/Shop");
-const User = require("../../models/User");
+const prisma = require("../../lib/prisma");
 const { sendEmail, emailTemplates } = require("../../helpers/email");
 const { appUrls } = require("../../config/app-urls");
 
 const getAllShops = async (req, res) => {
   try {
-    const shops = await Shop.find()
-      .populate("sellerId", "userName email role sellerInfo createdAt updatedAt")
-      .populate("verifiedBy", "userName email")
-      .sort({ profileSubmittedDate: -1, createdAt: -1 })
-      .lean();
+    const rawShops = await prisma.shop.findMany({
+      include: {
+        seller: {
+          select: {
+            id: true,
+            userName: true,
+            email: true,
+            role: true,
+            createdAt: true,
+            updatedAt: true,
+            sellerProfile: true,
+          },
+        },
+        verifiedBy: {
+          select: { id: true, userName: true, email: true },
+        },
+      },
+      orderBy: [{ profileSubmittedDate: "desc" }, { createdAt: "desc" }],
+    });
+
+    const shops = rawShops.map(({ seller, verifiedBy, ...rest }) => ({
+      ...rest,
+      sellerId: seller || rest.sellerId,
+      verifiedBy: verifiedBy || rest.verifiedById,
+    }));
 
     res.status(200).json({ success: true, shops });
   } catch (e) {
@@ -28,8 +47,26 @@ const updateShopStatus = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid status" });
     }
 
-    const shop = await Shop.findByIdAndUpdate(shopId, { status }, { new: true });
-    if (!shop) return res.status(404).json({ success: false, message: "Shop not found" });
+    let shop;
+    try {
+      shop = await prisma.shop.update({
+        where: { id: Number(shopId) },
+        data: { status },
+        include: {
+          seller: {
+            select: { id: true, userName: true, email: true, role: true },
+          },
+          verifiedBy: {
+            select: { id: true, userName: true, email: true },
+          },
+        },
+      });
+    } catch (err) {
+      if (err.code === "P2025") {
+        return res.status(404).json({ success: false, message: "Shop not found" });
+      }
+      throw err;
+    }
 
     res.status(200).json({ success: true, shop });
   } catch (e) {
@@ -55,7 +92,14 @@ const verifyShop = async (req, res) => {
       });
     }
 
-    const shop = await Shop.findById(shopId).populate("sellerId");
+    const shop = await prisma.shop.findUnique({
+      where: { id: Number(shopId) },
+      include: {
+        seller: {
+          include: { sellerProfile: true },
+        },
+      },
+    });
     if (!shop) {
       return res.status(404).json({
         success: false,
@@ -71,23 +115,26 @@ const verifyShop = async (req, res) => {
     }
 
     // Update shop
-    shop.verificationStatus = "verified";
-    shop.rejectionReason = "";
-    shop.verificationApprovedDate = new Date();
-    shop.verifiedBy = adminId;
-    await shop.save();
+    const updatedShop = await prisma.shop.update({
+      where: { id: Number(shopId) },
+      data: {
+        verificationStatus: "verified",
+        rejectionReason: "",
+        verificationApprovedDate: new Date(),
+        verifiedById: adminId,
+      },
+    });
 
-    await User.findByIdAndUpdate(
-      shop.sellerId._id,
-      { $set: { "sellerInfo.isVerified": true } },
-      { new: false }
-    );
+    await prisma.sellerProfile.update({
+      where: { userId: shop.sellerId },
+      data: { isVerified: true },
+    });
     console.log(
-      `[verifyShop] sellerInfo.isVerified=true | sellerId=${shop.sellerId._id} | shopId=${shop._id}`
+      `[verifyShop] sellerProfile.isVerified=true | sellerId=${shop.sellerId} | shopId=${shop.id}`
     );
 
     // Send email to seller
-    const seller = shop.sellerId;
+    const seller = shop.seller;
     const dashboardUrl = appUrls.sellerDashboard();
 
     try {
@@ -100,7 +147,7 @@ const verifyShop = async (req, res) => {
     res.status(200).json({
       success: true,
       message: "Shop verified successfully.",
-      shop,
+      shop: { ...updatedShop, seller: shop.seller, verifiedBy: shop.verifiedBy },
     });
   } catch (e) {
     console.error("[verifyShop]", e);
@@ -125,7 +172,14 @@ const rejectShop = async (req, res) => {
       });
     }
 
-    const shop = await Shop.findById(shopId).populate("sellerId");
+    const shop = await prisma.shop.findUnique({
+      where: { id: Number(shopId) },
+      include: {
+        seller: {
+          include: { sellerProfile: true },
+        },
+      },
+    });
     if (!shop) {
       return res.status(404).json({
         success: false,
@@ -141,23 +195,26 @@ const rejectShop = async (req, res) => {
     }
 
     // Update shop
-    shop.verificationStatus = "rejected";
-    shop.rejectionReason = rejectionReason;
-    shop.verificationApprovedDate = null;
-    shop.verifiedBy = null;
-    await shop.save();
+    const updatedShop = await prisma.shop.update({
+      where: { id: Number(shopId) },
+      data: {
+        verificationStatus: "rejected",
+        rejectionReason,
+        verificationApprovedDate: null,
+        verifiedById: null,
+      },
+    });
 
-    await User.findByIdAndUpdate(
-      shop.sellerId._id,
-      { $set: { "sellerInfo.isVerified": false } },
-      { new: false }
-    );
+    await prisma.sellerProfile.update({
+      where: { userId: shop.sellerId },
+      data: { isVerified: false },
+    });
     console.log(
-      `[rejectShop] sellerInfo.isVerified=false | sellerId=${shop.sellerId._id} | shopId=${shop._id}`
+      `[rejectShop] sellerProfile.isVerified=false | sellerId=${shop.sellerId} | shopId=${shop.id}`
     );
 
     // Send email to seller
-    const seller = shop.sellerId;
+    const seller = shop.seller;
     const editProfileUrl = appUrls.sellerShop();
 
     try {
@@ -174,7 +231,7 @@ const rejectShop = async (req, res) => {
     res.status(200).json({
       success: true,
       message: "Shop rejected successfully.",
-      shop,
+      shop: { ...updatedShop, seller: shop.seller, verifiedBy: null },
     });
   } catch (e) {
     console.error("[rejectShop]", e);
@@ -188,12 +245,34 @@ const rejectShop = async (req, res) => {
 ───────────────────────────────────────────────────────────── */
 const getPendingShops = async (req, res) => {
   try {
-    const shops = await Shop.find({
-      verificationStatus: { $in: ["pending", "submitted"] },
-    })
-      .populate("sellerId", "userName email role sellerInfo createdAt updatedAt")
-      .sort({ profileSubmittedDate: -1 })
-      .lean();
+    const rawShops = await prisma.shop.findMany({
+      where: {
+        verificationStatus: { in: ["pending", "submitted"] },
+      },
+      include: {
+        seller: {
+          select: {
+            id: true,
+            userName: true,
+            email: true,
+            role: true,
+            createdAt: true,
+            updatedAt: true,
+            sellerProfile: true,
+          },
+        },
+        verifiedBy: {
+          select: { id: true, userName: true, email: true },
+        },
+      },
+      orderBy: { profileSubmittedDate: "desc" },
+    });
+
+    const shops = rawShops.map(({ seller, verifiedBy, ...rest }) => ({
+      ...rest,
+      sellerId: seller || rest.sellerId,
+      verifiedBy: verifiedBy || rest.verifiedById,
+    }));
 
     res.status(200).json({ success: true, shops });
   } catch (e) {

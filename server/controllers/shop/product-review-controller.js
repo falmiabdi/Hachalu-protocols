@@ -1,16 +1,18 @@
-const Order = require("../../models/Order");
-const Product = require("../../models/Product");
-const ProductReview = require("../../models/Review");
+const prisma = require("../../lib/prisma");
 
 const addProductReview = async (req, res) => {
   try {
     const { productId, userId, userName, reviewMessage, reviewValue } =
       req.body;
 
-    const order = await Order.findOne({
-      userId,
-      "cartItems.productId": productId,
-      // orderStatus: "confirmed" || "delivered",
+    // Verify the user has an order containing this product
+    const order = await prisma.order.findFirst({
+      where: {
+        userId: Number(userId),
+        legacyItems: {
+          some: { productId: String(productId) },
+        },
+      },
     });
 
     if (!order) {
@@ -20,35 +22,40 @@ const addProductReview = async (req, res) => {
       });
     }
 
-    const checkExistinfReview = await ProductReview.findOne({
-      productId,
-      userId,
+    const checkExistingReview = await prisma.productReview.findFirst({
+      where: { productId: Number(productId), userId: String(userId) },
     });
 
-    if (checkExistinfReview) {
+    if (checkExistingReview) {
       return res.status(400).json({
         success: false,
         message: "You already reviewed this product!",
       });
     }
 
-    const newReview = new ProductReview({
-      productId,
-      userId,
-      userName,
-      reviewMessage,
-      reviewValue,
+    const newReview = await prisma.productReview.create({
+      data: {
+        productId: Number(productId),
+        userId: String(userId),
+        userName,
+        reviewMessage: reviewMessage || null,
+        reviewValue: reviewValue != null ? parseFloat(reviewValue) : null,
+      },
     });
 
-    await newReview.save();
-
-    const reviews = await ProductReview.find({ productId });
+    // Recompute average review
+    const reviews = await prisma.productReview.findMany({
+      where: { productId: Number(productId) },
+    });
     const totalReviewsLength = reviews.length;
     const averageReview =
-      reviews.reduce((sum, reviewItem) => sum + reviewItem.reviewValue, 0) /
+      reviews.reduce((sum, reviewItem) => sum + (reviewItem.reviewValue || 0), 0) /
       totalReviewsLength;
 
-    await Product.findByIdAndUpdate(productId, { averageReview });
+    await prisma.product.update({
+      where: { id: Number(productId) },
+      data: { averageReview },
+    });
 
     res.status(201).json({
       success: true,
@@ -67,7 +74,9 @@ const getProductReviews = async (req, res) => {
   try {
     const { productId } = req.params;
 
-    const reviews = await ProductReview.find({ productId });
+    const reviews = await prisma.productReview.findMany({
+      where: { productId: Number(productId) },
+    });
     res.status(200).json({
       success: true,
       data: reviews,

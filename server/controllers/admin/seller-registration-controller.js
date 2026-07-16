@@ -1,6 +1,5 @@
 const bcrypt = require("bcryptjs");
-const User = require("../../models/User");
-const Shop = require("../../models/Shop");
+const prisma = require("../../lib/prisma");
 const {
   sendEmail,
   emailTemplates,
@@ -31,7 +30,7 @@ const generateUniqueUsernameFromEmail = async (email) => {
   let username = base || "seller";
   let suffix = 0;
 
-  while (await User.findOne({ userName: username })) {
+  while (await prisma.user.findUnique({ where: { userName: username } })) {
     suffix += 1;
     username = `${base || "seller"}${suffix}`;
     if (suffix > 1000) break;
@@ -49,7 +48,7 @@ const generateUniqueUsernameFromEmail = async (email) => {
      1. Validate required fields (email, name)
      2. Check for duplicate email
      3. Generate random initial password
-     4. Create User with requiresPasswordChange = true
+     4. Create User + SellerProfile (transaction)
      5. Create Shop record with verificationStatus = "pending"
      6. Send email with credentials
      7. Return success
@@ -76,13 +75,13 @@ const registerSeller = async (req, res) => {
     const normalizedEmail = email.toLowerCase().trim();
 
     /* ── 2. Check for duplicate email (and fix orphan seller accounts) ─ */
-    const existingUser = await User.findOne({ email: normalizedEmail });
+    const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (existingUser) {
       if (existingUser.role === "seller") {
-        const existingShop = await Shop.findOne({ sellerId: existingUser._id });
+        const existingShop = await prisma.shop.findUnique({ where: { sellerId: existingUser.id } });
         if (!existingShop) {
           /* Prior registration created user but shop failed — allow retry */
-          await User.findByIdAndDelete(existingUser._id);
+          await prisma.user.delete({ where: { id: existingUser.id } });
         } else {
           return res.status(409).json({
             success: false,
@@ -120,32 +119,33 @@ const registerSeller = async (req, res) => {
     const hashedPassword = await bcrypt.hash(initialPassword, 12);
     const userName = await generateUniqueUsernameFromEmail(normalizedEmail);
 
-    /* ── 4. Create User record ───────────────────────────────── */
+    /* ── 4. Create User + SellerProfile in a transaction ──────── */
     let newUser;
     try {
-      newUser = new User({
-        userName,
-        email: normalizedEmail,
-        password: hashedPassword,
-        role: "seller",
-        requiresPasswordChange: true,
-        emailVerified: true, // admin-provisioned: email already trusted
-        sellerInfo: {
-          businessName: name,
-          phone: "",
-          location: {
-            country: "Ethiopia",
-            region: "",
-            city: "",
-            subCity: "",
-            kebele: "",
-            latitude: null,
-            longitude: null,
+      const txResult = await prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            userName,
+            email: normalizedEmail,
+            password: hashedPassword,
+            role: "seller",
+            requiresPasswordChange: true,
+            emailVerified: true,
           },
-        },
-      });
+        });
 
-      await newUser.save();
+        await tx.sellerProfile.create({
+          data: {
+            userId: user.id,
+            businessName: name,
+            phone: "",
+            country: "Ethiopia",
+          },
+        });
+
+        return user;
+      });
+      newUser = txResult;
     } catch (userSaveError) {
       throw userSaveError;
     }
@@ -153,62 +153,48 @@ const registerSeller = async (req, res) => {
     /* ── 5. Create Shop record ───────────────────────────────── */
     let newShop;
     try {
-      newShop = new Shop({
-        sellerId: newUser._id,
-        owner: newUser._id,
-        shopName: name,
-        phone: "",
-        location: {
+      newShop = await prisma.shop.create({
+        data: {
+          sellerId: newUser.id,
+          shopName: name,
+          phone: "",
           country: "Ethiopia",
-          region: "",
-          city: "",
-          subCity: "",
-          kebele: "",
-          address: "",
-          latitude: null,
-          longitude: null,
+          status: "active",
+          verificationStatus: "pending",
         },
-        status: "active",
-        verificationStatus: "pending",
       });
-
-      await newShop.save();
     } catch (shopSaveError) {
-      await User.findByIdAndDelete(newUser._id);
+      await prisma.user.delete({ where: { id: newUser.id } }).catch(() => {});
       throw shopSaveError;
     }
 
-    /* ── 5b. Persistence read-back guard ──────────────────────────
-       Before telling the admin "registered" and emailing credentials,
-       confirm the account is actually queryable by the SAME lookup the
-       login flow uses (findOne by normalized email). This guarantees
-       the seller is recognized immediately after registration; if the
-       write didn't land (write-concern/replication issue, wrong DB),
-       we fail loudly instead of sending a login link to a phantom row. */
-    const persisted = await User.findOne({ email: normalizedEmail }).select("_id role");
+    /* ── 5b. Persistence read-back guard ────────────────────────── */
+    const persisted = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true, role: true },
+    });
     if (!persisted) {
-      // Roll back the half-created records and surface a clear error.
-      await Shop.findByIdAndDelete(newShop._id).catch(() => {});
-      await User.findByIdAndDelete(newUser._id).catch(() => {});
+      await prisma.shop.delete({ where: { id: newShop.id } }).catch(() => {});
+      await prisma.user.delete({ where: { id: newUser.id } }).catch(() => {});
       console.error(
         `[registerSeller] read-back FAILED for ${normalizedEmail} — account not queryable after save. ` +
-          `Check that this process and the login process share the same MONGO_URI.`
+          `Check that this process and the login process share the same DATABASE_URL.`
       );
       return res.status(500).json({
         success: false,
         message:
           "The seller account could not be confirmed in the database. No email was sent. " +
-          "Verify the server's MONGO_URI and try again.",
+          "Verify the server's DATABASE_URL and try again.",
       });
     }
     console.log(
-      `[registerSeller] read-back OK | id=${persisted._id} email=${normalizedEmail} — ` +
+      `[registerSeller] read-back OK | id=${persisted.id} email=${normalizedEmail} — ` +
         `account is recognizable by login.`
     );
 
     /* ── 6. Send email with credentials (Gmail / SMTP via nodemailer) ─ */
     const loginUrl = appUrls.login();
-    const emailSubject = "Welcome to StarGebeya - Your Seller Account is Ready";
+    const emailSubject = "Welcome to Hachaaluu Protocols - Your Seller Account is Ready";
     const emailHtml = emailTemplates.sellerRegistration(
       name,
       normalizedEmail,
@@ -239,10 +225,10 @@ const registerSeller = async (req, res) => {
         ? "Seller registered successfully. Login credentials were sent by email."
         : "Seller registered successfully. Email could not be sent — configure Gmail/SMTP in server/.env and share the password manually.",
       data: {
-        userId: newUser._id,
+        userId: newUser.id,
         email: newUser.email,
         name,
-        shopId: newShop._id,
+        shopId: newShop.id,
         credentialsSent,
         ...(credentialsSent ? {} : { note: "Check server console or add GMAIL_USER / GMAIL_PASSWORD to .env" }),
       },
@@ -250,26 +236,23 @@ const registerSeller = async (req, res) => {
   } catch (e) {
     console.error("[registerSeller]", e);
 
-    if (e.code === 11000) {
-      const field = Object.keys(e.keyPattern || {})[0] || "unknown";
+    if (e.code === "P2002") {
+      const field = (e.meta?.target && e.meta.target[0]) || "unknown";
       const duplicateMessages = {
         email: "An account with this email already exists. Use a different email.",
         userName:
           "Could not create a unique username for this email. Try a different email address.",
         sellerId: "This seller already has a shop linked to their account.",
-        owner:
-          "Shop could not be created due to a database index conflict. Restart the server once, then try again.",
       };
 
-      const mappedField =
-        field === "owner" || field === "sellerId" ? "email" : field;
+      const mappedField = field === "sellerId" ? "email" : field;
 
       return res.status(409).json({
         success: false,
         code:
           field === "email"
             ? "DUPLICATE_EMAIL"
-            : field === "owner" || field === "sellerId"
+            : field === "sellerId"
               ? "DUPLICATE_SELLER"
               : "DUPLICATE_KEY",
         field: mappedField,
@@ -292,25 +275,31 @@ const registerSeller = async (req, res) => {
 ───────────────────────────────────────────────────────────── */
 const getAllSellers = async (req, res) => {
   try {
-    const sellers = await User.find({ role: "seller" })
-      .select("email userName sellerInfo createdAt")
-      .populate({
-        path: "Shop",
-        model: "Shop",
-        select: "shopName verificationStatus status phone location",
-      })
-      .lean();
-
-    // Manually populate Shop for each seller
-    const sellersWithShops = await Promise.all(
-      sellers.map(async (seller) => {
-        const shop = await Shop.findOne({ sellerId: seller._id });
-        return {
-          ...seller,
-          shop,
-        };
-      })
-    );
+    const sellersWithShops = await prisma.user.findMany({
+      where: { role: "seller" },
+      select: {
+        id: true,
+        email: true,
+        userName: true,
+        createdAt: true,
+        sellerProfile: true,
+        shop: {
+          select: {
+            id: true,
+            shopName: true,
+            verificationStatus: true,
+            status: true,
+            phone: true,
+            country: true,
+            region: true,
+            city: true,
+            subCity: true,
+            kebele: true,
+            address: true,
+          },
+        },
+      },
+    });
 
     res.status(200).json({
       success: true,
@@ -331,13 +320,21 @@ const getAllSellers = async (req, res) => {
 ───────────────────────────────────────────────────────────── */
 const getPendingSellers = async (req, res) => {
   try {
-    const sellers = await User.find({
-      role: "seller",
-      approvalStatus: "pending",
-    })
-      .select("email userName sellerInfo createdAt approvalStatus")
-      .sort({ createdAt: -1 })
-      .lean();
+    const sellers = await prisma.user.findMany({
+      where: {
+        role: "seller",
+        approvalStatus: "pending",
+      },
+      select: {
+        id: true,
+        email: true,
+        userName: true,
+        createdAt: true,
+        approvalStatus: true,
+        sellerProfile: true,
+      },
+      orderBy: { createdAt: "desc" },
+    });
 
     res.status(200).json({ success: true, data: sellers });
   } catch (e) {
@@ -354,7 +351,7 @@ const getPendingSellers = async (req, res) => {
 const approveSellerRegistration = async (req, res) => {
   try {
     const { userId } = req.params;
-    const user = await User.findById(userId);
+    const user = await prisma.user.findUnique({ where: { id: Number(userId) } });
     if (!user || user.role !== "seller") {
       return res.status(404).json({ success: false, message: "Seller not found." });
     }
@@ -362,30 +359,34 @@ const approveSellerRegistration = async (req, res) => {
       return res.status(400).json({ success: false, message: "Seller is already approved." });
     }
 
-    user.approvalStatus = "approved";
-    user.approvalReviewedBy = req.user.id;
-    user.approvalReviewedAt = new Date();
-    user.approvalRejectionReason = "";
-    await user.save();
+    const updatedUser = await prisma.user.update({
+      where: { id: Number(userId) },
+      data: {
+        approvalStatus: "approved",
+        approvalReviewedById: req.user.id,
+        approvalReviewedAt: new Date(),
+        approvalRejectionReason: "",
+      },
+    });
 
     /* Activate the shop stub created during registration. */
-    await Shop.updateOne(
-      { sellerId: user._id },
-      { $set: { status: "active" } }
-    );
+    await prisma.shop.updateMany({
+      where: { sellerId: user.id },
+      data: { status: "active" },
+    });
 
     /* Notify the seller. */
     const loginUrl = appUrls.login();
     try {
       await sendEmail(
         user.email,
-        "Your StarGebeya seller account has been approved",
+        "Your Hachaaluu Protocols seller account has been approved",
         `<div style="font-family:Arial,sans-serif">
-           <h2>Welcome to StarGebeya!</h2>
+           <h2>Welcome to Hachaaluu Protocols!</h2>
            <p>Your seller application has been approved by our team.</p>
            <p>You can now <a href="${loginUrl}">log in</a> and start setting up your shop.</p>
          </div>`,
-        `Your StarGebeya seller account has been approved. Log in at ${loginUrl} to get started.`
+        `Your Hachaaluu Protocols seller account has been approved. Log in at ${loginUrl} to get started.`
       );
     } catch (mailErr) {
       console.warn("[approveSellerRegistration] email failed:", mailErr.message);
@@ -394,7 +395,7 @@ const approveSellerRegistration = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Seller approved.",
-      data: { userId: user._id, approvalStatus: user.approvalStatus },
+      data: { userId: updatedUser.id, approvalStatus: updatedUser.approvalStatus },
     });
   } catch (e) {
     console.error("[approveSellerRegistration]", e);
@@ -420,7 +421,7 @@ const rejectSellerRegistration = async (req, res) => {
       });
     }
 
-    const user = await User.findById(userId);
+    const user = await prisma.user.findUnique({ where: { id: Number(userId) } });
     if (!user || user.role !== "seller") {
       return res.status(404).json({ success: false, message: "Seller not found." });
     }
@@ -431,23 +432,28 @@ const rejectSellerRegistration = async (req, res) => {
       });
     }
 
-    user.approvalStatus = "rejected";
-    user.approvalReviewedBy = req.user.id;
-    user.approvalReviewedAt = new Date();
-    user.approvalRejectionReason = String(reason).trim();
-    await user.save();
+    const rejectionReason = String(reason).trim();
+    const updatedUser = await prisma.user.update({
+      where: { id: Number(userId) },
+      data: {
+        approvalStatus: "rejected",
+        approvalReviewedById: req.user.id,
+        approvalReviewedAt: new Date(),
+        approvalRejectionReason: rejectionReason,
+      },
+    });
 
     try {
       await sendEmail(
         user.email,
-        "Your StarGebeya seller application was not approved",
+        "Your Hachaaluu Protocols seller application was not approved",
         `<div style="font-family:Arial,sans-serif">
            <h2>Seller application update</h2>
            <p>Unfortunately, your seller application was not approved.</p>
-           <p><strong>Reason:</strong> ${user.approvalRejectionReason}</p>
+           <p><strong>Reason:</strong> ${rejectionReason}</p>
            <p>If you believe this was a mistake, reply to this email or contact support.</p>
          </div>`,
-        `Your StarGebeya seller application was not approved. Reason: ${user.approvalRejectionReason}`
+        `Your Hachaaluu Protocols seller application was not approved. Reason: ${rejectionReason}`
       );
     } catch (mailErr) {
       console.warn("[rejectSellerRegistration] email failed:", mailErr.message);
@@ -456,7 +462,7 @@ const rejectSellerRegistration = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Seller rejected.",
-      data: { userId: user._id, approvalStatus: user.approvalStatus },
+      data: { userId: updatedUser.id, approvalStatus: updatedUser.approvalStatus },
     });
   } catch (e) {
     console.error("[rejectSellerRegistration]", e);

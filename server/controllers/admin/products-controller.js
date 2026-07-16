@@ -1,5 +1,5 @@
 const { imageUploadUtil } = require("../../helpers/cloudinary");
-const Product = require("../../models/Product");
+const prisma = require("../../lib/prisma");
 
 
 const handleImageUpload = async (req, res) => {
@@ -97,19 +97,20 @@ const addProduct = async (req, res) => {
       });
     }
 
-    const newlyCreatedProduct = new Product({
-      image,
-      title: title.trim(),
-      description: description ? description.trim() : null,
-      category: category ? category.trim() : null,
-      brand: brand ? brand.trim() : null,
-      price: priceNum,
-      salePrice: salePriceNum,
-      totalStock: totalStockNum,
-      averageReview: averageReviewNum,
+    const newlyCreatedProduct = await prisma.product.create({
+      data: {
+        image: image || undefined,
+        title: title.trim(),
+        description: description ? description.trim() : undefined,
+        category: category ? category.trim() : undefined,
+        brand: brand ? brand.trim() : undefined,
+        price: priceNum,
+        salePrice: salePriceNum,
+        totalStock: totalStockNum,
+        averageReview: averageReviewNum,
+      },
     });
 
-    await newlyCreatedProduct.save();
     res.status(201).json({
       success: true,
       data: newlyCreatedProduct,
@@ -129,7 +130,7 @@ const addProduct = async (req, res) => {
 
 const fetchAllProducts = async (req, res) => {
   try {
-    const listOfProducts = await Product.find({});
+    const listOfProducts = await prisma.product.findMany();
     res.status(200).json({
       success: true,
       data: listOfProducts,
@@ -159,28 +160,33 @@ const editProduct = async (req, res) => {
       averageReview,
     } = req.body;
 
-    let findProduct = await Product.findById(id);
+    const findProduct = await prisma.product.findUnique({
+      where: { id: Number(id) },
+    });
     if (!findProduct)
       return res.status(404).json({
         success: false,
         message: "Product not found",
       });
 
-    findProduct.title = title || findProduct.title;
-    findProduct.description = description || findProduct.description;
-    findProduct.category = category || findProduct.category;
-    findProduct.brand = brand || findProduct.brand;
-    findProduct.price = price === "" ? 0 : price || findProduct.price;
-    findProduct.salePrice =
-      salePrice === "" ? 0 : salePrice || findProduct.salePrice;
-    findProduct.totalStock = totalStock || findProduct.totalStock;
-    findProduct.image = image || findProduct.image;
-    findProduct.averageReview = averageReview || findProduct.averageReview;
+    const updatedProduct = await prisma.product.update({
+      where: { id: Number(id) },
+      data: {
+        title: title || findProduct.title,
+        description: description || findProduct.description,
+        category: category || findProduct.category,
+        brand: brand || findProduct.brand,
+        price: price === "" ? 0 : price || findProduct.price,
+        salePrice: salePrice === "" ? 0 : salePrice || findProduct.salePrice,
+        totalStock: totalStock || findProduct.totalStock,
+        image: image || findProduct.image,
+        averageReview: averageReview || findProduct.averageReview,
+      },
+    });
 
-    await findProduct.save();
     res.status(200).json({
       success: true,
-      data: findProduct,
+      data: updatedProduct,
     });
   } catch (e) {
     console.log(e);
@@ -195,13 +201,20 @@ const editProduct = async (req, res) => {
 const deleteProduct = async (req, res) => {
   try {
     const { id } = req.params;
-    const product = await Product.findByIdAndDelete(id);
 
-    if (!product)
-      return res.status(404).json({
-        success: false,
-        message: "Product not found",
+    try {
+      await prisma.product.delete({
+        where: { id: Number(id) },
       });
+    } catch (deleteErr) {
+      if (deleteErr.code === "P2025") {
+        return res.status(404).json({
+          success: false,
+          message: "Product not found",
+        });
+      }
+      throw deleteErr;
+    }
 
     res.status(200).json({
       success: true,

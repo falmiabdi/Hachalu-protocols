@@ -8,8 +8,8 @@ const https = require("https");
 const to = process.argv[2] || process.env.EMAIL_FROM?.match(/<([^>]+)>/)?.[1] || process.env.GMAIL_USER;
 const fromMatch = (process.env.EMAIL_FROM || "").match(/^\s*(.*?)\s*<\s*([^>]+)\s*>\s*$/);
 const sender = fromMatch
-  ? { name: fromMatch[1] || "StarGebeya", email: fromMatch[2] }
-  : { name: "StarGebeya", email: process.env.EMAIL_FROM || "noreply@stargebeya.com" };
+  ? { name: fromMatch[1] || "Hachaaluu Protocols", email: fromMatch[2] }
+  : { name: "Hachaaluu Protocols", email: process.env.EMAIL_FROM || "noreply@hachaalu.com" };
 
 console.log("[brevo-test] EMAIL_SERVICE =", process.env.EMAIL_SERVICE);
 console.log("[brevo-test] BREVO_API_KEY =", process.env.BREVO_API_KEY ? `set (${process.env.BREVO_API_KEY.slice(0, 12)}…)` : "MISSING");
@@ -28,7 +28,7 @@ if (!to) {
 const body = JSON.stringify({
   sender,
   to: [{ email: to }],
-  subject: "StarGebeya Brevo test",
+  subject: "Hachaaluu Protocols Brevo test",
   htmlContent: "<p>If you can read this, Brevo accepted the send.</p>",
   textContent: "If you can read this, Brevo accepted the send.",
 });

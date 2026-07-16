@@ -1,52 +1,39 @@
-const Shop = require("../../models/Shop");
-const User = require("../../models/User");
-const Order = require("../../models/Order");
-const PlatformConfig = require("../../models/PlatformConfig");
+const prisma = require("../../lib/prisma");
 
-/* ─────────────────────────────────────────────────────────────
-   SUPERADMIN — GET PLATFORM DASHBOARD STATS
-   High-level platform metrics for the superadmin overview:
-     - Total users, sellers, delivery agents
-     - Platform revenue (sum of all commissions)
-     - Order volume and status breakdown
-     - Pending shop verification count
-───────────────────────────────────────────────────────────── */
+async function getPlatformConfig() {
+  let config = await prisma.platformConfig.findUnique({ where: { id: 1 } });
+  if (!config) {
+    config = await prisma.platformConfig.create({ data: { id: 1 } });
+  }
+  return config;
+}
+
 const getPlatformStats = async (req, res) => {
   try {
-    /* ── User role counts ─────────────────────────────────────── */
     const [totalUsers, totalSellers, totalDeliveryAgents, pendingShops] =
       await Promise.all([
-        User.countDocuments({ role: "user" }),
-        User.countDocuments({ role: "seller" }),
-        User.countDocuments({ role: "delivery_agent" }),
-        Shop.countDocuments({ verificationStatus: "pending" }),
+        prisma.user.count({ where: { role: "user" } }),
+        prisma.user.count({ where: { role: "seller" } }),
+        prisma.user.count({ where: { role: "delivery_agent" } }),
+        prisma.shop.count({ where: { verificationStatus: "pending" } }),
       ]);
 
-    /* ── Order and revenue aggregation ───────────────────────── */
-    const orderStats = await Order.aggregate([
-      {
-        $group: {
-          _id: null,
-          totalOrders: { $sum: 1 },
-          totalRevenue: { $sum: "$totalAmount" },
-          statusList: { $push: "$orderStatus" },
-        },
-      },
-    ]);
+    // Aggregate order stats
+    const orderAgg = await prisma.order.aggregate({
+      _count: { id: true },
+      _sum: { totalAmount: true },
+    });
+    const totalOrders = orderAgg._count.id || 0;
+    const totalRevenue = orderAgg._sum.totalAmount || 0;
 
-    const stats = orderStats[0] || {
-      totalOrders: 0,
-      totalRevenue: 0,
-      statusList: [],
-    };
-
-    const orderStatusBreakdown = stats.statusList.reduce((acc, s) => {
-      acc[s] = (acc[s] || 0) + 1;
+    // Status breakdown
+    const allOrders = await prisma.order.findMany({ select: { orderStatus: true } });
+    const orderStatusBreakdown = allOrders.reduce((acc, o) => {
+      acc[o.orderStatus] = (acc[o.orderStatus] || 0) + 1;
       return acc;
     }, {});
 
-    /* ── Platform config (commissions) ───────────────────────── */
-    const config = await PlatformConfig.getConfig();
+    const config = await getPlatformConfig();
 
     res.status(200).json({
       success: true,
@@ -54,11 +41,15 @@ const getPlatformStats = async (req, res) => {
         users: { totalUsers, totalSellers, totalDeliveryAgents },
         shops: { pendingVerification: pendingShops },
         orders: {
-          totalOrders: stats.totalOrders,
-          totalRevenue: stats.totalRevenue,
+          totalOrders,
+          totalRevenue,
           orderStatusBreakdown,
         },
-        commissionSettings: config.commissionSettings,
+        commissionSettings: {
+          platformFee: config.platformFee,
+          deliveryFeePercent: config.deliveryFeePercent,
+          escrowHoldDays: config.escrowHoldDays,
+        },
       },
     });
   } catch (e) {
@@ -67,23 +58,30 @@ const getPlatformStats = async (req, res) => {
   }
 };
 
-/* ─────────────────────────────────────────────────────────────
-   SUPERADMIN — LIST ALL PENDING SHOPS (for verification)
-   Returns shops awaiting admin review, sorted oldest first
-   so the queue is processed in order.
-───────────────────────────────────────────────────────────── */
 const getPendingShops = async (req, res) => {
   try {
     const { status = "pending", page = 1, limit = 20 } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
     const [shops, total] = await Promise.all([
-      Shop.find({ verificationStatus: status })
-        .populate("sellerId", "userName email sellerInfo createdAt")
-        .sort({ createdAt: 1 }) // oldest first — FIFO queue
-        .skip(skip)
-        .limit(parseInt(limit)),
-      Shop.countDocuments({ verificationStatus: status }),
+      prisma.shop.findMany({
+        where: { verificationStatus: status },
+        orderBy: { createdAt: "asc" },
+        skip,
+        take: parseInt(limit),
+        include: {
+          seller: {
+            select: {
+              id: true,
+              userName: true,
+              email: true,
+              createdAt: true,
+              sellerProfile: true,
+            },
+          },
+        },
+      }),
+      prisma.shop.count({ where: { verificationStatus: status } }),
     ]);
 
     res.status(200).json({
@@ -97,14 +95,6 @@ const getPendingShops = async (req, res) => {
   }
 };
 
-/* ─────────────────────────────────────────────────────────────
-   SUPERADMIN — VERIFY OR REJECT A SHOP
-   Changes a shop's verificationStatus to 'verified' or 'rejected'.
-   Also syncs the isVerified flag on the User.sellerInfo for
-   quick access without an extra Shop lookup.
-
-   Body: { status: 'verified' | 'rejected', rejectionReason?: string }
-───────────────────────────────────────────────────────────── */
 const reviewShop = async (req, res) => {
   try {
     const { shopId } = req.params;
@@ -117,20 +107,24 @@ const reviewShop = async (req, res) => {
       });
     }
 
-    const shop = await Shop.findById(shopId);
+    const shop = await prisma.shop.findUnique({ where: { id: Number(shopId) } });
     if (!shop) {
       return res.status(404).json({ success: false, message: "Shop not found." });
     }
 
-    shop.verificationStatus = status;
-    if (status === "rejected") {
-      shop.rejectionReason = rejectionReason || "";
-    }
-    await shop.save();
+    await prisma.shop.update({
+      where: { id: shop.id },
+      data: {
+        verificationStatus: status,
+        ...(status === "rejected" && { rejectionReason: rejectionReason || "" }),
+        ...(status === "verified" && { verificationApprovedDate: new Date() }),
+      },
+    });
 
-    // Sync the isVerified flag on the seller's User document
-    await User.findByIdAndUpdate(shop.sellerId, {
-      "sellerInfo.isVerified": status === "verified",
+    // Sync isVerified on the seller's SellerProfile
+    await prisma.sellerProfile.update({
+      where: { userId: shop.sellerId },
+      data: { isVerified: status === "verified" },
     });
 
     res.status(200).json({
@@ -144,17 +138,21 @@ const reviewShop = async (req, res) => {
   }
 };
 
-/* ─────────────────────────────────────────────────────────────
-   SUPERADMIN — LIST ALL ADMINS
-   Returns all users with role === 'admin' for the admin
-   management table in the superadmin dashboard.
-───────────────────────────────────────────────────────────── */
 const getAllAdmins = async (req, res) => {
   try {
-    const admins = await User.find(
-      { role: { $in: ["admin", "superadmin"] } },
-      { password: 0 } // Never return password hashes
-    ).sort({ createdAt: -1 });
+    const admins = await prisma.user.findMany({
+      where: { role: { in: ["admin", "superadmin"] } },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        userName: true,
+        email: true,
+        role: true,
+        createdAt: true,
+        updatedAt: true,
+        emailVerified: true,
+      },
+    });
 
     res.status(200).json({ success: true, data: admins });
   } catch (e) {
@@ -163,11 +161,6 @@ const getAllAdmins = async (req, res) => {
   }
 };
 
-/* ─────────────────────────────────────────────────────────────
-   SUPERADMIN — CREATE ADMIN USER
-   Only superadmin can create new admin accounts.
-   Admin accounts cannot self-register (blocked in auth controller).
-───────────────────────────────────────────────────────────── */
 const createAdmin = async (req, res) => {
   try {
     const bcrypt = require("bcryptjs");
@@ -180,7 +173,7 @@ const createAdmin = async (req, res) => {
       });
     }
 
-    const existing = await User.findOne({ email });
+    const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
       return res.status(409).json({
         success: false,
@@ -189,19 +182,20 @@ const createAdmin = async (req, res) => {
     }
 
     const hashPassword = await bcrypt.hash(password, 12);
-    const admin = new User({
-      userName,
-      email,
-      password: hashPassword,
-      role: "admin",
-      emailVerified: true, // superadmin-provisioned: email already trusted
+    const admin = await prisma.user.create({
+      data: {
+        userName,
+        email,
+        password: hashPassword,
+        role: "admin",
+        emailVerified: true,
+      },
     });
 
-    await admin.save();
     res.status(201).json({
       success: true,
       message: `Admin '${userName}' created successfully.`,
-      data: { id: admin._id, userName: admin.userName, email: admin.email, role: admin.role },
+      data: { id: admin.id, userName: admin.userName, email: admin.email, role: admin.role },
     });
   } catch (e) {
     console.error("[createAdmin]", e);
@@ -209,15 +203,9 @@ const createAdmin = async (req, res) => {
   }
 };
 
-/* ─────────────────────────────────────────────────────────────
-   SUPERADMIN — GET / UPDATE PLATFORM CONFIG
-   Reads the singleton PlatformConfig document (auto-created
-   with defaults on first call). Superadmin can update any
-   config field: commission rates, plans, maintenance mode, etc.
-───────────────────────────────────────────────────────────── */
-const getPlatformConfig = async (req, res) => {
+const getPlatformConfigEndpoint = async (req, res) => {
   try {
-    const config = await PlatformConfig.getConfig();
+    const config = await getPlatformConfig();
     res.status(200).json({ success: true, data: config });
   } catch (e) {
     console.error("[getPlatformConfig]", e);
@@ -234,35 +222,63 @@ const updatePlatformConfig = async (req, res) => {
       maintenanceMode,
       maintenanceMessage,
       premiumPlans,
-      paymentProviders,
       supportedLanguages,
     } = req.body;
 
-    const config = await PlatformConfig.getConfig();
+    const config = await getPlatformConfig();
 
-    // Selectively update — only overwrite fields that were sent
-    if (platformFee !== undefined)
-      config.commissionSettings.platformFee = platformFee;
-    if (deliveryFeePercent !== undefined)
-      config.commissionSettings.deliveryFeePercent = deliveryFeePercent;
-    if (escrowHoldDays !== undefined)
-      config.commissionSettings.escrowHoldDays = escrowHoldDays;
-    if (maintenanceMode !== undefined)
-      config.maintenanceMode = maintenanceMode;
-    if (maintenanceMessage !== undefined)
-      config.maintenanceMessage = maintenanceMessage;
-    if (premiumPlans !== undefined)
-      config.premiumPlans = premiumPlans;
-    if (paymentProviders !== undefined)
-      config.paymentProviders = { ...config.paymentProviders, ...paymentProviders };
-    if (supportedLanguages !== undefined)
-      config.supportedLanguages = supportedLanguages;
+    const data = {};
+    if (platformFee !== undefined) data.platformFee = platformFee;
+    if (deliveryFeePercent !== undefined) data.deliveryFeePercent = deliveryFeePercent;
+    if (escrowHoldDays !== undefined) data.escrowHoldDays = escrowHoldDays;
+    if (maintenanceMode !== undefined) data.maintenanceMode = maintenanceMode;
+    if (maintenanceMessage !== undefined) data.maintenanceMessage = maintenanceMessage;
+    if (supportedLanguages !== undefined) data.supportedLanguages = supportedLanguages;
 
-    await config.save();
+    if (Object.keys(data).length) {
+      await prisma.platformConfig.update({
+        where: { id: config.id },
+        data,
+      });
+    }
+
+    // Handle premium plans separately if provided
+    if (premiumPlans !== undefined) {
+      // Delete existing plans and recreate
+      await prisma.premiumPlanFeature.deleteMany({
+        where: { premiumPlan: { configId: config.id } },
+      });
+      await prisma.premiumPlan.deleteMany({ where: { configId: config.id } });
+
+      if (Array.isArray(premiumPlans) && premiumPlans.length) {
+        for (const plan of premiumPlans) {
+          await prisma.premiumPlan.create({
+            data: {
+              configId: config.id,
+              planName: plan.planName,
+              price: plan.price,
+              currency: plan.currency || "ETB",
+              maxProducts: plan.maxProducts || 50,
+              featuredSlots: plan.featuredSlots || 0,
+              isActive: plan.isActive !== false,
+              features: plan.features?.length
+                ? { create: plan.features.map((f) => ({ feature: f })) }
+                : undefined,
+            },
+          });
+        }
+      }
+    }
+
+    const updated = await prisma.platformConfig.findUnique({
+      where: { id: config.id },
+      include: { premiumPlans: { include: { features: true } } },
+    });
+
     res.status(200).json({
       success: true,
       message: "Platform configuration updated.",
-      data: config,
+      data: updated,
     });
   } catch (e) {
     console.error("[updatePlatformConfig]", e);
@@ -276,6 +292,6 @@ module.exports = {
   reviewShop,
   getAllAdmins,
   createAdmin,
-  getPlatformConfig,
+  getPlatformConfig: getPlatformConfigEndpoint,
   updatePlatformConfig,
 };

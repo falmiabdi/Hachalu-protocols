@@ -1,7 +1,4 @@
-const DeliveryJob = require("../../models/DeliveryJob");
-const User = require("../../models/User");
-const Order = require("../../models/Order");
-const PlatformConfig = require("../../models/PlatformConfig");
+const prisma = require("../../lib/prisma");
 const { emitToAll } = require("../../helpers/socket");
 const { SUB_ORDER_STATUS_FROM_JOB } = require("../delivery/post-controller");
 const { postOrderSystemCard } = require("../../helpers/escrow");
@@ -12,10 +9,6 @@ const {
 } = require("../../helpers/email");
 const { getFrontendUrl } = require("../../config/app-urls");
 
-// Valid forward transitions for a DeliveryJob. `assignAgentToJob` handles
-// the posted→accepted hop, so the agent-driven endpoint only ever needs
-// the transit chain. Keeping it as a lookup table makes illegal jumps
-// (e.g. accepted→delivered) loud and centralised.
 const ALLOWED_NEXT_STATUS = {
   accepted: ["picked_up"],
   picked_up: ["in_transit"],
@@ -23,39 +16,46 @@ const ALLOWED_NEXT_STATUS = {
   out_for_delivery: ["delivered"],
 };
 
-// Browse jobs on the marketplace
+async function getPlatformConfig() {
+  let config = await prisma.platformConfig.findUnique({ where: { id: 1 } });
+  if (!config) {
+    config = await prisma.platformConfig.create({ data: { id: 1 } });
+  }
+  return config;
+}
+
 const browseJobs = async (req, res) => {
   try {
     const { vehicleType, serviceArea, riskLevel, page = 1, limit = 20 } = req.query;
-    const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const match = { status: "posted" };
+    const where = { status: "posted" };
+    if (vehicleType) where.requiredVehicleType = vehicleType;
+    if (riskLevel) where.riskLevel = riskLevel;
 
-    if (vehicleType) {
-      match.requiredVehicleType = vehicleType;
-    }
+    const allJobs = await prisma.deliveryJob.findMany({
+      where,
+      orderBy: { postedAt: "desc" },
+      include: {
+        locations: true,
+        postedBy: { select: { id: true, userName: true, email: true } },
+      },
+    });
+
+    // Filter by serviceArea in-memory (Prisma doesn't support OR across two location relations)
+    let filtered = allJobs;
     if (serviceArea) {
-      match["$or"] = [
-        { "pickupLocation.city": new RegExp(serviceArea, "i") },
-        { "deliveryLocation.city": new RegExp(serviceArea, "i") },
-      ];
+      const re = new RegExp(serviceArea, "i");
+      filtered = allJobs.filter((job) => {
+        const pickup = job.locations.find((l) => l.locationType === "pickup");
+        const delivery = job.locations.find((l) => l.locationType === "delivery");
+        return (pickup?.city && re.test(pickup.city)) || (delivery?.city && re.test(delivery.city));
+      });
     }
-    if (riskLevel) {
-      match.riskLevel = riskLevel;
-    }
 
-    const jobs = await DeliveryJob.find(match)
-      .sort({ postedAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit))
-      .populate("postedBy", "userName email sellerInfo");
+    const total = filtered.length;
+    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const jobs = filtered.slice(skip, skip + parseInt(limit));
 
-    const total = await DeliveryJob.countDocuments(match);
-
-    // Diagnostic so "agent doesn't see the job" is debuggable from
-    // server logs. Logs the agent's id, the active filters, the total
-    // count of matching jobs, and how many were returned this page —
-    // matches the same shape we used for getDispatchableOrders.
     console.log(
       `[browseJobs] agentId=${req.user.id} total=${total} returned=${jobs.length} ` +
         `filters=${JSON.stringify({ vehicleType, serviceArea, riskLevel })}`
@@ -72,16 +72,16 @@ const browseJobs = async (req, res) => {
   }
 };
 
-// Apply to a delivery job (place a bid)
 const applyForJob = async (req, res) => {
   try {
     const { jobId } = req.params;
-    // Client sends `proposalText` + `agentSignature`. Older callers used
-    // `message`. Accept both so nothing silently drops.
     const { proposedPrice, proposalText, agentSignature, message } = req.body;
-    const agentId = req.user.id;
+    const agentId = Number(req.user.id);
 
-    const job = await DeliveryJob.findById(jobId);
+    const job = await prisma.deliveryJob.findUnique({
+      where: { id: Number(jobId) },
+      include: { applicants: true },
+    });
     if (!job) {
       return res.status(404).json({ success: false, message: "Job not found." });
     }
@@ -90,32 +90,32 @@ const applyForJob = async (req, res) => {
       return res.status(400).json({ success: false, message: "Job is no longer accepting bids." });
     }
 
-    // Check if agent already applied
-    const hasApplied = job.applicants.some((a) => a.agentId.toString() === agentId);
+    const hasApplied = job.applicants.some((a) => a.agentId === agentId);
     if (hasApplied) {
       return res.status(400).json({ success: false, message: "You have already applied to this job." });
     }
 
     const pitch = proposalText || message || "";
-    job.applicants.push({
-      agentId,
-      proposedPrice: Number(proposedPrice) || job.payout,
-      proposalText: pitch,
-      message: pitch, // legacy mirror so older readers still see something
-      agentSignature: agentSignature || "",
-      status: "applied",
+    await prisma.deliveryJobApplicant.create({
+      data: {
+        deliveryJobId: job.id,
+        agentId,
+        proposedPrice: Number(proposedPrice) || job.payout,
+        proposalText: pitch,
+        message: pitch,
+        agentSignature: agentSignature || "",
+        status: "applied",
+      },
     });
 
-    // Stays "posted" so other agents can keep bidding.
-    await job.save();
+    const bidCount = await prisma.deliveryJobApplicant.count({
+      where: { deliveryJobId: job.id },
+    });
 
-    // Broadcast a small bid-count delta so other agents' cards refresh
-    // their "N bids" pill live, and the poster's dashboard counter ticks
-    // up without a manual reload.
     try {
       emitToAll("job:bid", {
-        _id: job._id.toString(),
-        bidCount: job.applicants.length,
+        id: job.id,
+        bidCount,
       });
     } catch (broadcastErr) {
       console.error("[applyForJob] job:bid broadcast failed:", broadcastErr.message);
@@ -124,7 +124,7 @@ const applyForJob = async (req, res) => {
     res.status(200).json({
       success: true,
       message: "Application bid submitted successfully.",
-      data: { jobId: job._id, bidCount: job.applicants.length },
+      data: { jobId: job.id, bidCount },
     });
   } catch (e) {
     console.error("[applyForJob]", e);
@@ -132,22 +132,28 @@ const applyForJob = async (req, res) => {
   }
 };
 
-// Retrieve applications submitted by the agent
 const getMyApplications = async (req, res) => {
   try {
-    const jobs = await DeliveryJob.find({
-      "applicants.agentId": req.user.id,
-    }).sort({ createdAt: -1 });
+    const agentId = Number(req.user.id);
+    const jobs = await prisma.deliveryJob.findMany({
+      where: {
+        applicants: { some: { agentId } },
+      },
+      orderBy: { createdAt: "desc" },
+      include: {
+        applicants: true,
+        locations: true,
+      },
+    });
 
-    // Map each job to return only this agent's application info alongside job details
     const result = jobs.map((job) => {
-      const myApp = job.applicants.find((a) => a.agentId.toString() === req.user.id);
+      const myApp = job.applicants.find((a) => a.agentId === agentId);
       return {
-        jobId: job._id,
+        jobId: job.id,
         itemTitle: job.itemTitle,
         itemType: job.itemType,
-        pickupLocation: job.pickupLocation,
-        deliveryLocation: job.deliveryLocation,
+        pickupLocation: job.locations.find((l) => l.locationType === "pickup") || null,
+        deliveryLocation: job.locations.find((l) => l.locationType === "delivery") || null,
         payout: job.payout,
         jobStatus: job.status,
         myApplication: myApp,
@@ -161,14 +167,17 @@ const getMyApplications = async (req, res) => {
   }
 };
 
-// Retrieve active contracts for this agent
 const getMyContracts = async (req, res) => {
   try {
-    const jobs = await DeliveryJob.find({
-      selectedAgentId: req.user.id,
-    })
-      .sort({ acceptedAt: -1 })
-      .populate("postedBy", "userName email sellerInfo");
+    const jobs = await prisma.deliveryJob.findMany({
+      where: { selectedAgentId: Number(req.user.id) },
+      orderBy: { acceptedAt: "desc" },
+      include: {
+        postedBy: { select: { id: true, userName: true, email: true } },
+        locations: true,
+        applicants: true,
+      },
+    });
 
     res.status(200).json({ success: true, data: jobs });
   } catch (e) {
@@ -177,26 +186,24 @@ const getMyContracts = async (req, res) => {
   }
 };
 
-// Update delivery job status
 const updateJobStatus = async (req, res) => {
   try {
     const { jobId } = req.params;
     const { status, note, location } = req.body;
-    const agentId = req.user.id;
+    const agentId = Number(req.user.id);
 
-    const job = await DeliveryJob.findById(jobId);
+    const job = await prisma.deliveryJob.findUnique({
+      where: { id: Number(jobId) },
+      include: { locations: true },
+    });
     if (!job) {
       return res.status(404).json({ success: false, message: "Job not found." });
     }
 
-    if (job.selectedAgentId?.toString() !== agentId) {
+    if (job.selectedAgentId !== agentId) {
       return res.status(403).json({ success: false, message: "You are not assigned to this job." });
     }
 
-    // State-machine guard. The agent can only walk the chain
-    // accepted → picked_up → in_transit → out_for_delivery → delivered
-    // (one forward hop at a time, no skipping). Anything else is a
-    // client bug — refuse instead of silently corrupting the timeline.
     const allowedNext = ALLOWED_NEXT_STATUS[job.status] || [];
     if (!allowedNext.includes(status)) {
       return res.status(400).json({
@@ -206,12 +213,9 @@ const updateJobStatus = async (req, res) => {
       });
     }
 
-    // Gate: cannot begin physical transit until the bilateral contract is
-    // fully executed (both poster and agent have signed).
     const transitStatuses = ["picked_up", "in_transit", "out_for_delivery", "delivered"];
     if (transitStatuses.includes(status)) {
-      const bothSigned = job.contractSignedByPoster && job.contractSignedByAgent;
-      if (!bothSigned) {
+      if (!job.contractSignedByPoster || !job.contractSignedByAgent) {
         return res.status(400).json({
           success: false,
           message: "Contract must be signed by both parties before pickup.",
@@ -219,100 +223,110 @@ const updateJobStatus = async (req, res) => {
       }
     }
 
-    job.status = status;
-    job.trackingLogs.unshift({
-      timestamp: new Date(),
-      status,
-      note: note || `Status updated to ${status} by agent.`,
-      location: location || job.pickupLocation?.address || "Global Transit",
-      updatedBy: "agent",
+    const pickupLocation = job.locations.find((l) => l.locationType === "pickup");
+
+    // Create tracking log entry
+    await prisma.deliveryJobTrackingLog.create({
+      data: {
+        deliveryJobId: job.id,
+        status,
+        note: note || `Status updated to ${status} by agent.`,
+        location: location || pickupLocation?.address || "Global Transit",
+        updatedBy: "agent",
+      },
     });
 
-    // Track the sub-order we touched so post-save side effects (email,
-    // chat card) can run AFTER persistence succeeds.
     let touchedOrder = null;
     let touchedSubOrder = null;
 
-    // ── Sync with Orders/SubOrders if jobType === 'order_delivery' ──────────── //
-    if (job.jobType === "order_delivery" && job.orderRef && job.subOrderRef) {
-      const order = await Order.findById(job.orderRef);
+    // Sync with SubOrders if order_delivery
+    if (job.jobType === "order_delivery" && job.orderId && job.subOrderId) {
+      const order = await prisma.order.findUnique({
+        where: { id: job.orderId },
+        include: { subOrders: true },
+      });
       if (order) {
-        const subOrder = order.subOrders.id(job.subOrderRef);
+        const subOrder = await prisma.subOrder.findUnique({
+          where: { id: job.subOrderId },
+        });
         if (subOrder) {
-          // When the agent flips the job to "delivered", the sub-order
-          // does NOT go straight to delivered/completed any more — the
-          // buyer-confirmation gate sits between physical handover and
-          // escrow release. For all other transitions we keep the old
-          // mapping (picked_up / in_transit / out_for_delivery).
-          if (status === "delivered") {
-            subOrder.status = "awaiting_buyer_confirmation";
-          } else {
-            const mappedSubStatus = SUB_ORDER_STATUS_FROM_JOB[status];
-            if (mappedSubStatus) subOrder.status = mappedSubStatus;
+          const mappedSubStatus = status === "delivered"
+            ? "awaiting_buyer_confirmation"
+            : SUB_ORDER_STATUS_FROM_JOB[status];
+
+          if (mappedSubStatus) {
+            await prisma.subOrder.update({
+              where: { id: subOrder.id },
+              data: { status: mappedSubStatus },
+            });
           }
 
-          if (!subOrder.trackingInfo) subOrder.trackingInfo = {};
-          if (location) subOrder.trackingInfo.currentLocation = location;
-          if (!Array.isArray(subOrder.trackingInfo.statusHistory)) {
-            subOrder.trackingInfo.statusHistory = [];
-          }
-          subOrder.trackingInfo.statusHistory.push({
-            status: status === "delivered" ? "awaiting_buyer_confirmation" : status,
-            location: location || job.pickupLocation?.address || "Global Transit",
-            timestamp: new Date(),
-            note:
-              note ||
-              (status === "delivered"
-                ? "Agent marked delivered. Awaiting buyer confirmation of receipt."
-                : `Shipment status updated to '${status}' by delivery agent.`),
+          // Create tracking entry for the sub-order
+          const existingTracking = await prisma.subOrderTracking.findUnique({
+            where: { subOrderId: subOrder.id },
           });
 
-          // No more auto-release here. Escrow only flips once the buyer
-          // signs the confirmation form (or an admin overrides) via
-          // helpers/escrow.js#releaseEscrowForSubOrder.
+          if (existingTracking) {
+            await prisma.trackingStatusEntry.create({
+              data: {
+                subOrderTrackingId: existingTracking.id,
+                status: status === "delivered" ? "awaiting_buyer_confirmation" : status,
+                location: location || pickupLocation?.address || "Global Transit",
+                note:
+                  note ||
+                  (status === "delivered"
+                    ? "Agent marked delivered. Awaiting buyer confirmation of receipt."
+                    : `Shipment status updated to '${status}' by delivery agent.`),
+              },
+            });
 
-          await order.save();
+            await prisma.subOrderTracking.update({
+              where: { id: existingTracking.id },
+              data: {
+                currentLocation: location || existingTracking.currentLocation,
+              },
+            });
+          }
+
           touchedOrder = order;
-          touchedSubOrder = subOrder;
+          touchedSubOrder = await prisma.subOrder.findUnique({ where: { id: subOrder.id } });
         }
       }
     }
 
-    // Job-side mirror: the physical job is done, but funds are not yet
-    // disbursed. The job sits in "awaiting_buyer_confirmation" until the
-    // buyer signs or admin steps in — at which point releaseEscrowForSubOrder
-    // moves it to "closed".
+    // Update job status
+    const newStatus = status === "delivered" ? "awaiting_buyer_confirmation" : status;
+    const jobUpdate = {
+      status: newStatus,
+    };
     if (status === "delivered") {
-      job.status = "awaiting_buyer_confirmation";
-      job.completedAt = new Date();
+      jobUpdate.completedAt = new Date();
     }
 
-    await job.save();
+    await prisma.deliveryJob.update({
+      where: { id: job.id },
+      data: jobUpdate,
+    });
 
-    // Live broadcast — poster's "My Posted Jobs" board and the agent's
-    // own contracts list both refresh in place without a manual reload.
-    // Payload is intentionally minimal; consumers re-fetch the full job
-    // if they need the new tracking-log entry.
+    const updatedJob = await prisma.deliveryJob.findUnique({
+      where: { id: job.id },
+      include: { locations: true },
+    });
+
     try {
       emitToAll("job:status", {
-        _id: job._id.toString(),
-        status: job.status,
-        location: location || job.pickupLocation?.address || "",
+        id: job.id,
+        status: updatedJob.status,
+        location: location || pickupLocation?.address || "",
         at: new Date().toISOString(),
-        // Include the order linkage so the buyer's order-details view can
-        // correlate the broadcast to its sub-order without us having to
-        // store a job-id reverse pointer on the sub-order document.
-        orderRef: job.orderRef ? job.orderRef.toString() : null,
-        subOrderRef: job.subOrderRef ? job.subOrderRef.toString() : null,
+        orderId: job.orderId || null,
+        subOrderId: job.subOrderId || null,
       });
     } catch (broadcastErr) {
       console.error("[updateJobStatus] job:status broadcast failed:", broadcastErr.message);
     }
 
-    // ── Buyer-confirmation gate side effects ────────────────────────
-    // When the agent flips to delivered, drop a system card into the
-    // order chat AND email the buyer so the request to sign is not just
-    // hidden behind a screen they may not be looking at. Best-effort.
+    // Buyer-confirmation gate side effects
     if (status === "delivered" && touchedOrder && touchedSubOrder) {
       try {
         await postOrderSystemCard({
@@ -332,22 +346,25 @@ const updateJobStatus = async (req, res) => {
       }
 
       try {
-        const buyer = await User.findById(touchedOrder.userId).select("email userName");
+        const buyer = await prisma.user.findUnique({
+          where: { id: touchedOrder.userId },
+          select: { email: true, userName: true },
+        });
         if (buyer?.email) {
-          const viewUrl = `${getFrontendUrl()}/shop/account?order=${touchedOrder._id}`;
+          const viewUrl = `${getFrontendUrl()}/shop/account?order=${touchedOrder.id}`;
           await sendEmail(
             buyer.email,
             "Please confirm receipt of your order",
             emailTemplates.deliveryAwaitingConfirmation(
               buyer.userName,
               req.user?.userName || "your agent",
-              touchedOrder._id.toString(),
+              String(touchedOrder.id),
               viewUrl
             ),
             buildDeliveryConfirmationText(
               buyer.userName,
               req.user?.userName || "your agent",
-              touchedOrder._id.toString(),
+              String(touchedOrder.id),
               viewUrl
             )
           );
@@ -357,51 +374,55 @@ const updateJobStatus = async (req, res) => {
       }
     }
 
-    res.status(200).json({ success: true, data: job });
+    res.status(200).json({ success: true, data: updatedJob });
   } catch (e) {
     console.error("[updateJobStatus]", e);
     res.status(500).json({ success: false, message: "Server error." });
   }
 };
 
-// Submit proof of delivery
 const submitDeliveryProof = async (req, res) => {
   try {
     const { jobId } = req.params;
-    const { deliveryProof } = req.body; // base64 or cloudinary url
+    const { deliveryProof } = req.body;
 
-    const job = await DeliveryJob.findById(jobId);
+    const job = await prisma.deliveryJob.findUnique({ where: { id: Number(jobId) } });
     if (!job) {
       return res.status(404).json({ success: false, message: "Job not found." });
     }
 
-    if (job.selectedAgentId?.toString() !== req.user.id) {
+    if (job.selectedAgentId !== Number(req.user.id)) {
       return res.status(403).json({ success: false, message: "Unauthorized action." });
     }
 
-    job.deliveryProof = deliveryProof;
-    await job.save();
+    await prisma.deliveryJob.update({
+      where: { id: job.id },
+      data: { deliveryProof },
+    });
 
-    res.status(200).json({ success: true, message: "Delivery proof uploaded.", data: job });
+    const updated = await prisma.deliveryJob.findUnique({
+      where: { id: job.id },
+      include: { locations: true },
+    });
+
+    res.status(200).json({ success: true, message: "Delivery proof uploaded.", data: updated });
   } catch (e) {
     console.error("[submitDeliveryProof]", e);
     res.status(500).json({ success: false, message: "Server error." });
   }
 };
 
-// Retrieve earnings history
 const getEarnings = async (req, res) => {
   try {
-    const agentId = req.user.id;
+    const agentId = Number(req.user.id);
 
-    // Fetch completed jobs for this agent
-    const completedJobs = await DeliveryJob.find({
-      selectedAgentId: agentId,
-      status: "delivered",
-    }).sort({ completedAt: -1 });
+    const completedJobs = await prisma.deliveryJob.findMany({
+      where: { selectedAgentId: agentId, status: "awaiting_buyer_confirmation" },
+      orderBy: { completedAt: "desc" },
+    });
 
-    const config = await PlatformConfig.getConfig();
-    const deliveryFeePercent = config.commissionSettings.deliveryFeePercent || 10;
+    const config = await getPlatformConfig();
+    const deliveryFeePercent = config.deliveryFeePercent || 10;
 
     let totalEarnings = 0;
     const history = completedJobs.map((job) => {
@@ -410,7 +431,7 @@ const getEarnings = async (req, res) => {
       totalEarnings += netEarnings;
 
       return {
-        jobId: job._id,
+        jobId: job.id,
         itemTitle: job.itemTitle,
         itemType: job.itemType,
         completedAt: job.completedAt,
@@ -434,49 +455,61 @@ const getEarnings = async (req, res) => {
   }
 };
 
-// Public-facing agent profile: verification badges, rating, vehicle.
-// Used by posters (seller/buyer) to vet applicants and by buyers to view
-// the agent assigned to their order. Returns contact channels (phone +
-// email + photo) so the buyer can reach the agent outside chat — these
-// are exposed only after the agent has chosen to operate on the platform
-// (role:"delivery_agent"), satisfying the implicit consent to be reached.
 const getAgentPublicProfile = async (req, res) => {
   try {
     const { agentId } = req.params;
 
-    const agent = await User.findById(agentId).select(
-      "userName email profilePhoto role deliveryInfo.vehicleType deliveryInfo.licenseNumber deliveryInfo.phone deliveryInfo.contactNumber deliveryInfo.rating deliveryInfo.completedJobs deliveryInfo.confirmedDeliveries deliveryInfo.successRate deliveryInfo.serviceAreas deliveryInfo.verificationBadges"
-    );
+    const agent = await prisma.user.findUnique({
+      where: { id: Number(agentId) },
+      select: {
+        id: true,
+        userName: true,
+        email: true,
+        profilePhoto: true,
+        role: true,
+        deliveryProfile: {
+          select: {
+            vehicleType: true,
+            licenseNumber: true,
+            rating: true,
+            completedJobs: true,
+            confirmedDeliveries: true,
+            successRate: true,
+            serviceAreas: { select: { city: true } },
+            verificationBadges: { select: { badgeType: true, status: true, approvedAt: true } },
+          },
+        },
+      },
+    });
 
     if (!agent) {
       return res.status(404).json({ success: false, message: "Agent not found." });
     }
 
-    const badges = (agent.deliveryInfo?.verificationBadges || []).map((b) => ({
+    const dp = agent.deliveryProfile;
+    const badges = (dp?.verificationBadges || []).map((b) => ({
       badgeType: b.badgeType,
       status: b.status,
       approvedAt: b.approvedAt,
     }));
-
     const approvedBadges = badges.filter((b) => b.status === "approved");
 
     res.status(200).json({
       success: true,
       data: {
-        _id: agent._id,
+        id: agent.id,
         userName: agent.userName,
         email: agent.email || "",
         profilePhoto: agent.profilePhoto || "",
-        phone: agent.deliveryInfo?.phone || agent.deliveryInfo?.contactNumber || "",
-        vehicleType: agent.deliveryInfo?.vehicleType || null,
-        licenseNumber: agent.deliveryInfo?.licenseNumber || "",
-        rating: agent.deliveryInfo?.rating || 0,
-        completedJobs: agent.deliveryInfo?.completedJobs || 0,
-        confirmedDeliveries: agent.deliveryInfo?.confirmedDeliveries || 0,
-        successRate: agent.deliveryInfo?.successRate || 0,
-        serviceAreas: agent.deliveryInfo?.serviceAreas || [],
+        phone: dp?.phone || "",
+        vehicleType: dp?.vehicleType || null,
+        licenseNumber: dp?.licenseNumber || "",
+        rating: dp?.rating || 0,
+        completedJobs: dp?.completedJobs || 0,
+        confirmedDeliveries: dp?.confirmedDeliveries || 0,
+        successRate: dp?.successRate || 0,
+        serviceAreas: (dp?.serviceAreas || []).map((a) => a.city),
         badges,
-        // Blue "verified by admin" badge shows when any badge is admin-approved
         isVerified: approvedBadges.length > 0,
         verifiedBadgeCount: approvedBadges.length,
       },
@@ -487,12 +520,12 @@ const getAgentPublicProfile = async (req, res) => {
   }
 };
 
-// Agent fetches their own full delivery profile (incl. private docs/badges)
 const getMyDeliveryProfile = async (req, res) => {
   try {
-    const agent = await User.findById(req.user.id).select(
-      "userName email deliveryInfo role profilePhoto profileBanner"
-    );
+    const agent = await prisma.user.findUnique({
+      where: { id: Number(req.user.id) },
+      include: { deliveryProfile: true },
+    });
     if (!agent) {
       return res.status(404).json({ success: false, message: "User not found." });
     }
@@ -503,7 +536,6 @@ const getMyDeliveryProfile = async (req, res) => {
   }
 };
 
-// Agent updates their delivery profile (vehicle, license, docs, availability, areas)
 const updateDeliveryProfile = async (req, res) => {
   try {
     const {
@@ -518,43 +550,72 @@ const updateDeliveryProfile = async (req, res) => {
       profileBanner,
     } = req.body;
 
-    const agent = await User.findById(req.user.id);
+    const agent = await prisma.user.findUnique({
+      where: { id: Number(req.user.id) },
+      include: { deliveryProfile: true },
+    });
     if (!agent || agent.role !== "delivery_agent") {
       return res.status(404).json({ success: false, message: "Delivery agent not found." });
     }
 
-    if (!agent.deliveryInfo) agent.deliveryInfo = {};
-
-    // Profile media (top-level, shared across roles)
-    if (profilePhoto !== undefined) agent.profilePhoto = profilePhoto;
-    if (profileBanner !== undefined) agent.profileBanner = profileBanner;
-
-    if (vehicleType !== undefined) agent.deliveryInfo.vehicleType = vehicleType;
-    if (vehiclePlate !== undefined) agent.deliveryInfo.vehiclePlate = vehiclePlate;
-    if (licenseNumber !== undefined) agent.deliveryInfo.licenseNumber = licenseNumber;
-    if (licenseDocumentUrl !== undefined) agent.deliveryInfo.licenseDocumentUrl = licenseDocumentUrl;
-    if (insuranceDocumentUrl !== undefined) agent.deliveryInfo.insuranceDocumentUrl = insuranceDocumentUrl;
-    if (isAvailable !== undefined) agent.deliveryInfo.isAvailable = isAvailable;
-    if (serviceAreas !== undefined) {
-      agent.deliveryInfo.serviceAreas = Array.isArray(serviceAreas)
-        ? serviceAreas
-        : String(serviceAreas)
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean);
+    if (!agent.deliveryProfile) {
+      return res.status(404).json({ success: false, message: "Delivery profile not found." });
     }
 
-    await agent.save();
+    // Update user-level fields
+    const userUpdate = {};
+    if (profilePhoto !== undefined) userUpdate.profilePhoto = profilePhoto;
+    if (profileBanner !== undefined) userUpdate.profileBanner = profileBanner;
+    if (Object.keys(userUpdate).length) {
+      await prisma.user.update({ where: { id: agent.id }, data: userUpdate });
+    }
+
+    // Update delivery profile fields
+    const dpUpdate = {};
+    if (vehicleType !== undefined) dpUpdate.vehicleType = vehicleType;
+    if (vehiclePlate !== undefined) dpUpdate.vehiclePlate = vehiclePlate;
+    if (licenseNumber !== undefined) dpUpdate.licenseNumber = licenseNumber;
+    if (licenseDocumentUrl !== undefined) dpUpdate.licenseDocumentUrl = licenseDocumentUrl;
+    if (insuranceDocumentUrl !== undefined) dpUpdate.insuranceDocumentUrl = insuranceDocumentUrl;
+    if (isAvailable !== undefined) dpUpdate.isAvailable = isAvailable;
+
+    if (Object.keys(dpUpdate).length) {
+      await prisma.deliveryProfile.update({
+        where: { id: agent.deliveryProfile.id },
+        data: dpUpdate,
+      });
+    }
+
+    // Replace service areas if provided
+    if (serviceAreas !== undefined) {
+      const areas = Array.isArray(serviceAreas)
+        ? serviceAreas
+        : String(serviceAreas).split(",").map((s) => s.trim()).filter(Boolean);
+
+      await prisma.deliveryServiceArea.deleteMany({
+        where: { deliveryProfileId: agent.deliveryProfile.id },
+      });
+      if (areas.length) {
+        await prisma.deliveryServiceArea.createMany({
+          data: areas.map((city) => ({ deliveryProfileId: agent.deliveryProfile.id, city })),
+        });
+      }
+    }
+
+    const updatedAgent = await prisma.user.findUnique({
+      where: { id: agent.id },
+      include: { deliveryProfile: { include: { serviceAreas: true, verificationBadges: true } } },
+    });
 
     res.status(200).json({
       success: true,
       message: "Delivery profile updated.",
       data: {
-        userName: agent.userName,
-        email: agent.email,
-        deliveryInfo: agent.deliveryInfo,
-        profilePhoto: agent.profilePhoto,
-        profileBanner: agent.profileBanner,
+        userName: updatedAgent.userName,
+        email: updatedAgent.email,
+        deliveryProfile: updatedAgent.deliveryProfile,
+        profilePhoto: updatedAgent.profilePhoto,
+        profileBanner: updatedAgent.profileBanner,
       },
     });
   } catch (e) {
@@ -563,35 +624,54 @@ const updateDeliveryProfile = async (req, res) => {
   }
 };
 
-// List delivery agents a poster can invite directly. Optional filters:
-// serviceArea (city), vehicleType. Returns public-safe fields only.
 const listAgents = async (req, res) => {
   try {
     const { serviceArea, vehicleType } = req.query;
-    const query = { role: "delivery_agent", isBanned: { $ne: true } };
-    if (vehicleType) query["deliveryInfo.vehicleType"] = vehicleType;
-    if (serviceArea) query["deliveryInfo.serviceAreas"] = new RegExp(serviceArea, "i");
+    const query = { role: "delivery_agent", isBanned: false };
 
-    const agents = await User.find(query)
-      .select("userName email deliveryInfo.vehicleType deliveryInfo.rating deliveryInfo.completedJobs deliveryInfo.serviceAreas deliveryInfo.isAvailable deliveryInfo.verificationBadges")
-      .limit(100);
+    const agents = await prisma.user.findMany({
+      where: query,
+      take: 100,
+      select: {
+        id: true,
+        userName: true,
+        deliveryProfile: {
+          select: {
+            vehicleType: true,
+            rating: true,
+            completedJobs: true,
+            isAvailable: true,
+            serviceAreas: { select: { city: true } },
+            verificationBadges: { select: { status: true } },
+          },
+        },
+      },
+    });
 
-    const data = agents.map((a) => {
-      const approved = (a.deliveryInfo?.verificationBadges || []).filter(
-        (b) => b.status === "approved"
-      );
+    let data = agents.map((a) => {
+      const dp = a.deliveryProfile;
+      const approved = (dp?.verificationBadges || []).filter((b) => b.status === "approved");
       return {
-        _id: a._id,
+        id: a.id,
         userName: a.userName,
-        vehicleType: a.deliveryInfo?.vehicleType || null,
-        rating: a.deliveryInfo?.rating || 0,
-        completedJobs: a.deliveryInfo?.completedJobs || 0,
-        serviceAreas: a.deliveryInfo?.serviceAreas || [],
-        isAvailable: a.deliveryInfo?.isAvailable !== false,
+        vehicleType: dp?.vehicleType || null,
+        rating: dp?.rating || 0,
+        completedJobs: dp?.completedJobs || 0,
+        serviceAreas: (dp?.serviceAreas || []).map((s) => s.city),
+        isAvailable: dp?.isAvailable !== false,
         isVerified: approved.length > 0,
         verifiedBadgeCount: approved.length,
       };
     });
+
+    // Filter in-memory for vehicleType and serviceArea
+    if (vehicleType) {
+      data = data.filter((a) => a.vehicleType === vehicleType);
+    }
+    if (serviceArea) {
+      const re = new RegExp(serviceArea, "i");
+      data = data.filter((a) => a.serviceAreas.some((city) => re.test(city)));
+    }
 
     res.status(200).json({ success: true, data });
   } catch (e) {

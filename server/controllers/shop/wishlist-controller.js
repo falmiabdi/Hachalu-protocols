@@ -1,16 +1,29 @@
-const User = require("../../models/User");
+const prisma = require("../../lib/prisma");
 
 /* ── Get the buyer's wishlist (populated products) ───────────── */
 const getWishlist = async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).populate({
-      path: "wishlist",
-      populate: { path: "seller", select: "shopName" },
-    });
+    const user = await prisma.user.findUnique({ where: { id: req.user.id } });
     if (!user) {
       return res.status(404).json({ success: false, message: "User not found." });
     }
-    res.status(200).json({ success: true, data: user.wishlist || [] });
+
+    const wishlistEntries = await prisma.userWishlist.findMany({
+      where: { userId: req.user.id },
+      include: {
+        product: {
+          include: {
+            shop: {
+              select: { shopName: true },
+            },
+          },
+        },
+      },
+    });
+
+    const wishlist = wishlistEntries.map((entry) => entry.product);
+
+    res.status(200).json({ success: true, data: wishlist || [] });
   } catch (e) {
     console.error("[getWishlist]", e);
     res.status(500).json({ success: false, message: "Server error." });
@@ -24,11 +37,23 @@ const addToWishlist = async (req, res) => {
     if (!productId) {
       return res.status(400).json({ success: false, message: "productId is required." });
     }
-    await User.findByIdAndUpdate(req.user.id, {
-      $addToSet: { wishlist: productId },
+
+    const existing = await prisma.userWishlist.findFirst({
+      where: { userId: req.user.id, productId: Number(productId) },
     });
-    const user = await User.findById(req.user.id).select("wishlist");
-    res.status(200).json({ success: true, data: user.wishlist });
+
+    if (!existing) {
+      await prisma.userWishlist.create({
+        data: { userId: req.user.id, productId: Number(productId) },
+      });
+    }
+
+    const userWishlist = await prisma.userWishlist.findMany({
+      where: { userId: req.user.id },
+      select: { productId: true },
+    });
+
+    res.status(200).json({ success: true, data: userWishlist.map((w) => w.productId) });
   } catch (e) {
     console.error("[addToWishlist]", e);
     res.status(500).json({ success: false, message: "Server error." });
@@ -39,11 +64,17 @@ const addToWishlist = async (req, res) => {
 const removeFromWishlist = async (req, res) => {
   try {
     const { productId } = req.params;
-    await User.findByIdAndUpdate(req.user.id, {
-      $pull: { wishlist: productId },
+
+    await prisma.userWishlist.deleteMany({
+      where: { userId: req.user.id, productId: Number(productId) },
     });
-    const user = await User.findById(req.user.id).select("wishlist");
-    res.status(200).json({ success: true, data: user.wishlist });
+
+    const userWishlist = await prisma.userWishlist.findMany({
+      where: { userId: req.user.id },
+      select: { productId: true },
+    });
+
+    res.status(200).json({ success: true, data: userWishlist.map((w) => w.productId) });
   } catch (e) {
     console.error("[removeFromWishlist]", e);
     res.status(500).json({ success: false, message: "Server error." });

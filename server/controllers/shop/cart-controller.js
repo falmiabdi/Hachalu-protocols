@@ -1,5 +1,4 @@
-const Cart = require("../../models/Cart");
-const Product = require("../../models/Product");
+const prisma = require("../../lib/prisma");
 
 const addToCart = async (req, res) => {
    try {
@@ -12,7 +11,7 @@ const addToCart = async (req, res) => {
        });
      }
 
-     const product = await Product.findById(productId);
+     const product = await prisma.product.findUnique({ where: { id: Number(productId) } });
 
      if (!product) {
        return res.status(404).json({
@@ -21,43 +20,64 @@ const addToCart = async (req, res) => {
        });
      }
 
-     // First try to update quantity if item already exists
-     let cart = await Cart.findOneAndUpdate(
-       { userId, "items.productId": productId },
-       { $inc: { "items.$.quantity": quantity } },
-       { new: true }
-     );
-
-     // If no document was updated (item didn't exist), add new item
+     // Find or create cart
+     let cart = await prisma.cart.findFirst({ where: { userId: Number(userId) } });
      if (!cart) {
-       cart = await Cart.findOneAndUpdate(
-         { userId },
-         { 
-           $setOnInsert: { userId },
-           $push: { items: { productId, quantity } }
-         },
-         { upsert: true, new: true }
-       );
+       cart = await prisma.cart.create({
+         data: { userId: Number(userId) },
+       });
      }
 
-     await cart.populate({
-       path: "items.productId",
-       select: "image title price salePrice",
+     // Check if item already exists in cart
+     const existingItem = await prisma.cartItem.findUnique({
+       where: { cartId_productId: { cartId: cart.id, productId: Number(productId) } },
      });
 
-     const populateCartItems = cart.items.map((item) => ({
-       productId: item.productId ? item.productId._id : null,
-       image: item.productId ? item.productId.image : null,
-       title: item.productId ? item.productId.title : "Product not found",
-       price: item.productId ? item.productId.price : null,
-       salePrice: item.productId ? item.productId.salePrice : null,
+     if (existingItem) {
+       await prisma.cartItem.update({
+         where: { id: existingItem.id },
+         data: { quantity: existingItem.quantity + quantity },
+       });
+     } else {
+       await prisma.cartItem.create({
+         data: {
+           cartId: cart.id,
+           productId: Number(productId),
+           quantity,
+         },
+       });
+     }
+
+     // Fetch full cart with product info
+     const fullCart = await prisma.cart.findUnique({
+       where: { id: cart.id },
+       include: {
+         items: {
+           include: {
+             product: {
+               select: { id: true, image: true, title: true, price: true, salePrice: true },
+             },
+           },
+         },
+       },
+     });
+
+     const populateCartItems = fullCart.items.map((item) => ({
+       productId: item.product ? item.product.id : null,
+       image: item.product ? item.product.image : null,
+       title: item.product ? item.product.title : "Product not found",
+       price: item.product ? item.product.price : null,
+       salePrice: item.product ? item.product.salePrice : null,
        quantity: item.quantity,
      }));
 
      res.status(200).json({
        success: true,
        data: {
-         ...cart._doc,
+         id: fullCart.id,
+         userId: fullCart.userId,
+         createdAt: fullCart.createdAt,
+         updatedAt: fullCart.updatedAt,
          items: populateCartItems,
        },
      });
@@ -81,70 +101,92 @@ const fetchCartItems = async (req, res) => {
        });
      }
 
-     const cart = await Cart.findOne({ userId }).populate({
-       path: "items.productId",
-       select: "image title price salePrice",
+     const cart = await prisma.cart.findFirst({
+       where: { userId: Number(userId) },
+       include: {
+         items: {
+           include: {
+             product: {
+               select: { id: true, image: true, title: true, price: true, salePrice: true },
+             },
+           },
+         },
+       },
      });
 
      if (!cart) {
        return res.status(200).json({
          success: true,
          data: {
-           userId,
+           userId: Number(userId),
            items: [],
          },
        });
      }
 
-     // Remove items where product no longer exists (productId is null after population)
+     // Remove items where product no longer exists
      const validItems = cart.items.filter(
-       (productItem) => productItem.productId
+       (item) => item.product !== null
      );
 
-     // If we found invalid items, update the cart atomically
      if (validItems.length < cart.items.length) {
-       await Cart.findOneAndUpdate(
-         { userId },
-         { $set: { items: validItems } },
-         { new: true }
-       );
-       
-       // Refetch the cart to get updated data for response
-       const updatedCart = await Cart.findOne({ userId }).populate({
-         path: "items.productId",
-         select: "image title price salePrice",
+       const invalidItemIds = cart.items
+         .filter((item) => item.product === null)
+         .map((item) => item.id);
+
+       await prisma.cartItem.deleteMany({
+         where: { id: { in: invalidItemIds } },
        });
-       
+
+       const updatedCart = await prisma.cart.findUnique({
+         where: { id: cart.id },
+         include: {
+           items: {
+             include: {
+               product: {
+                 select: { id: true, image: true, title: true, price: true, salePrice: true },
+               },
+             },
+           },
+         },
+       });
+
        const populateCartItems = updatedCart.items.map((item) => ({
-         productId: item.productId ? item.productId._id : null,
-         image: item.productId ? item.productId.image : null,
-         title: item.productId ? item.productId.title : "Product not found",
-         price: item.productId ? item.productId.price : null,
-         salePrice: item.productId ? item.productId.salePrice : null,
+         productId: item.product ? item.product.id : null,
+         image: item.product ? item.product.image : null,
+         title: item.product ? item.product.title : "Product not found",
+         price: item.product ? item.product.price : null,
+         salePrice: item.product ? item.product.salePrice : null,
          quantity: item.quantity,
        }));
 
        res.status(200).json({
          success: true,
          data: {
-           ...updatedCart._doc,
+           id: updatedCart.id,
+           userId: updatedCart.userId,
+           createdAt: updatedCart.createdAt,
+           updatedAt: updatedCart.updatedAt,
            items: populateCartItems,
          },
        });
      } else {
        const populateCartItems = validItems.map((item) => ({
-         productId: item.productId ? item.productId._id : null,
-         image: item.productId ? item.productId.image : null,
-         title: item.productId ? item.productId.title : "Product not found",
-         price: item.productId ? item.productId.price : null,
-         salePrice: item.productId ? item.productId.salePrice : null,
+         productId: item.product ? item.product.id : null,
+         image: item.product ? item.product.image : null,
+         title: item.product ? item.product.title : "Product not found",
+         price: item.product ? item.product.price : null,
+         salePrice: item.product ? item.product.salePrice : null,
          quantity: item.quantity,
        }));
 
        res.status(200).json({
          success: true,
          data: {
-           ...cart._doc,
+           id: cart.id,
+           userId: cart.userId,
+           createdAt: cart.createdAt,
+           updatedAt: cart.updatedAt,
            items: populateCartItems,
          },
        });
@@ -169,13 +211,17 @@ const updateCartItemQty = async (req, res) => {
        });
      }
 
-     const cart = await Cart.findOneAndUpdate(
-       { userId, "items.productId": productId },
-       { $set: { "items.$.quantity": quantity } },
-       { new: true }
-     ).populate({
-       path: "items.productId",
-       select: "image title price salePrice",
+     const cart = await prisma.cart.findFirst({
+       where: { userId: Number(userId) },
+       include: {
+         items: {
+           include: {
+             product: {
+               select: { id: true, image: true, title: true, price: true, salePrice: true },
+             },
+           },
+         },
+       },
      });
 
      if (!cart) {
@@ -185,19 +231,52 @@ const updateCartItemQty = async (req, res) => {
        });
      }
 
-     const populateCartItems = cart.items.map((item) => ({
-       productId: item.productId ? item.productId._id : null,
-       image: item.productId ? item.productId.image : null,
-       title: item.productId ? item.productId.title : "Product not found",
-       price: item.productId ? item.productId.price : null,
-       salePrice: item.productId ? item.productId.salePrice : null,
+     const cartItem = cart.items.find(
+       (item) => item.productId === Number(productId)
+     );
+
+     if (!cartItem) {
+       return res.status(404).json({
+         success: false,
+         message: "Cart not found or item not present!",
+       });
+     }
+
+     await prisma.cartItem.update({
+       where: { id: cartItem.id },
+       data: { quantity },
+     });
+
+     // Re-fetch the cart with product info
+     const updatedCart = await prisma.cart.findUnique({
+       where: { id: cart.id },
+       include: {
+         items: {
+           include: {
+             product: {
+               select: { id: true, image: true, title: true, price: true, salePrice: true },
+             },
+           },
+         },
+       },
+     });
+
+     const populateCartItems = updatedCart.items.map((item) => ({
+       productId: item.product ? item.product.id : null,
+       image: item.product ? item.product.image : null,
+       title: item.product ? item.product.title : "Product not found",
+       price: item.product ? item.product.price : null,
+       salePrice: item.product ? item.product.salePrice : null,
        quantity: item.quantity,
      }));
 
      res.status(200).json({
        success: true,
        data: {
-         ...cart._doc,
+         id: updatedCart.id,
+         userId: updatedCart.userId,
+         createdAt: updatedCart.createdAt,
+         updatedAt: updatedCart.updatedAt,
          items: populateCartItems,
        },
      });
@@ -220,13 +299,8 @@ const deleteCartItem = async (req, res) => {
        });
      }
 
-     const cart = await Cart.findOneAndUpdate(
-       { userId },
-       { $pull: { items: { productId } } },
-       { new: true }
-     ).populate({
-       path: "items.productId",
-       select: "image title price salePrice",
+     const cart = await prisma.cart.findFirst({
+       where: { userId: Number(userId) },
      });
 
      if (!cart) {
@@ -236,19 +310,44 @@ const deleteCartItem = async (req, res) => {
        });
      }
 
-     const populateCartItems = cart.items.map((item) => ({
-       productId: item.productId ? item.productId._id : null,
-       image: item.productId ? item.productId.image : null,
-       title: item.productId ? item.productId.title : "Product not found",
-       price: item.productId ? item.productId.price : null,
-       salePrice: item.productId ? item.productId.salePrice : null,
+     // Delete the specific cart item
+     await prisma.cartItem.deleteMany({
+       where: {
+         cartId: cart.id,
+         productId: Number(productId),
+       },
+     });
+
+     // Re-fetch with product info
+     const updatedCart = await prisma.cart.findUnique({
+       where: { id: cart.id },
+       include: {
+         items: {
+           include: {
+             product: {
+               select: { id: true, image: true, title: true, price: true, salePrice: true },
+             },
+           },
+         },
+       },
+     });
+
+     const populateCartItems = updatedCart.items.map((item) => ({
+       productId: item.product ? item.product.id : null,
+       image: item.product ? item.product.image : null,
+       title: item.product ? item.product.title : "Product not found",
+       price: item.product ? item.product.price : null,
+       salePrice: item.product ? item.product.salePrice : null,
        quantity: item.quantity,
      }));
 
      res.status(200).json({
        success: true,
        data: {
-         ...cart._doc,
+         id: updatedCart.id,
+         userId: updatedCart.userId,
+         createdAt: updatedCart.createdAt,
+         updatedAt: updatedCart.updatedAt,
          items: populateCartItems,
        },
      });

@@ -17,8 +17,9 @@ import suit4 from "@/assets/suit (4).png";
 import suit5 from "@/assets/suit (5).png";
 import suit6 from "@/assets/suit (6).png";
 
-// ─── Hero Video URL (replace with your Cloudinary URL) ─────────────────────────
-const HERO_VIDEO_URL = ""; // TODO: Add your Cloudinary video URL here
+// ─── Hero Videos (Cloudinary) ──────────────────────────────────────────────
+const HERO_VIDEO_LEFT  = "https://res.cloudinary.com/drdkujv3t/video/upload/v1784206920/hachalu-hero/hachalu-hero-suit-shop.mp4";
+const HERO_VIDEO_RIGHT = "https://res.cloudinary.com/drdkujv3t/video/upload/v1784206922/hachalu-hero/hachalu-hero-lifestyle.mp4";
 
 const TICKER_ITEMS = [
   "✦ Free Delivery on Orders above ETB 5,000",
@@ -113,83 +114,108 @@ function ShoppingHome() {
     <div className="flex flex-col min-h-screen bg-[#0f172a]">
 
       {/* ═══════════════════════════════════════
-          1. HERO — split left/right layout with video
+          1. HERO — Cinematic Split-Screen Videos
       ═══════════════════════════════════════ */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 min-h-[700px]">
-
-        {/* Left: headline, CTAs, stats */}
-        <div className="relative flex flex-col justify-center overflow-hidden bg-gradient-to-br from-[#0f172a] to-[#111827] px-8 py-16 md:px-16">
-          <div className="pointer-events-none absolute -left-24 -top-24 h-96 w-96 rounded-full bg-[#f59e0b]/5" />
-
-          <div className="mb-7 flex w-fit items-center gap-2 rounded-full border border-[#f59e0b]/30 bg-[#f59e0b]/10 px-4 py-1.5">
-            <span className="animate-pulse-dot h-2 w-2 rounded-full bg-[#f59e0b]" />
-            <span className="text-xs font-semibold uppercase tracking-widest text-[#f59e0b]">
-              New Collection 2026
-            </span>
-          </div>
-
-          <h1 className="font-playfair mb-6 font-black leading-none tracking-tight text-white"
-              style={{ fontSize: "clamp(40px, 5.5vw, 68px)" }}>
-            Dress<br />
-            <span className="italic text-[#f59e0b]">Your Best</span><br />
-            Moment.
-          </h1>
-
-          <p className="mb-10 max-w-sm text-base font-light leading-relaxed text-white/50">
-            Premium graduation &amp; formal suits crafted for the most important days of your life.
-            Tailored. Refined. Unforgettable.
-          </p>
-
-          <div className="mb-12 flex flex-wrap gap-4">
-            <button
-              onClick={() => handleNavigateToListingPage("mens_suits")}
-              className="flex items-center gap-2.5 rounded bg-gradient-to-r from-[#f59e0b] to-[#f0d080] px-9 py-4 text-sm font-bold uppercase tracking-widest text-[#0f172a] transition-all hover:brightness-110 active:scale-95"
-            >
-              Shop Now <ArrowRight className="h-4 w-4" />
-            </button>
-            <button
-              onClick={() => handleNavigateToListingPage("mens_suits")}
-              className="rounded border border-white/20 px-7 py-4 text-sm font-semibold tracking-wide text-white/80 transition-all hover:bg-white/5 active:scale-95"
-            >
-              View Lookbook
-            </button>
-          </div>
-
-          <div className="flex items-center">
-            {STATS.map((s, i) => (
-              <Fragment key={i}>
-                {i > 0 && <div className="mx-8 h-10 w-px bg-white/10" />}
-                <div>
-                  <div className="font-playfair text-3xl font-bold text-[#f59e0b]">{s.val}</div>
-                  <div className="mt-0.5 text-xs uppercase tracking-widest text-white/35">{s.lbl}</div>
-                </div>
-              </Fragment>
-            ))}
-          </div>
-        </div>
-
-        {/* Right: hero video */}
-        <div className="relative min-h-[420px] overflow-hidden bg-[#0f172a] lg:min-h-[700px]">
-          {HERO_VIDEO_URL ? (
+      <section className="relative min-h-[600px] lg:min-h-[750px] overflow-hidden">
+        {/* Background: two videos side-by-side */}
+        <div className="absolute inset-0 grid grid-cols-1 lg:grid-cols-2">
+          {/* Left video: Suit shop experience */}
+          <div className="relative overflow-hidden group">
             <video
               ref={videoRef}
               autoPlay
               muted
               loop
               playsInline
-              className="h-full w-full object-cover"
+              className="h-full w-full object-cover transition-transform duration-[12s] ease-out group-hover:scale-105"
+              poster={suit2}
+            >
+              <source src={HERO_VIDEO_LEFT} type="video/mp4" />
+            </video>
+            {/* Cinematic overlay */}
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0f172a]/70 via-[#0f172a]/10 to-[#0f172a]/30" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent to-[#0f172a]/20" />
+            {/* Label */}
+            <div className="absolute bottom-6 left-6 flex items-center gap-2">
+              <span className="h-px w-8 bg-[#f59e0b]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/60">The Craft</span>
+            </div>
+          </div>
+
+          {/* Right video: Lifestyle & success */}
+          <div className="relative overflow-hidden group">
+            <video
+              autoPlay
+              muted
+              loop
+              playsInline
+              className="h-full w-full object-cover transition-transform duration-[12s] ease-out group-hover:scale-105 delay-1000"
               poster={suit3}
             >
-              <source src={HERO_VIDEO_URL} type="video/mp4" />
+              <source src={HERO_VIDEO_RIGHT} type="video/mp4" />
             </video>
-          ) : (
-            <img
-              src={suit3}
-              alt="Hero"
-              className="h-full w-full object-cover object-top"
-            />
-          )}
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0f172a]/25 to-transparent" />
+            {/* Cinematic overlay */}
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0f172a]/70 via-[#0f172a]/10 to-[#0f172a]/30" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-l from-transparent to-[#0f172a]/20" />
+            {/* Label */}
+            <div className="absolute bottom-6 right-6 flex items-center gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/60">The Story</span>
+              <span className="h-px w-8 bg-[#f59e0b]" />
+            </div>
+          </div>
+        </div>
+
+        {/* Center divider line */}
+        <div className="hidden lg:block absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-px bg-gradient-to-b from-[#f59e0b]/0 via-[#f59e0b]/40 to-[#f59e0b]/0 z-10" />
+
+        {/* Center overlay: headline + CTAs — hidden on mobile */}
+        <div className="hidden lg:flex relative z-20 flex-col items-center justify-center min-h-[750px] px-6 text-center">
+          <div className="rounded-2xl bg-[#0f172a]/60 backdrop-blur-xl border border-white/10 px-14 py-14 max-w-xl shadow-2xl">
+            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-[#f59e0b]/30 bg-[#f59e0b]/10 px-4 py-1.5">
+              <span className="animate-pulse-dot h-2 w-2 rounded-full bg-[#f59e0b]" />
+              <span className="text-xs font-semibold uppercase tracking-widest text-[#f59e0b]">
+                New Collection 2026
+              </span>
+            </div>
+
+            <h1 className="font-playfair mb-5 font-black leading-none tracking-tight text-white"
+                style={{ fontSize: "clamp(36px, 5vw, 64px)" }}>
+              Dress<br />
+              <span className="italic text-[#f59e0b]">Your Best</span><br />
+              Moment.
+            </h1>
+
+            <p className="mb-8 mx-auto max-w-xs text-sm font-light leading-relaxed text-white/50">
+              Premium graduation &amp; formal suits crafted for the most important days of your life.
+            </p>
+
+            <div className="mb-8 flex flex-wrap justify-center gap-4">
+              <button
+                onClick={() => handleNavigateToListingPage("mens_suits")}
+                className="flex items-center gap-2.5 rounded bg-gradient-to-r from-[#f59e0b] to-[#f0d080] px-8 py-3.5 text-sm font-bold uppercase tracking-widest text-[#0f172a] transition-all hover:brightness-110 hover:shadow-lg hover:shadow-[#f59e0b]/20 active:scale-95"
+              >
+                Shop Now <ArrowRight className="h-4 w-4" />
+              </button>
+              <button
+                onClick={() => handleNavigateToListingPage("mens_suits")}
+                className="rounded border border-white/20 px-7 py-3.5 text-sm font-semibold tracking-wide text-white/80 transition-all hover:bg-white/10 active:scale-95 backdrop-blur-sm"
+              >
+                View Lookbook
+              </button>
+            </div>
+
+            <div className="flex items-center justify-center">
+              {STATS.map((s, i) => (
+                <Fragment key={i}>
+                  {i > 0 && <div className="mx-6 h-10 w-px bg-white/10" />}
+                  <div>
+                    <div className="font-playfair text-2xl font-bold text-[#f59e0b]">{s.val}</div>
+                    <div className="mt-0.5 text-[10px] uppercase tracking-widest text-white/35">{s.lbl}</div>
+                  </div>
+                </Fragment>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 

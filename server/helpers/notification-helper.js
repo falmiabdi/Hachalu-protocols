@@ -1,5 +1,5 @@
 /**
- * Mock Notification Helper for StarGebeya
+ * Mock Notification Helper for Hachaaluu Protocols
  * Simulates sending Email and SMS alerts for marketplace transactions,
  * contract signatures, and job applications.
  */
@@ -13,7 +13,7 @@ const sendEmail = (emailAddress, subject, body) => {
 };
 
 const notifyAgentOfNewJob = async (agent, job) => {
-  const message = `StarGebeya: A new ${job.requiredVehicleType} delivery job is available near you! Payout: ${job.payout} ETB. Browse and apply now.`;
+  const message = `Hachaaluu Protocols: A new ${job.requiredVehicleType} delivery job is available near you! Payout: ${job.payout} ETB. Browse and apply now.`;
   sendSMS(agent.phone || "+251900000000", message);
 };
 

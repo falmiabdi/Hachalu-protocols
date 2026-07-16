@@ -1,0 +1,912 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// USER
+// ═══════════════════════════════════════════════════════════════════════════════
+model User {
+  id                      Int       @id @default(autoincrement())
+  userName                String    @unique @db.VarChar(100)
+  email                   String    @unique @db.VarChar(255)
+  password                String    @db.VarChar(255)
+  role                    String    @default("user") @db.VarChar(20)
+  requiresPasswordChange  Boolean   @default(false)
+  isBanned                Boolean   @default(false)
+  approvalStatus          String    @default("approved") @db.VarChar(10)
+  approvalReviewedById    Int?
+  approvalReviewedAt      DateTime?
+  approvalRejectionReason String    @default("") @db.VarChar(500)
+
+  profilePhoto            String    @default("") @db.VarChar(1000)
+  profileBanner           String    @default("") @db.VarChar(1000)
+
+  emailVerified           Boolean   @default(false)
+  twoFactorCode           String?   @db.VarChar(255)
+  twoFactorExpires        DateTime?
+
+  resetToken              String?   @db.VarChar(255)
+  resetTokenExpires       DateTime?
+  resetAttempts           Int       @default(0)
+
+  language                String    @default("en") @db.VarChar(5)
+
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  // Self-referential: who reviewed this user's approval
+  approvalReviewedBy      User?     @relation("UserApprovals", fields: [approvalReviewedById], references: [id])
+  approvalReviewees       User[]    @relation("UserApprovals")
+
+  sellerProfile           SellerProfile?
+  deliveryProfile         DeliveryProfile?
+  wishlistItems           UserWishlist[]
+  shop                    Shop?
+  verifiedShops           Shop[]     @relation("ShopVerifiedBy")
+  carts                   Cart[]
+  addresses               Address[]
+  orders                  Order[]              @relation("OrderUser")
+  orderOverrides          Order[]              @relation("OrderAdminOverride")
+  auditLogs               AuditLog[]              @relation("AuditActor")
+  conversationParts       ConversationParticipant[]
+  sentMessages            Message[]            @relation("MessageSender")
+  feedbackGiven           Feedback[]           @relation("FeedbackFrom")
+  feedbackReceived        Feedback[]           @relation("FeedbackTo")
+  deliveryAgentSubOrders  SubOrder[]           @relation("SubOrderDeliveryAgent")
+  deliveryJobPostings     DeliveryJob[]        @relation("DeliveryJobPoster")
+  deliveryJobAgentAssigns DeliveryJob[]        @relation("DeliveryJobAgent")
+  applicantEntries        DeliveryJobApplicant[]  @relation("ApplicantUser")
+  messageReactions        MessageReaction[]
+  messageReadBy           MessageReadBy[]
+  messageDeletedFor       MessageDeletedFor[]
+  verificationBadgesApproved DeliveryVerificationBadge[]
+
+  @@index([role])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SELLER PROFILE (was User.sellerInfo embedded)
+// ═══════════════════════════════════════════════════════════════════════════════
+model SellerProfile {
+  id                  Int     @id @default(autoincrement())
+  userId              Int     @unique
+  businessName        String? @db.VarChar(200)
+  phone               String? @db.VarChar(30)
+  sellerCategory      String? @db.VarChar(50)
+  logo                String  @default("") @db.VarChar(1000)
+  profileImage        String  @default("") @db.VarChar(1000)
+  isVerified          Boolean @default(false)
+  rating              Float   @default(0)
+  totalRatings        Int     @default(0)
+  joinedDate          DateTime?
+  badgeTier           String  @default("none") @db.VarChar(10)
+  badgeTierAwardedAt  DateTime?
+
+  servicesSold        Int     @default(0)
+  reviewsReceived     Int     @default(0)
+  avgRating           Float   @default(0)
+  materialsPurchased  Int     @default(0)
+
+  country             String  @default("Ethiopia") @db.VarChar(50)
+  region              String? @db.VarChar(100)
+  city                String? @db.VarChar(100)
+  subCity             String? @db.VarChar(100)
+  kebele              String? @db.VarChar(100)
+  latitude            Float?
+  longitude           Float?
+
+  user                User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([isVerified])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// DELIVERY PROFILE (was User.deliveryInfo embedded)
+// ═══════════════════════════════════════════════════════════════════════════════
+model DeliveryProfile {
+  id                    Int     @id @default(autoincrement())
+  userId                Int     @unique
+  vehicleType           String? @db.VarChar(20)
+  vehiclePlate          String? @db.VarChar(30)
+  licenseNumber         String? @db.VarChar(50)
+  licenseDocumentUrl    String? @db.VarChar(1000)
+  insuranceDocumentUrl  String? @db.VarChar(1000)
+  isAvailable           Boolean @default(true)
+  rating                Float   @default(0)
+  completedJobs         Int     @default(0)
+  monthlyEarnings       Float   @default(0)
+  confirmedDeliveries   Int     @default(0)
+  disputedDeliveries    Int     @default(0)
+  successRate           Float   @default(0)
+
+  user                  User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  serviceAreas          DeliveryServiceArea[]
+  verificationBadges    DeliveryVerificationBadge[]
+  recentJobOutcomes     DeliveryJobOutcome[]
+}
+
+model DeliveryServiceArea {
+  id                Int             @id @default(autoincrement())
+  deliveryProfileId Int
+  city              String          @db.VarChar(100)
+
+  deliveryProfile   DeliveryProfile @relation(fields: [deliveryProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([deliveryProfileId, city])
+}
+
+model DeliveryVerificationBadge {
+  id                Int             @id @default(autoincrement())
+  deliveryProfileId Int
+  badgeType         String          @db.VarChar(20)
+  status            String          @default("pending") @db.VarChar(10)
+  documentUrl       String?         @db.VarChar(1000)
+  approvedById      Int?
+  approvedAt        DateTime?
+
+  deliveryProfile   DeliveryProfile @relation(fields: [deliveryProfileId], references: [id], onDelete: Cascade)
+  approvedBy        User?           @relation(fields: [approvedById], references: [id])
+
+  @@index([badgeType, status])
+}
+
+model DeliveryJobOutcome {
+  id                Int             @id @default(autoincrement())
+  deliveryProfileId Int
+  jobId             Int
+  outcome           String          @db.VarChar(15)
+  at                DateTime        @default(now())
+
+  deliveryProfile   DeliveryProfile @relation(fields: [deliveryProfileId], references: [id], onDelete: Cascade)
+  deliveryJob       DeliveryJob     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryProfileId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// USER WISHLIST (junction)
+// ═══════════════════════════════════════════════════════════════════════════════
+model UserWishlist {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  productId Int
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SHOP
+// ═══════════════════════════════════════════════════════════════════════════════
+model Shop {
+  id                        Int       @id @default(autoincrement())
+  sellerId                  Int       @unique
+  shopName                  String    @db.VarChar(200)
+  logo                      String    @default("") @db.VarChar(1000)
+  banner                    String    @default("") @db.VarChar(1000)
+  phone                     String?   @db.VarChar(30)
+  description               String?   @db.VarChar(2000)
+  commercialLicense         String    @default("") @db.VarChar(200)
+  tinNumber                 String    @default("") @db.VarChar(100)
+  status                    String    @default("active") @db.VarChar(15)
+  verificationStatus        String    @default("pending") @db.VarChar(15)
+  rejectionReason           String    @default("") @db.VarChar(500)
+  profileSubmittedDate      DateTime?
+  verificationApprovedDate  DateTime?
+  verifiedById              Int?
+
+  country                   String    @default("Ethiopia") @db.VarChar(50)
+  region                    String?   @db.VarChar(100)
+  city                      String?   @db.VarChar(100)
+  subCity                   String?   @db.VarChar(100)
+  kebele                    String?   @db.VarChar(100)
+  address                   String?   @db.VarChar(500)
+  latitude                  Float?
+  longitude                 Float?
+
+  telegram                  String?   @db.VarChar(200)
+  whatsapp                  String?   @db.VarChar(200)
+  facebook                  String?   @db.VarChar(200)
+
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  seller                    User      @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  verifiedBy                User?     @relation("ShopVerifiedBy", fields: [verifiedById], references: [id])
+  products                  Product[]
+  subOrders                 SubOrder[]
+  conversations             Conversation[]
+
+  @@index([verificationStatus])
+  @@index([status])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PRODUCT
+// ═══════════════════════════════════════════════════════════════════════════════
+model Product {
+  id              Int       @id @default(autoincrement())
+  image           String?   @db.VarChar(1000)
+  title           String    @db.VarChar(300)
+  description     String?   @db.VarChar(5000)
+  category        String?   @db.VarChar(100)
+  brand           String?   @db.VarChar(100)
+  price           Float
+  salePrice       Float?
+  totalStock      Int       @default(0)
+  stockStatus     String    @default("in_stock") @db.VarChar(15)
+  averageReview   Float     @default(0)
+  shopId          Int?
+
+  deliveryAvailable      Boolean  @default(true)
+  deliveryEstimatedDays  Int      @default(3)
+  deliveryFee            Float    @default(0)
+  pickupAvailable        Boolean  @default(false)
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  shop            Shop?     @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  cartItems       CartItem[]
+  wishlistUsers   UserWishlist[]
+  reviews         ProductReview[]
+
+  @@index([category])
+  @@index([shopId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CART
+// ═══════════════════════════════════════════════════════════════════════════════
+model Cart {
+  id        Int        @id @default(autoincrement())
+  userId    Int
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+
+  @@index([userId])
+}
+
+model CartItem {
+  id        Int     @id @default(autoincrement())
+  cartId    Int
+  productId Int
+  quantity  Int
+
+  cart      Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, productId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ORDER
+// ═══════════════════════════════════════════════════════════════════════════════
+model Order {
+  id                  Int       @id @default(autoincrement())
+  userId              Int
+  cartId              String?   @db.VarChar(50)
+
+  orderStatus         String    @default("pending") @db.VarChar(20)
+
+  paymentMethod       String?   @db.VarChar(20)
+  paymentStatus       String    @default("pending") @db.VarChar(10)
+  paymentId           String?   @db.VarChar(200)
+  payerId             String?   @db.VarChar(200)
+
+  totalAmount         Float
+  platformFeePercent  Float     @default(0)
+  platformCommission  Float     @default(0)
+  sellerNetTotal      Float     @default(0)
+
+  escrowStatus        String    @default("held") @db.VarChar(10)
+  payoutDate          DateTime?
+
+  disputeStatus       String    @default("none") @db.VarChar(10)
+  disputeReason       String    @default("") @db.VarChar(500)
+
+  adminOverrideById   Int?
+  adminOverrideAction String    @default("") @db.VarChar(30)
+  adminOverrideReason String    @default("") @db.VarChar(500)
+  adminOverrideAt     DateTime?
+
+  closedAt            DateTime?
+  orderDate           DateTime  @default(now())
+  orderUpdateDate     DateTime  @default(now())
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  user                User      @relation("OrderUser", fields: [userId], references: [id])
+  adminOverrideBy     User?     @relation("OrderAdminOverride", fields: [adminOverrideById], references: [id])
+  subOrders           SubOrder[]
+  address             OrderAddress?
+  legacyItems         OrderCartItem[]
+  feedback            Feedback[]
+  deliveryJobs        DeliveryJob[]
+  conversations       Conversation[]
+
+  @@index([userId])
+  @@index([orderStatus])
+  @@index([escrowStatus])
+}
+
+model OrderAddress {
+  id        Int     @id @default(autoincrement())
+  orderId   Int     @unique
+  addressId String? @db.VarChar(50)
+  address   String? @db.VarChar(500)
+  city      String? @db.VarChar(100)
+  pincode   String? @db.VarChar(20)
+  phone     String? @db.VarChar(30)
+  notes     String? @db.VarChar(500)
+
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model OrderCartItem {
+  id        Int      @id @default(autoincrement())
+  orderId   Int
+  productId String?  @db.VarChar(50)
+  title     String?  @db.VarChar(300)
+  image     String?  @db.VarChar(1000)
+  price     Float?
+  quantity  Int?
+
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+model SubOrder {
+  id              Int      @id @default(autoincrement())
+  orderId         Int
+  shopId          Int?
+  shopName        String?  @db.VarChar(200)
+
+  subTotal        Float    @default(0)
+  deliveryFee     Float    @default(0)
+  commission      Float    @default(0)
+  netPayout       Float    @default(0)
+
+  status          String   @default("pending") @db.VarChar(30)
+  deliveryAgentId Int?
+  disputeStatus   String   @default("none") @db.VarChar(10)
+  escrowReleasedAt DateTime?
+
+  buyerConfirmedAt DateTime?
+  buyerSignature   String   @default("") @db.VarChar(200)
+  buyerAgreed      Boolean  @default(false)
+  buyerNote        String   @default("") @db.VarChar(500)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  shop            Shop?    @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  deliveryAgent   User?    @relation("SubOrderDeliveryAgent", fields: [deliveryAgentId], references: [id])
+  items           SubOrderItem[]
+  tracking        SubOrderTracking?
+  applicants      DeliveryJobApplicant[]
+  deliveryJobs    DeliveryJob[]
+
+  @@index([orderId])
+  @@index([shopId])
+  @@index([status])
+}
+
+model SubOrderItem {
+  id          Int      @id @default(autoincrement())
+  subOrderId  Int
+  productId   String   @db.VarChar(50)
+  title       String?  @db.VarChar(300)
+  image       String?  @db.VarChar(1000)
+  price       Float?
+  quantity    Int      @default(1)
+  sellerId    String?  @db.VarChar(50)
+
+  subOrder    SubOrder @relation(fields: [subOrderId], references: [id], onDelete: Cascade)
+
+  @@index([subOrderId])
+}
+
+model SubOrderTracking {
+  id                Int      @id @default(autoincrement())
+  subOrderId        Int      @unique
+  trackingId        String?  @db.VarChar(100)
+  currentLocation   String?  @db.VarChar(300)
+  estimatedArrival  DateTime?
+
+  subOrder          SubOrder @relation(fields: [subOrderId], references: [id], onDelete: Cascade)
+  statusHistory     TrackingStatusEntry[]
+}
+
+model TrackingStatusEntry {
+  id                  Int              @id @default(autoincrement())
+  subOrderTrackingId  Int
+  status              String?          @db.VarChar(50)
+  location            String?          @db.VarChar(300)
+  timestamp           DateTime         @default(now())
+  note                String?          @db.VarChar(500)
+
+  subOrderTracking    SubOrderTracking @relation(fields: [subOrderTrackingId], references: [id], onDelete: Cascade)
+
+  @@index([subOrderTrackingId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// DELIVERY JOB
+// ═══════════════════════════════════════════════════════════════════════════════
+model DeliveryJob {
+  id                  Int       @id @default(autoincrement())
+  postedById          Int
+  posterType          String    @db.VarChar(10)
+  jobType             String    @db.VarChar(20)
+  orderId             Int?
+  subOrderId          Int?
+
+  itemTitle           String    @db.VarChar(300)
+  itemType            String    @default("general") @db.VarChar(50)
+  itemDescription     String    @default("") @db.VarChar(2000)
+
+  distanceKm          Float
+  estimatedDays       Int       @default(1)
+  deliveryWindow      String?   @db.VarChar(100)
+  requiredVehicleType String    @db.VarChar(20)
+  weightCapacity      Float?
+  riskLevel           String    @default("low") @db.VarChar(10)
+  insuranceRequired   Boolean   @default(false)
+
+  payout              Float
+  payoutMethod        String    @db.VarChar(20)
+  status              String    @default("posted") @db.VarChar(30)
+
+  selectedAgentId     Int?
+  contractContent     String    @default("") @db.Text
+  contractSignedByPoster Boolean @default(false)
+  contractSignedByAgent  Boolean @default(false)
+  deliveryProof       String    @default("") @db.VarChar(1000)
+
+  postedAt            DateTime  @default(now())
+  acceptedAt          DateTime?
+  completedAt         DateTime?
+  buyerConfirmedAt    DateTime?
+  closedAt            DateTime?
+  historyArchived     Boolean   @default(false)
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  postedBy            User      @relation("DeliveryJobPoster", fields: [postedById], references: [id])
+  order               Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  subOrder            SubOrder? @relation(fields: [subOrderId], references: [id], onDelete: SetNull)
+  selectedAgent       User?     @relation("DeliveryJobAgent", fields: [selectedAgentId], references: [id])
+  outcomes            DeliveryJobOutcome[]
+  conversations       Conversation[]
+
+  locations           DeliveryLocation[]
+  snapshots           DeliveryJobSnapshot[]
+  contractTerms       DeliveryJobContractTerms?
+  signatures          DeliveryJobSignatures?
+  applicants          DeliveryJobApplicant[]
+  trackingLogs        DeliveryJobTrackingLog[]
+
+  @@index([status, requiredVehicleType])
+  @@index([selectedAgentId, status])
+  @@index([postedById, status])
+}
+
+model DeliveryLocation {
+  id              Int         @id @default(autoincrement())
+  deliveryJobId   Int
+  locationType    String      @db.VarChar(10) // pickup|delivery
+  address         String?     @db.VarChar(500)
+  city            String?     @db.VarChar(100)
+  lat             Float?
+  lng             Float?
+
+  deliveryJob     DeliveryJob @relation(fields: [deliveryJobId], references: [id], onDelete: Cascade)
+
+  @@unique([deliveryJobId, locationType])
+}
+
+model DeliveryJobSnapshot {
+  id              Int         @id @default(autoincrement())
+  deliveryJobId   Int         @unique
+  itemCount       Int         @default(0)
+  grossValue      Float       @default(0)
+  buyerCity       String      @default("") @db.VarChar(100)
+  buyerName       String      @default("") @db.VarChar(200)
+
+  deliveryJob     DeliveryJob @relation(fields: [deliveryJobId], references: [id], onDelete: Cascade)
+  items           DeliveryJobSnapshotItem[]
+}
+
+model DeliveryJobSnapshotItem {
+  id                   Int                  @id @default(autoincrement())
+  deliveryJobSnapshotId Int
+  productId            String?              @db.VarChar(50)
+  title                String?              @db.VarChar(300)
+  image                String?              @db.VarChar(1000)
+  price                Float?
+  quantity             Int?
+
+  deliveryJobSnapshot  DeliveryJobSnapshot  @relation(fields: [deliveryJobSnapshotId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryJobSnapshotId])
+}
+
+model DeliveryJobContractTerms {
+  id                      Int         @id @default(autoincrement())
+  deliveryJobId           Int         @unique
+  liability               String?     @db.VarChar(500)
+  agentLiabilityPercent   Float?
+  customsHandling         String?     @db.VarChar(500)
+  unreachablePlan         String?     @db.VarChar(500)
+  pickupDeadline          DateTime?
+  deliveryDeadline        DateTime?
+
+  deliveryJob             DeliveryJob @relation(fields: [deliveryJobId], references: [id], onDelete: Cascade)
+}
+
+model DeliveryJobSignatures {
+  id                Int         @id @default(autoincrement())
+  deliveryJobId     Int         @unique
+  posterSignature   String?     @db.VarChar(500)
+  agentSignature    String?     @db.VarChar(500)
+  signedAtPoster    DateTime?
+  signedAtAgent     DateTime?
+
+  deliveryJob       DeliveryJob @relation(fields: [deliveryJobId], references: [id], onDelete: Cascade)
+}
+
+model DeliveryJobApplicant {
+  id              Int       @id @default(autoincrement())
+  deliveryJobId   Int
+  subOrderId      Int?
+  agentId         Int
+  appliedAt       DateTime  @default(now())
+  proposedPrice   Float?
+  proposalText    String    @default("") @db.VarChar(1000)
+  agentSignature  String    @default("") @db.VarChar(500)
+  message         String?   @db.VarChar(1000)
+  status          String    @default("applied") @db.VarChar(15)
+
+  deliveryJob     DeliveryJob @relation(fields: [deliveryJobId], references: [id], onDelete: Cascade)
+  subOrder        SubOrder?   @relation(fields: [subOrderId], references: [id], onDelete: SetNull)
+  agent           User?       @relation("ApplicantUser", fields: [agentId], references: [id])
+
+  @@index([agentId, status])
+}
+
+model DeliveryJobTrackingLog {
+  id              Int         @id @default(autoincrement())
+  deliveryJobId   Int
+  status          String?     @db.VarChar(30)
+  note            String?     @db.VarChar(500)
+  location        String?     @db.VarChar(300)
+  updatedBy       String?     @db.VarChar(10)
+  timestamp       DateTime    @default(now())
+
+  deliveryJob     DeliveryJob @relation(fields: [deliveryJobId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryJobId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CONVERSATION
+// ═══════════════════════════════════════════════════════════════════════════════
+model Conversation {
+  id            Int      @id @default(autoincrement())
+  key           String   @unique @db.VarChar(200)
+  context       String   @db.VarChar(10)
+  orderId       Int?
+  subOrderId    String?  @db.VarChar(50)
+  jobId         Int?
+  shopId        Int?
+
+  title         String   @default("") @db.VarChar(200)
+  lastMessage   String   @default("") @db.VarChar(500)
+  lastMessageAt DateTime @default(now())
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  order         Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  job           DeliveryJob?  @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  shop          Shop?         @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  participants  ConversationParticipant[]
+  messages      Message[]
+
+  @@index([context])
+}
+
+model ConversationParticipant {
+  id               Int          @id @default(autoincrement())
+  conversationId   Int
+  userId           Int
+  role             String?      @db.VarChar(20)
+
+  conversation     Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// MESSAGE
+// ═══════════════════════════════════════════════════════════════════════════════
+model Message {
+  id              Int          @id @default(autoincrement())
+  conversationId  Int
+  senderId        Int
+  senderName      String       @default("") @db.VarChar(200)
+  senderRole      String       @default("") @db.VarChar(20)
+
+  type            String       @default("text") @db.VarChar(15)
+  text            String       @default("") @db.VarChar(5000)
+  cardData        Json?
+  replyToId       Int?
+
+  edited          Boolean      @default(false)
+  editedAt        DateTime?
+  deleted         Boolean      @default(false)
+  deletedAt       DateTime?
+  pinned          Boolean      @default(false)
+
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender          User         @relation("MessageSender", fields: [senderId], references: [id])
+  replyTo         Message?     @relation("MessageReply", fields: [replyToId], references: [id])
+  replies         Message[]    @relation("MessageReply")
+  attachments     MessageAttachment[]
+  reactions       MessageReaction[]
+  readBy          MessageReadBy[]
+  deletedFor      MessageDeletedFor[]
+
+  @@index([conversationId, createdAt])
+}
+
+model MessageAttachment {
+  id        Int     @id @default(autoincrement())
+  messageId Int
+  url       String  @db.VarChar(1000)
+  name      String  @default("") @db.VarChar(200)
+  mime      String  @default("") @db.VarChar(100)
+  size      Int     @default(0)
+  kind      String  @default("file") @db.VarChar(10)
+
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+}
+
+model MessageReaction {
+  id        Int     @id @default(autoincrement())
+  messageId Int
+  userId    Int
+  emoji     String  @db.VarChar(10)
+
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+}
+
+model MessageReadBy {
+  id        Int     @id @default(autoincrement())
+  messageId Int
+  userId    Int
+
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+}
+
+model MessageDeletedFor {
+  id        Int     @id @default(autoincrement())
+  messageId Int
+  userId    Int
+
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PLATFORM CONFIG
+// ═══════════════════════════════════════════════════════════════════════════════
+model PlatformConfig {
+  id                    Int      @id @default(autoincrement())
+  platformName          String   @default("Marketplace") @db.VarChar(200)
+  platformEmail         String?  @db.VarChar(255)
+  logoUrl               String?  @db.VarChar(1000)
+
+  platformFee           Float    @default(5)
+  deliveryFeePercent    Float    @default(10)
+  escrowHoldDays        Int      @default(3)
+
+  maintenanceMode       Boolean  @default(false)
+  maintenanceMessage    String   @default("We are currently undergoing maintenance. Please check back soon.") @db.VarChar(1000)
+  supportedLanguages    String[] @default(["en", "am", "om"])
+  totalCategories       Int      @default(100)
+
+  paypalEnabled         Boolean  @default(true)
+  chapaEnabled          Boolean  @default(false)
+  telebirrEnabled       Boolean  @default(false)
+  codEnabled            Boolean  @default(true)
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  premiumPlans          PremiumPlan[]
+}
+
+model PremiumPlan {
+  id              Int            @id @default(autoincrement())
+  configId        Int
+  planName        String         @db.VarChar(50)
+  price           Float
+  currency        String         @default("ETB") @db.VarChar(10)
+  maxProducts     Int            @default(50)
+  featuredSlots   Int            @default(0)
+  isActive        Boolean        @default(true)
+
+  config          PlatformConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+  features        PremiumPlanFeature[]
+}
+
+model PremiumPlanFeature {
+  id            Int           @id @default(autoincrement())
+  premiumPlanId Int
+  feature       String        @db.VarChar(200)
+
+  premiumPlan   PremiumPlan   @relation(fields: [premiumPlanId], references: [id], onDelete: Cascade)
+
+  @@index([premiumPlanId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PENDING USER (no FK to User — created on verify)
+// ═══════════════════════════════════════════════════════════════════════════════
+model PendingUser {
+  id                    Int      @id @default(autoincrement())
+  userName              String   @db.VarChar(100)
+  email                 String   @unique @db.VarChar(255)
+  password              String   @db.VarChar(255)
+  role                  String   @default("user") @db.VarChar(20)
+  language              String   @default("en") @db.VarChar(5)
+
+  deliveryVehicleType   String?  @db.VarChar(20)
+  deliveryLicenseNumber String?  @db.VarChar(50)
+  deliveryIsAvailable   Boolean  @default(true)
+
+  sellerBusinessName    String?  @db.VarChar(200)
+  sellerPhone           String?  @db.VarChar(30)
+  sellerCategory        String?  @db.VarChar(50)
+  sellerCountry         String   @default("Ethiopia") @db.VarChar(50)
+  sellerRegion          String?  @db.VarChar(100)
+  sellerCity            String?  @db.VarChar(100)
+  sellerSubCity         String?  @db.VarChar(100)
+  sellerKebele          String?  @db.VarChar(100)
+
+  twoFactorCode         String   @db.VarChar(255)
+  twoFactorExpires      DateTime
+  expiresAt             DateTime
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([expiresAt])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// FEEDBACK
+// ═══════════════════════════════════════════════════════════════════════════════
+model Feedback {
+  id          Int      @id @default(autoincrement())
+  orderId     Int
+  subOrderId  Int
+  jobId       Int?
+  fromUserId  Int
+  fromRole    String   @db.VarChar(10)
+  toUserId    Int
+  toRole      String   @db.VarChar(15)
+  rating      Int
+  comment     String   @default("") @db.VarChar(2000)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  fromUser    User     @relation("FeedbackFrom", fields: [fromUserId], references: [id])
+  toUser      User     @relation("FeedbackTo", fields: [toUserId], references: [id])
+
+  @@unique([orderId, fromUserId, toUserId])
+  @@index([toUserId, toRole])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PRODUCT REVIEW
+// ═══════════════════════════════════════════════════════════════════════════════
+model ProductReview {
+  id            Int      @id @default(autoincrement())
+  productId     Int
+  userId        String   @db.VarChar(50)
+  userName      String   @db.VarChar(100)
+  reviewMessage String?  @db.VarChar(2000)
+  reviewValue   Float?
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ADDRESS
+// ═══════════════════════════════════════════════════════════════════════════════
+model Address {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  address   String?  @db.VarChar(500)
+  city      String?  @db.VarChar(100)
+  pincode   String?  @db.VarChar(20)
+  phone     String?  @db.VarChar(30)
+  notes     String?  @db.VarChar(500)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// FEATURE
+// ═══════════════════════════════════════════════════════════════════════════════
+model Feature {
+  id        Int      @id @default(autoincrement())
+  image     String?  @db.VarChar(1000)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// AUDIT LOG
+// ═══════════════════════════════════════════════════════════════════════════════
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  actorId     Int?
+  actorName   String?  @db.VarChar(200)
+  actorRole   String?  @db.VarChar(20)
+  action      String   @db.VarChar(100)
+  targetType  String?  @db.VarChar(50)
+  targetId    String?  @db.VarChar(50)
+  meta        Json?
+
+  createdAt   DateTime @default(now())
+
+  actor       User?    @relation("AuditActor", fields: [actorId], references: [id])
+
+  @@index([createdAt(sort: Desc)])
+}

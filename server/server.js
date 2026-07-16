@@ -4,13 +4,16 @@ const path = require("path");
 dotenv.config({ path: path.resolve(__dirname, ".env") });
 const express = require("express");
 const http = require("http");
-const mongoose = require("mongoose");
+const { PrismaClient } = require("@prisma/client");
 const cookieParser = require("cookie-parser");
 const cors = require("cors");
 const jwt = require("jsonwebtoken");
 const { Server } = require("socket.io");
 const { JWT_SECRET } = require("./controllers/auth/auth-controller");
 const { setIO } = require("./helpers/socket");
+
+/* ── Prisma Client ────────────────────────────────────────── */
+const prisma = require("./lib/prisma");
 
 /* ── Existing Routes (unchanged) ──────────────────────────── */
 const authRouter = require("./routes/auth/auth-routes");
@@ -25,9 +28,9 @@ const shopReviewRouter = require("./routes/shop/review-routes");
 const commonFeatureRouter = require("./routes/common/feature-routes");
 
 /* ── Database Connection ──────────────────────────────────── */
-const mongoUri = process.env.MONGO_URI;
-if (!mongoUri) {
-  throw new Error("MONGO_URI must be set in the environment variables");
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  throw new Error("DATABASE_URL must be set in the environment variables");
 }
 
 /* ── Express App Setup ────────────────────────────────────── */
@@ -144,21 +147,16 @@ io.on("connection", (socket) => {
 
 setIO(io);
 
-mongoose
-  .connect(mongoUri)
-  .then(async () => {
-    // Log WHICH database this process is bound to. If a seller is registered
-    // by one server instance but login is served by another pointed at a
-    // different DB (e.g. localhost vs Atlas), accounts appear "missing" right
-    // after creation. Printing host + db name makes such mismatches obvious.
-    const { host, port, name } = mongoose.connection;
-    console.log(`MongoDB connected → db="${name}" host="${host}${port ? ":" + port : ""}"`);
+(async () => {
+  try {
+    await prisma.$connect();
+    console.log("PostgreSQL connected via Prisma");
 
     httpServer.listen(PORT, () =>
       console.log(`Server (HTTP + Socket.io) is now running on port ${PORT}`)
     );
-  })
-  .catch((error) => {
-    console.error("MongoDB connection failed:", error.message);
+  } catch (error) {
+    console.error("Database connection failed:", error.message);
     process.exit(1);
-  });
+  }
+})();

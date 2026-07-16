@@ -1,4 +1,4 @@
-const User = require("../../models/User");
+const prisma = require("../../lib/prisma");
 
 // Agent requests badge (uploads document and sets to pending)
 const requestBadge = async (req, res) => {
@@ -10,42 +10,55 @@ const requestBadge = async (req, res) => {
       return res.status(400).json({ success: false, message: "Missing required fields." });
     }
 
-    const agent = await User.findById(agentId);
+    const agent = await prisma.user.findUnique({ where: { id: agentId } });
     if (!agent || agent.role !== "delivery_agent") {
       return res.status(404).json({ success: false, message: "Delivery agent not found." });
     }
 
-    if (!agent.deliveryInfo) {
-      agent.deliveryInfo = { verificationBadges: [] };
-    }
-    if (!agent.deliveryInfo.verificationBadges) {
-      agent.deliveryInfo.verificationBadges = [];
+    // Ensure delivery profile exists
+    let profile = await prisma.deliveryProfile.findUnique({ where: { userId: agentId } });
+    if (!profile) {
+      profile = await prisma.deliveryProfile.create({ data: { userId: agentId } });
     }
 
     // Check if badge already exists
-    const existingIndex = agent.deliveryInfo.verificationBadges.findIndex(
-      (b) => b.badgeType === badgeType
-    );
-
-    if (existingIndex > -1) {
-      agent.deliveryInfo.verificationBadges[existingIndex].status = "pending";
-      agent.deliveryInfo.verificationBadges[existingIndex].documentUrl = documentUrl;
-      agent.deliveryInfo.verificationBadges[existingIndex].approvedAt = null;
-      agent.deliveryInfo.verificationBadges[existingIndex].approvedBy = null;
-    } else {
-      agent.deliveryInfo.verificationBadges.push({
+    const existingBadge = await prisma.deliveryVerificationBadge.findFirst({
+      where: {
+        deliveryProfileId: profile.id,
         badgeType,
-        status: "pending",
-        documentUrl,
+      },
+    });
+
+    let badge;
+    if (existingBadge) {
+      badge = await prisma.deliveryVerificationBadge.update({
+        where: { id: existingBadge.id },
+        data: {
+          status: "pending",
+          documentUrl,
+          approvedAt: null,
+          approvedById: null,
+        },
+      });
+    } else {
+      badge = await prisma.deliveryVerificationBadge.create({
+        data: {
+          deliveryProfileId: profile.id,
+          badgeType,
+          status: "pending",
+          documentUrl,
+        },
       });
     }
 
-    await agent.save();
+    const allBadges = await prisma.deliveryVerificationBadge.findMany({
+      where: { deliveryProfileId: profile.id },
+    });
 
     res.status(200).json({
       success: true,
       message: `${badgeType} badge request submitted.`,
-      data: agent.deliveryInfo.verificationBadges,
+      data: allBadges,
     });
   } catch (e) {
     console.error("[requestBadge]", e);
@@ -56,12 +69,48 @@ const requestBadge = async (req, res) => {
 // Admin gets all agents with pending badge verifications
 const getPendingBadges = async (req, res) => {
   try {
-    const pendingAgents = await User.find({
-      role: "delivery_agent",
-      "deliveryInfo.verificationBadges.status": "pending",
-    }).select("userName email deliveryInfo");
+    const pendingBadges = await prisma.deliveryVerificationBadge.findMany({
+      where: { status: "pending" },
+      include: {
+        deliveryProfile: {
+          include: {
+            user: {
+              select: { id: true, userName: true, email: true },
+            },
+          },
+        },
+      },
+    });
 
-    res.status(200).json({ success: true, data: pendingAgents });
+    // Flatten to match old shape: array of agents with their deliveryInfo
+    const pendingAgents = pendingBadges
+      .filter((b) => b.deliveryProfile?.user)
+      .map((b) => ({
+        id: b.deliveryProfile.user.id,
+        userName: b.deliveryProfile.user.userName,
+        email: b.deliveryProfile.user.email,
+        deliveryInfo: {
+          verificationBadges: pendingBadges
+            .filter((p) => p.deliveryProfileId === b.deliveryProfileId)
+            .map((p) => ({
+              badgeType: p.badgeType,
+              status: p.status,
+              documentUrl: p.documentUrl,
+              approvedBy: p.approvedById,
+              approvedAt: p.approvedAt,
+            })),
+        },
+      }));
+
+    // Deduplicate agents (one agent may have multiple pending badges)
+    const seen = new Set();
+    const uniqueAgents = pendingAgents.filter((a) => {
+      if (seen.has(a.id)) return false;
+      seen.add(a.id);
+      return true;
+    });
+
+    res.status(200).json({ success: true, data: uniqueAgents });
   } catch (e) {
     console.error("[getPendingBadges]", e);
     res.status(500).json({ success: false, message: "Server error." });
@@ -78,27 +127,45 @@ const reviewBadge = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid badge status or type." });
     }
 
-    const agent = await User.findById(agentId);
+    const profile = await prisma.deliveryProfile.findUnique({
+      where: { userId: Number(agentId) },
+    });
+    if (!profile) {
+      return res.status(404).json({ success: false, message: "Agent not found." });
+    }
+
+    const agent = await prisma.user.findUnique({ where: { id: Number(agentId) } });
     if (!agent || agent.role !== "delivery_agent") {
       return res.status(404).json({ success: false, message: "Agent not found." });
     }
 
-    const badge = agent.deliveryInfo?.verificationBadges.find((b) => b.badgeType === badgeType);
+    const badge = await prisma.deliveryVerificationBadge.findFirst({
+      where: {
+        deliveryProfileId: profile.id,
+        badgeType,
+      },
+    });
     if (!badge) {
       return res.status(404).json({ success: false, message: "Badge request not found." });
     }
 
-    badge.status = status;
-    badge.approvedBy = req.user.id;
-    badge.approvedAt = new Date();
+    await prisma.deliveryVerificationBadge.update({
+      where: { id: badge.id },
+      data: {
+        status,
+        approvedById: req.user.id,
+        approvedAt: new Date(),
+      },
+    });
 
-    // Check if the verified badge is 'stargebeya' and update the agent profile status if needed
-    await agent.save();
+    const allBadges = await prisma.deliveryVerificationBadge.findMany({
+      where: { deliveryProfileId: profile.id },
+    });
 
     res.status(200).json({
       success: true,
       message: `Badge ${badgeType} set to ${status}.`,
-      data: agent.deliveryInfo.verificationBadges,
+      data: allBadges,
     });
   } catch (e) {
     console.error("[reviewBadge]", e);

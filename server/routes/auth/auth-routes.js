@@ -114,7 +114,7 @@ router.put("/account/media", authMiddleware, updateAccountMedia);
  */
 router.post("/upload", authMiddleware, upload.single("file"), uploadAccountFile);
 
-const Shop = require("../../models/Shop");
+const prisma = require("../../lib/prisma");
 
 /*
  * GET /api/auth/check-auth
@@ -122,11 +122,27 @@ const Shop = require("../../models/Shop");
  * to restore session and determine authenticated role.
  */
 router.get("/check-auth", authMiddleware, async (req, res) => {
-  const User = require("../../models/User");
   const { attachProfileFields } = require("../../controllers/auth/auth-controller");
-  const dbUser = await User.findById(req.user.id).select(
-    "requiresPasswordChange role userName email language profilePhoto profileBanner emailVerified isVerified sellerInfo deliveryInfo.verificationBadges"
-  );
+  const dbUser = await prisma.user.findUnique({
+    where: { id: Number(req.user.id) },
+    select: {
+      id: true,
+      requiresPasswordChange: true,
+      role: true,
+      userName: true,
+      email: true,
+      language: true,
+      profilePhoto: true,
+      profileBanner: true,
+      emailVerified: true,
+      sellerProfile: { select: { isVerified: true, profileImage: true } },
+      deliveryProfile: {
+        select: {
+          verificationBadges: { select: { badgeType: true, status: true } },
+        },
+      },
+    },
+  });
 
   if (!dbUser) {
     return res.status(401).json({
@@ -141,14 +157,11 @@ router.get("/check-auth", authMiddleware, async (req, res) => {
   };
 
   if (dbUser.role === "seller") {
-    const shop = await Shop.findOne({ sellerId: req.user.id });
+    const shop = await prisma.shop.findUnique({ where: { sellerId: Number(req.user.id) } });
     userPayload.shopStatus = shop ? shop.status : "pending";
     userPayload.verificationStatus = shop ? shop.verificationStatus : "pending";
   }
 
-  // Hydrate profilePhoto + verification fields so the navbar can render
-  // the real avatar and the correct verification badge without an extra
-  // round-trip on every page mount.
   userPayload = attachProfileFields(userPayload, dbUser);
 
   res.status(200).json({

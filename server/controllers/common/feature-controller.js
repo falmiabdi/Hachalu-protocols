@@ -1,4 +1,4 @@
-const Feature = require("../../models/Feature");
+const prisma = require("../../lib/prisma");
 
 const addFeatureImage = async (req, res) => {
   try {
@@ -6,11 +6,9 @@ const addFeatureImage = async (req, res) => {
 
     console.log(image, "image");
 
-    const featureImages = new Feature({
-      image,
+    const featureImages = await prisma.feature.create({
+      data: { image },
     });
-
-    await featureImages.save();
 
     res.status(201).json({
       success: true,
@@ -27,7 +25,7 @@ const addFeatureImage = async (req, res) => {
 
 const getFeatureImages = async (req, res) => {
   try {
-    const images = await Feature.find({});
+    const images = await prisma.feature.findMany();
 
     res.status(200).json({
       success: true,
@@ -46,7 +44,9 @@ const deleteFeatureImage = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const deleted = await Feature.findByIdAndDelete(id);
+    const deleted = await prisma.feature.delete({
+      where: { id: Number(id) },
+    });
 
     if (!deleted) {
       return res.status(404).json({

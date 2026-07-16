@@ -147,7 +147,7 @@ const UserSchema = new mongoose.Schema(
       isAvailable: { type: Boolean, default: true },
       serviceAreas: [String], // Cities agent can work in
       verificationBadges: [{
-        badgeType: { type: String, enum: ['identity', 'vehicle', 'license', 'insurance', 'background', 'stargebeya'] },
+        badgeType: { type: String, enum: ['identity', 'vehicle', 'license', 'insurance', 'background', 'hachalu'] },
         status: { type: String, enum: ['pending', 'approved', 'rejected'] },
         documentUrl: { type: String },
         approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

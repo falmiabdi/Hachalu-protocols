@@ -1,23 +1,24 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const mongoose = require("mongoose");
-const User = require("../../models/User");
-const PendingUser = require("../../models/PendingUser");
-const Shop = require("../../models/Shop");
+const prisma = require("../../lib/prisma");
 const { sendEmail } = require("../../helpers/email");
 const { getFrontendUrl } = require("../../config/app-urls");
 
 const normalizeEmail = (email) =>
   typeof email === "string" ? email.trim().toLowerCase() : "";
 
-const ensureDbConnected = (res) => {
-  if (mongoose.connection.readyState === 1) return true;
-  res.status(503).json({
-    success: false,
-    message:
-      "Database is not connected. Check MONGO_URI in server/.env and restart the server.",
-  });
-  return false;
+const ensureDbConnected = async (res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    return true;
+  } catch {
+    res.status(503).json({
+      success: false,
+      message:
+        "Database is not connected. Check DATABASE_URL in server/.env and restart the server.",
+    });
+    return false;
+  }
 };
 
 /* ─────────────────────────────────────────────────────────────
@@ -41,7 +42,7 @@ const AUTH_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
    emailOtpCode()   → sends the code email; resolves true only if the
                       mailer accepted the message (false on failure).
    issueEmailOtp()  → login-gate helper: stamps the OTP onto an existing
-                      User document and emails it (unchanged behavior).
+                      User and emails it (unchanged behavior).
 ───────────────────────────────────────────────────────────── */
 const createOtp = async () => {
   const code = String(Math.floor(100000 + Math.random() * 900000));
@@ -58,14 +59,14 @@ const emailOtpCode = async (email, code, purpose = "verify your email") => {
     console.log(`[OTP:issue] handing off to mailer service for ${email}…`);
     await sendEmail(
       email,
-      "Your StarGebeya verification code",
+      "Your Hachaaluu Protocols verification code",
       `<div style="font-family:Arial,sans-serif">
-         <h2>StarGebeya verification</h2>
+         <h2>Hachaaluu Protocols verification</h2>
          <p>Use this code to ${purpose}:</p>
          <p style="font-size:28px;font-weight:bold;letter-spacing:6px">${code}</p>
          <p>This code expires in 10 minutes. If you didn't request it, ignore this email.</p>
        </div>`,
-      `Your StarGebeya verification code is ${code} (valid 10 minutes).`
+      `Your Hachaaluu Protocols verification code is ${code} (valid 10 minutes).`
     );
     console.log(`[OTP:issue] ✓ mailer reported success for ${email}`);
     return true;
@@ -78,9 +79,10 @@ const emailOtpCode = async (email, code, purpose = "verify your email") => {
 const issueEmailOtp = async (user, purpose = "verify your email") => {
   console.log(`[OTP:issue] → start | email=${user.email} | purpose="${purpose}"`);
   const { code, hash, expires } = await createOtp();
-  user.twoFactorCode = hash;
-  user.twoFactorExpires = expires;
-  await user.save();
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { twoFactorCode: hash, twoFactorExpires: expires },
+  });
   console.log(
     `[OTP:issue] code hashed & saved | email=${user.email} | expires=${expires.toISOString()}`
   );
@@ -106,13 +108,13 @@ const sendPasswordChangedEmail = async (email) => {
   try {
     await sendEmail(
       email,
-      "Your StarGebeya password was changed",
+      "Your Hachaaluu Protocols password was changed",
       `<div style="font-family:Arial,sans-serif">
          <h2>Password changed</h2>
-         <p>Your StarGebeya account password was just updated.</p>
+         <p>Your Hachaaluu Protocols account password was just updated.</p>
          <p>If this wasn't you, reset your password immediately and contact support.</p>
        </div>`,
-      "Your StarGebeya password was just changed. If this wasn't you, reset it immediately."
+      "Your Hachaaluu Protocols password was just changed. If this wasn't you, reset it immediately."
     );
   } catch (mailErr) {
     console.error("[PasswordChanged] email failed:", mailErr.message);
@@ -124,7 +126,7 @@ const sendPasswordChangedEmail = async (email) => {
    Keeps sensitive fields (password) out of tokens and responses.
 ───────────────────────────────────────────────────────────── */
 const buildUserPayload = (user) => ({
-  id: user._id,
+  id: user.id,
   userName: user.userName,
   email: user.email,
   role: user.role,
@@ -144,15 +146,15 @@ const attachProfileFields = (userPayload, dbUser) => {
   userPayload.emailVerified = !!dbUser.emailVerified;
   // Top-level "isVerified" for non-seller / non-agent roles; defaults false.
   userPayload.isVerified = !!dbUser.isVerified;
-  if (dbUser.sellerInfo) {
+  if (dbUser.sellerProfile) {
     userPayload.sellerInfo = {
-      isVerified: !!dbUser.sellerInfo.isVerified,
-      profileImage: dbUser.sellerInfo.profileImage || "",
+      isVerified: !!dbUser.sellerProfile.isVerified,
+      profileImage: dbUser.sellerProfile.profileImage || "",
     };
   }
-  if (dbUser.deliveryInfo?.verificationBadges) {
+  if (dbUser.deliveryProfile?.verificationBadges) {
     userPayload.deliveryInfo = {
-      verificationBadges: dbUser.deliveryInfo.verificationBadges.map((b) => ({
+      verificationBadges: dbUser.deliveryProfile.verificationBadges.map((b) => ({
         badgeType: b.badgeType,
         status: b.status,
       })),
@@ -163,7 +165,7 @@ const attachProfileFields = (userPayload, dbUser) => {
 
 const attachSellerShopFields = async (userPayload) => {
   if (userPayload.role !== "seller") return userPayload;
-  const shop = await Shop.findOne({ sellerId: userPayload.id });
+  const shop = await prisma.shop.findUnique({ where: { sellerId: Number(userPayload.id) } });
   userPayload.shopStatus = shop ? shop.status : "pending";
   userPayload.verificationStatus = shop ? shop.verificationStatus : "pending";
   return userPayload;
@@ -219,7 +221,7 @@ const registerUser = async (req, res) => {
   } = req.body;
 
   try {
-    if (!ensureDbConnected(res)) return;
+    if (!(await ensureDbConnected(res))) return;
 
     const normalizedEmail = normalizeEmail(email);
     const publicRegistrationRoles = ["user", "delivery_agent", "seller"];
@@ -259,7 +261,7 @@ const registerUser = async (req, res) => {
     }
 
     /* ── 3. Duplicate check ───────────────────────────────────── */
-    const existingEmail = await User.findOne({ email: normalizedEmail });
+    const existingEmail = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (existingEmail) {
       return res.status(409).json({
         success: false,
@@ -268,7 +270,7 @@ const registerUser = async (req, res) => {
     }
 
     const trimmedUserName = userName?.trim();
-    const existingUsername = await User.findOne({ userName: trimmedUserName });
+    const existingUsername = await prisma.user.findUnique({ where: { userName: trimmedUserName } });
     if (existingUsername) {
       return res.status(409).json({
         success: false,
@@ -279,85 +281,117 @@ const registerUser = async (req, res) => {
     /* ── 4. Hash password ─────────────────────────────────────── */
     const hashPassword = await bcrypt.hash(password, 12);
 
-    /* ── 5. Build role-specific sub-documents ────────────────── */
-    const deliveryInfo =
+    /* ── 5. Build role-specific flat fields ────────────────────── */
+    const deliveryFields =
       role === "delivery_agent"
         ? {
-            vehicleType: vehicleType || "",
-            licenseNumber: licenseNumber || "",
-            isAvailable: true,
+            deliveryVehicleType: vehicleType || "",
+            deliveryLicenseNumber: licenseNumber || "",
+            deliveryIsAvailable: true,
           }
-        : undefined;
+        : {};
 
-    const sellerInfo =
+    const sellerFields =
       role === "seller"
         ? {
+            sellerBusinessName: businessName || "",
+            sellerPhone: phone || "",
+            sellerCategory: sellerCategory || "",
+            sellerCountry: "Ethiopia",
+            sellerRegion: region || "",
+            sellerCity: city || "",
+            sellerSubCity: subCity || "",
+            sellerKebele: kebele || "",
+          }
+        : {};
+
+    /* ── 6. Create user directly (OTP bypass while SMTP is down) ── */
+    const isSeller = role === "seller";
+    const isDeliveryAgent = role === "delivery_agent";
+
+    const createdUser = await prisma.$transaction(async (tx) => {
+      const newUser = await tx.user.create({
+        data: {
+          userName: trimmedUserName,
+          email: normalizedEmail,
+          password: hashPassword,
+          role,
+          language,
+          requiresPasswordChange: false,
+          emailVerified: true,
+          approvalStatus: "approved",
+        },
+      });
+
+      if (isSeller) {
+        await tx.sellerProfile.create({
+          data: {
+            userId: newUser.id,
             businessName: businessName || "",
             phone: phone || "",
             sellerCategory: sellerCategory || "",
-            location: {
-              country: "Ethiopia",
-              region: region || "",
-              city: city || "",
-              subCity: subCity || "",
-              kebele: kebele || "",
-            },
-          }
-        : undefined;
+            country: "Ethiopia",
+            region: region || "",
+            city: city || "",
+            subCity: subCity || "",
+            kebele: kebele || "",
+            joinedDate: new Date(),
+          },
+        });
 
-    /* ── 6. Stage a PENDING registration (no real User yet) ────────
-       The account is NOT created until the OTP is verified. Sellers
-       follow the same verify-before-persist path but on activation the
-       User document is created with approvalStatus='pending' so an
-       admin must review the application before login is allowed. */
-    const { code, hash, expires } = await createOtp();
+        await tx.shop.create({
+          data: {
+            sellerId: newUser.id,
+            shopName: businessName || trimmedUserName,
+            phone: phone || "",
+            country: "Ethiopia",
+            region: region || "",
+            city: city || "",
+            subCity: subCity || "",
+            kebele: kebele || "",
+            address: "",
+            status: "active",
+            verificationStatus: "pending",
+          },
+        });
+      }
 
-    await PendingUser.findOneAndUpdate(
-      { email: normalizedEmail },
-      {
-        userName: trimmedUserName,
-        email: normalizedEmail,
-        password: hashPassword,
-        role,
-        language,
-        ...(deliveryInfo && { deliveryInfo }),
-        ...(sellerInfo && { sellerInfo }),
-        twoFactorCode: hash,
-        twoFactorExpires: expires,
-        expiresAt: new Date(Date.now() + 15 * 60 * 1000), // TTL cleanup
-      },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
-    );
-    console.log(`[registerUser] pending registration staged | email=${normalizedEmail} | role=${role}`);
+      if (isDeliveryAgent) {
+        await tx.deliveryProfile.create({
+          data: {
+            userId: newUser.id,
+            vehicleType: vehicleType || "",
+            licenseNumber: licenseNumber || "",
+            isAvailable: true,
+          },
+        });
+      }
 
-    /* ── 7. Email the verification code ───────────────────────── */
-    const otpEmailed = await emailOtpCode(
-      normalizedEmail,
-      code,
-      "verify your email and activate your account"
-    );
+      return newUser;
+    });
+
     console.log(
-      `[registerUser] OTP emailed=${otpEmailed} for ${normalizedEmail} — ` +
-        `no User created yet; client should switch to the OTP verification screen.`
+      `[registerUser] account created directly (OTP bypass) | id=${createdUser.id} | email=${normalizedEmail} | role=${role}`
     );
 
     const message =
       role === "seller"
-        ? "Almost there — enter the code we emailed to confirm your address. An admin will review your seller application before your account becomes active."
-        : "Almost there — enter the code we emailed to create your account.";
+        ? "Account created. Please log in and complete your shop profile."
+        : "Account created. Please log in.";
 
     return res.status(201).json({
       success: true,
-      verificationRequired: true,
+      verificationRequired: false,
       email: normalizedEmail,
-      emailSent: otpEmailed,
+      emailSent: false,
       message,
       role,
+      redirectTo: "/auth/login",
     });
   } catch (e) {
     console.error("[registerUser]", e);
-    if (e.code === 11000) {
-      const field = Object.keys(e.keyPattern || {})[0] || "field";
+    if (e.code === "P2002") {
+      const field = (e.meta?.target && e.meta.target[0]) || "field";
       return res.status(409).json({
         success: false,
         message:
@@ -383,7 +417,7 @@ const loginUser = async (req, res) => {
   const { email, password } = req.body;
 
   try {
-    if (!ensureDbConnected(res)) return;
+    if (!(await ensureDbConnected(res))) return;
 
     const normalizedEmail = normalizeEmail(email);
 
@@ -395,7 +429,7 @@ const loginUser = async (req, res) => {
     }
 
     /* ── 1. Find user ─────────────────────────────────────────── */
-    const checkUser = await User.findOne({ email: normalizedEmail });
+    const checkUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (!checkUser) {
       return res.status(404).json({
         success: false,
@@ -492,15 +526,16 @@ const verifyTwoFactor = async (req, res) => {
       return res.status(400).json({ success: false, message: "Email and code are required." });
     }
 
-    const user = await User.findOne({ email: normalizedEmail });
+    const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (!user || !user.twoFactorCode || !user.twoFactorExpires) {
       return res.status(400).json({ success: false, message: "No pending verification. Please log in again." });
     }
 
     if (user.twoFactorExpires.getTime() < Date.now()) {
-      user.twoFactorCode = null;
-      user.twoFactorExpires = null;
-      await user.save();
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { twoFactorCode: null, twoFactorExpires: null },
+      });
       return res.status(400).json({ success: false, message: "Code expired. Please request a new one." });
     }
 
@@ -514,16 +549,16 @@ const verifyTwoFactor = async (req, res) => {
     }
 
     // Consume the code, mark verified, establish the session.
-    user.emailVerified = true;
-    user.twoFactorCode = null;
-    user.twoFactorExpires = null;
-    await user.save();
+    const updatedUser = await prisma.user.update({
+      where: { id: user.id },
+      data: { emailVerified: true, twoFactorCode: null, twoFactorExpires: null },
+    });
 
-    let userPayload = buildUserPayload(user);
+    let userPayload = buildUserPayload(updatedUser);
     userPayload = await attachSellerShopFields(userPayload);
     setAuthCookie(res, userPayload);
 
-    if (user.requiresPasswordChange) {
+    if (updatedUser.requiresPasswordChange) {
       return res.status(200).json({
         success: true,
         requiresPasswordChange: true,
@@ -551,7 +586,7 @@ const verifyTwoFactor = async (req, res) => {
 const resendOtp = async (req, res) => {
   try {
     const normalizedEmail = normalizeEmail(req.body.email);
-    const user = await User.findOne({ email: normalizedEmail });
+    const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     // Always respond success to avoid leaking which emails exist.
     if (user && !user.emailVerified) {
       await issueEmailOtp(user, "verify your email");
@@ -574,7 +609,7 @@ const resendOtp = async (req, res) => {
 ───────────────────────────────────────────────────────────── */
 const verifyRegistration = async (req, res) => {
   try {
-    if (!ensureDbConnected(res)) return;
+    if (!(await ensureDbConnected(res))) return;
 
     const { email, code } = req.body;
     const normalizedEmail = normalizeEmail(email);
@@ -582,7 +617,7 @@ const verifyRegistration = async (req, res) => {
       return res.status(400).json({ success: false, message: "Email and code are required." });
     }
 
-    const pending = await PendingUser.findOne({ email: normalizedEmail });
+    const pending = await prisma.pendingUser.findUnique({ where: { email: normalizedEmail } });
     if (!pending) {
       return res.status(400).json({
         success: false,
@@ -592,7 +627,7 @@ const verifyRegistration = async (req, res) => {
 
     /* ── Expiry ───────────────────────────────────────────────── */
     if (pending.twoFactorExpires.getTime() < Date.now()) {
-      await PendingUser.deleteOne({ _id: pending._id });
+      await prisma.pendingUser.delete({ where: { id: pending.id } });
       return res.status(400).json({
         success: false,
         message: "Code expired. Please register again.",
@@ -606,87 +641,96 @@ const verifyRegistration = async (req, res) => {
     }
 
     /* ── Race guard: someone may have taken the email/username ──── */
-    const emailTaken = await User.findOne({ email: normalizedEmail });
+    const emailTaken = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (emailTaken) {
-      await PendingUser.deleteOne({ _id: pending._id });
+      await prisma.pendingUser.delete({ where: { id: pending.id } });
       return res.status(409).json({
         success: false,
         message: "An account with this email already exists. Please log in.",
       });
     }
-    const usernameTaken = await User.findOne({ userName: pending.userName });
+    const usernameTaken = await prisma.user.findUnique({ where: { userName: pending.userName } });
     if (usernameTaken) {
-      await PendingUser.deleteOne({ _id: pending._id });
+      await prisma.pendingUser.delete({ where: { id: pending.id } });
       return res.status(409).json({
         success: false,
         message: "This username is already taken. Please register again with another.",
       });
     }
 
-    /* ── Create the real (verified) User ──────────────────────────
+    /* ── Create the real (verified) User + related profiles ────
        password is ALREADY bcrypt-hashed in the pending doc; copy it
-       verbatim — the User model has no pre-save hashing hook. Sellers
-       are created with approvalStatus='pending' and cannot log in
-       until an admin approves the application. */
+       verbatim. Sellers are created with approvalStatus='pending' and
+       cannot log in until an admin approves the application. */
     const isSeller = pending.role === "seller";
-    const sellerInfoSource =
-      isSeller && pending.sellerInfo
-        ? (typeof pending.sellerInfo.toObject === "function"
-            ? pending.sellerInfo.toObject()
-            : pending.sellerInfo)
-        : null;
-    const sellerInfoForUser = sellerInfoSource
-      ? { ...sellerInfoSource, joinedDate: new Date() }
-      : undefined;
+    const isDeliveryAgent = pending.role === "delivery_agent";
 
-    const newUser = new User({
-      userName: pending.userName,
-      email: pending.email,
-      password: pending.password,
-      role: pending.role,
-      language: pending.language,
-      requiresPasswordChange: false,
-      emailVerified: true,
-      approvalStatus: "approved",
-      ...(pending.deliveryInfo &&
-        pending.role === "delivery_agent" && { deliveryInfo: pending.deliveryInfo }),
-      ...(sellerInfoForUser && { sellerInfo: sellerInfoForUser }),
-    });
-    await newUser.save();
+    const createdUser = await prisma.$transaction(async (tx) => {
+      const newUser = await tx.user.create({
+        data: {
+          userName: pending.userName,
+          email: pending.email,
+          password: pending.password,
+          role: pending.role,
+          language: pending.language,
+          requiresPasswordChange: false,
+          emailVerified: true,
+          approvalStatus: "approved",
+        },
+      });
 
-    /* For sellers, also stub a Shop record so admins can review/verify
-       once the seller is approved and signs in. */
-    if (isSeller) {
-      try {
-        const Shop = require("../../models/Shop");
-        await Shop.create({
-          sellerId: newUser._id,
-          owner: newUser._id,
-          shopName: pending.sellerInfo?.businessName || pending.userName,
-          phone: pending.sellerInfo?.phone || "",
-          location: {
-            country: "Ethiopia",
-            region: pending.sellerInfo?.location?.region || "",
-            city: pending.sellerInfo?.location?.city || "",
-            subCity: pending.sellerInfo?.location?.subCity || "",
-            kebele: pending.sellerInfo?.location?.kebele || "",
-            address: "",
-            latitude: null,
-            longitude: null,
+      if (isSeller) {
+        await tx.sellerProfile.create({
+          data: {
+            userId: newUser.id,
+            businessName: pending.sellerBusinessName || "",
+            phone: pending.sellerPhone || "",
+            sellerCategory: pending.sellerCategory || "",
+            country: pending.sellerCountry || "Ethiopia",
+            region: pending.sellerRegion || "",
+            city: pending.sellerCity || "",
+            subCity: pending.sellerSubCity || "",
+            kebele: pending.sellerKebele || "",
+            joinedDate: new Date(),
           },
-          status: "active",
-          verificationStatus: "pending",
         });
-      } catch (shopErr) {
-        console.error("[verifyRegistration] shop stub failed:", shopErr.message);
-      }
-    }
 
-    await PendingUser.deleteOne({ _id: pending._id });
+        await tx.shop.create({
+          data: {
+            sellerId: newUser.id,
+            shopName: pending.sellerBusinessName || pending.userName,
+            phone: pending.sellerPhone || "",
+            country: "Ethiopia",
+            region: pending.sellerRegion || "",
+            city: pending.sellerCity || "",
+            subCity: pending.sellerSubCity || "",
+            kebele: pending.sellerKebele || "",
+            address: "",
+            status: "active",
+            verificationStatus: "pending",
+          },
+        });
+      }
+
+      if (isDeliveryAgent) {
+        await tx.deliveryProfile.create({
+          data: {
+            userId: newUser.id,
+            vehicleType: pending.deliveryVehicleType || "",
+            licenseNumber: pending.deliveryLicenseNumber || "",
+            isAvailable: pending.deliveryIsAvailable,
+          },
+        });
+      }
+
+      await tx.pendingUser.delete({ where: { id: pending.id } });
+
+      return newUser;
+    });
 
     console.log(
-      `[verifyRegistration] account created after verification | id=${newUser._id} | ` +
-        `email=${newUser.email} | role=${newUser.role} | approvalStatus=${newUser.approvalStatus}`
+      `[verifyRegistration] account created after verification | id=${createdUser.id} | ` +
+        `email=${createdUser.email} | role=${createdUser.role} | approvalStatus=${createdUser.approvalStatus}`
     );
 
     const message = isSeller
@@ -702,8 +746,8 @@ const verifyRegistration = async (req, res) => {
     });
   } catch (e) {
     console.error("[verifyRegistration]", e);
-    if (e.code === 11000) {
-      const field = Object.keys(e.keyPattern || {})[0] || "field";
+    if (e.code === "P2002") {
+      const field = (e.meta?.target && e.meta.target[0]) || "field";
       return res.status(409).json({
         success: false,
         message:
@@ -724,13 +768,17 @@ const verifyRegistration = async (req, res) => {
 const resendRegistrationOtp = async (req, res) => {
   try {
     const normalizedEmail = normalizeEmail(req.body.email);
-    const pending = await PendingUser.findOne({ email: normalizedEmail });
+    const pending = await prisma.pendingUser.findUnique({ where: { email: normalizedEmail } });
     if (pending) {
       const { code, hash, expires } = await createOtp();
-      pending.twoFactorCode = hash;
-      pending.twoFactorExpires = expires;
-      pending.expiresAt = new Date(Date.now() + 15 * 60 * 1000); // refresh TTL window
-      await pending.save();
+      await prisma.pendingUser.update({
+        where: { id: pending.id },
+        data: {
+          twoFactorCode: hash,
+          twoFactorExpires: expires,
+          expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+        },
+      });
       await emailOtpCode(normalizedEmail, code, "verify your email and activate your account");
     }
     return res.status(200).json({
@@ -756,13 +804,17 @@ const forgotPassword = async (req, res) => {
       return res.status(400).json({ success: false, message: "Email is required." });
     }
 
-    const user = await User.findOne({ email: normalizedEmail });
+    const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (user) {
       const code = String(Math.floor(100000 + Math.random() * 900000));
-      user.resetToken = await bcrypt.hash(code, 10);
-      user.resetTokenExpires = new Date(Date.now() + 10 * 60 * 1000);
-      user.resetAttempts = 0;
-      await user.save();
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          resetToken: await bcrypt.hash(code, 10),
+          resetTokenExpires: new Date(Date.now() + 10 * 60 * 1000),
+          resetAttempts: 0,
+        },
+      });
 
       if (process.env.NODE_ENV !== "production") {
         console.log(`[ResetPassword OTP] ${normalizedEmail} → ${code}`);
@@ -771,14 +823,14 @@ const forgotPassword = async (req, res) => {
       try {
         await sendEmail(
           normalizedEmail,
-          "Your StarGebeya password reset code",
+          "Your Hachaaluu Protocols password reset code",
           `<div style="font-family:Arial,sans-serif">
              <h2>Password reset</h2>
              <p>Use this code to reset your password:</p>
              <p style="font-size:28px;font-weight:bold;letter-spacing:6px">${code}</p>
              <p>This code expires in 10 minutes. If you didn't request it, ignore this email.</p>
            </div>`,
-          `Your StarGebeya password reset code is ${code} (valid 10 minutes).`
+          `Your Hachaaluu Protocols password reset code is ${code} (valid 10 minutes).`
         );
       } catch (mailErr) {
         console.error("[ResetPassword] email failed:", mailErr.message);
@@ -820,43 +872,50 @@ const resetPassword = async (req, res) => {
       return res.status(400).json({ success: false, message: strengthError });
     }
 
-    const user = await User.findOne({ email: normalizedEmail });
+    const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (!user || !user.resetToken || !user.resetTokenExpires) {
       return res.status(400).json({ success: false, message: "No active reset request. Start again." });
     }
     if (user.resetTokenExpires.getTime() < Date.now()) {
-      user.resetToken = null;
-      user.resetTokenExpires = null;
-      user.resetAttempts = 0;
-      await user.save();
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { resetToken: null, resetTokenExpires: null, resetAttempts: 0 },
+      });
       return res.status(400).json({ success: false, message: "This reset code has expired. Request a new one." });
     }
     if (user.resetAttempts >= MAX_RESET_ATTEMPTS) {
-      user.resetToken = null;
-      user.resetTokenExpires = null;
-      user.resetAttempts = 0;
-      await user.save();
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { resetToken: null, resetTokenExpires: null, resetAttempts: 0 },
+      });
       return res.status(429).json({ success: false, message: "Too many incorrect attempts. Request a new code." });
     }
 
     const matches = await bcrypt.compare(String(code), user.resetToken);
     if (!matches) {
-      user.resetAttempts += 1;
-      await user.save();
-      const left = Math.max(0, MAX_RESET_ATTEMPTS - user.resetAttempts);
+      const newAttempts = user.resetAttempts + 1;
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { resetAttempts: newAttempts },
+      });
+      const left = Math.max(0, MAX_RESET_ATTEMPTS - newAttempts);
       return res.status(401).json({
         success: false,
         message: `Incorrect code. ${left} attempt${left === 1 ? "" : "s"} left.`,
       });
     }
 
-    user.password = await bcrypt.hash(newPassword, 12);
-    user.resetToken = null;
-    user.resetTokenExpires = null;
-    user.resetAttempts = 0;
-    user.requiresPasswordChange = false;
-    user.emailVerified = true; // a successful reset confirms email control
-    await user.save();
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        password: await bcrypt.hash(newPassword, 12),
+        resetToken: null,
+        resetTokenExpires: null,
+        resetAttempts: 0,
+        requiresPasswordChange: false,
+        emailVerified: true,
+      },
+    });
 
     await sendPasswordChangedEmail(user.email);
 
@@ -963,7 +1022,7 @@ const requireVerifiedSeller = async (req, res, next) => {
     // Only applies to sellers — other roles pass through
     if (req.user.role !== "seller") return next();
 
-    const shop = await Shop.findOne({ sellerId: req.user.id });
+    const shop = await prisma.shop.findUnique({ where: { sellerId: Number(req.user.id) } });
 
     if (!shop) {
       return res.status(404).json({
@@ -1026,7 +1085,7 @@ const changePasswordFirstTime = async (req, res) => {
       });
     }
 
-    const user = await User.findById(userId);
+    const user = await prisma.user.findUnique({ where: { id: Number(userId) } });
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -1042,11 +1101,12 @@ const changePasswordFirstTime = async (req, res) => {
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, 12);
-    user.password = hashedPassword;
-    user.requiresPasswordChange = false;
-    await user.save();
+    const updatedUser = await prisma.user.update({
+      where: { id: user.id },
+      data: { password: hashedPassword, requiresPasswordChange: false },
+    });
 
-    let userPayload = buildUserPayload(user);
+    let userPayload = buildUserPayload(updatedUser);
     userPayload = await attachSellerShopFields(userPayload);
     setAuthCookie(res, userPayload);
 
@@ -1085,7 +1145,7 @@ const changePassword = async (req, res) => {
       return res.status(400).json({ success: false, message: strengthError });
     }
 
-    const user = await User.findById(userId);
+    const user = await prisma.user.findUnique({ where: { id: Number(userId) } });
     if (!user) {
       return res.status(404).json({ success: false, message: "User not found." });
     }
@@ -1095,9 +1155,13 @@ const changePassword = async (req, res) => {
       return res.status(401).json({ success: false, message: "Current password is incorrect." });
     }
 
-    user.password = await bcrypt.hash(newPassword, 12);
-    user.requiresPasswordChange = false;
-    await user.save();
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        password: await bcrypt.hash(newPassword, 12),
+        requiresPasswordChange: false,
+      },
+    });
 
     await sendPasswordChangedEmail(user.email);
 
@@ -1112,11 +1176,14 @@ const changePassword = async (req, res) => {
    ACCOUNT MEDIA (avatar + banner) — works for EVERY role.
    GET  /api/auth/account/media        → current media
    PUT  /api/auth/account/media        → { profilePhoto?, profileBanner? }
-   Stored as image URLs or base64 data URLs on the User document.
+   Stored as image URLs or base64 data URLs on the User.
 ───────────────────────────────────────────────────────────── */
 const getAccountMedia = async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).select("profilePhoto profileBanner");
+    const user = await prisma.user.findUnique({
+      where: { id: Number(req.user.id) },
+      select: { profilePhoto: true, profileBanner: true },
+    });
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
     return res.status(200).json({
       success: true,
@@ -1161,17 +1228,22 @@ const uploadAccountFile = async (req, res) => {
 const updateAccountMedia = async (req, res) => {
   try {
     const { profilePhoto, profileBanner } = req.body;
-    const user = await User.findById(req.user.id);
+    const user = await prisma.user.findUnique({ where: { id: Number(req.user.id) } });
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
 
-    if (profilePhoto !== undefined) user.profilePhoto = profilePhoto;
-    if (profileBanner !== undefined) user.profileBanner = profileBanner;
-    await user.save();
+    const data = {};
+    if (profilePhoto !== undefined) data.profilePhoto = profilePhoto;
+    if (profileBanner !== undefined) data.profileBanner = profileBanner;
+
+    const updatedUser = await prisma.user.update({
+      where: { id: user.id },
+      data,
+    });
 
     return res.status(200).json({
       success: true,
       message: "Profile media updated.",
-      data: { profilePhoto: user.profilePhoto || "", profileBanner: user.profileBanner || "" },
+      data: { profilePhoto: updatedUser.profilePhoto || "", profileBanner: updatedUser.profileBanner || "" },
     });
   } catch (e) {
     console.error("[updateAccountMedia]", e);
